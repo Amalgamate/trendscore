@@ -84,8 +84,15 @@ const playTone = (ctx, { frequency, startAt, duration, gainValue }) => {
 };
 
 /**
- * Attach one-shot listeners that resume the AudioContext on the first user
- * gesture. Safe to call repeatedly — listeners are attached once.
+ * Attach persistent listeners that resume the AudioContext on user gestures.
+ *
+ * The listeners are NOT removed after the first gesture. Chrome starts the
+ * context suspended and may suspend it again later (tab backgrounded for a
+ * while, or an OS audio-route change), so a one-shot unlock can leave every
+ * subsequent chime silent with no way to recover. Keeping the listeners
+ * attached makes unlocking idempotent — they only resume when suspended.
+ *
+ * Safe to call repeatedly; listeners are attached once.
  */
 export function unlockAudio() {
   if (typeof window === 'undefined' || unlockListenersAttached) return;
@@ -93,16 +100,21 @@ export function unlockAudio() {
 
   const handler = () => {
     const ctx = ensureContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().then(() => {
-        unlocked = true;
-      }).catch(() => {
-        // Still blocked; a later gesture will retry.
-        unlocked = false;
-      });
-    } else {
+    if (!ctx) return;
+
+    if (ctx.state === 'running') {
       unlocked = true;
+      return;
     }
+
+    // Only path that returns: resume().catch(...). Do NOT fall through into
+    // the success branch below — the previous version did, marking the
+    // context "unlocked" even when resume() rejected.
+    ctx.resume().then(() => {
+      unlocked = true;
+    }).catch(() => {
+      unlocked = false;
+    });
   };
 
   const opts = { passive: true };

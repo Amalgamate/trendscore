@@ -82,8 +82,8 @@ const UserNotificationContext = createContext(null);
 
 const URGENT_TYPES = new Set(['ERROR', 'WARNING']);
 
-/** Maximum number of on-screen browser notifications at once for one tab. */
-const MAX_OPEN_BROWSER_NOTIFICATIONS = 3;
+/** Minimum gap between two OS-level browser notifications in this tab. */
+const BROWSER_NOTIFICATION_COOLDOWN_MS = 2500;
 
 const messagePreview = (message, limit = 180) => {
   const text = String(message || '').replace(/\s+/g, ' ').trim();
@@ -126,6 +126,28 @@ export const UserNotificationProvider = ({ children }) => {
     setPreferencesState(loadPreferences(userId));
   }, [userId]);
 
+  // ── Account-scoped state reset ────────────────────────────────────────────
+  // The provider is mounted above the router and survives account switching
+  // (AccountSwitcherMenu). Without this, user B inherits user A's session
+  // reminder budget, snooze window and per-notification reminder marks — so a
+  // fresh login could silently stop reminding.
+  const previousUserIdRef = useRef(userId);
+  useEffect(() => {
+    if (previousUserIdRef.current === userId) return;
+    previousUserIdRef.current = userId;
+
+    lastRemindedAtRef.current = {};
+    remindersThisSessionRef.current = 0;
+    snoozeUntilRef.current = 0;
+    browserNotifiedRef.current = new Set();
+    notificationIdsRef.current = new Set();
+    isFirstFetchRef.current = true;
+
+    setReminder(null);
+    setReminderCycle(0);
+    setNotifications([]);
+  }, [userId]);
+
   const updatePreferences = useCallback(
     (patch) => {
       setPreferencesState((prev) => {
@@ -166,7 +188,20 @@ export const UserNotificationProvider = ({ children }) => {
   }, []);
 
   // ── Browser notifications ─────────────────────────────────────────────────
-  const openBrowserNotificationCount = useRef(0);
+  // Rate limiting rather than a "currently open" count. `showNotification()`
+  // gives no handle on the popup, so there is no reliable close event to
+  // decrement a live counter — an earlier version leaked and permanently
+  // stopped browser notifications after 3. A short cooldown achieves the same
+  // goal (a burst must not bury the desktop) and cannot leak.
+  const lastBrowserNotificationAt = useRef(0);
+
+  // Ids we have already raised a browser notification for. Prevents the
+  // initial fetch (which may contain freshly-arrived unread rows) from
+  // flooding the desktop on every page load, and stops socket replays from
+  // re-raising a popup for the same id. Declared before the callback that
+  // reads it to avoid a temporal-dead-zone hazard.
+  const browserNotifiedRef = useRef(new Set());
+  const isFirstFetchRef = useRef(true);
 
   const requestBrowserPermission = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -197,21 +232,35 @@ export const UserNotificationProvider = ({ children }) => {
     if (!prefs.browserEnabled) return false;
     if (typeof window === 'undefined' || !('Notification' in window)) return false;
     if (window.Notification.permission !== 'granted') return false;
-    if (prefs.browserOnlyWhenHidden && document.visibilityState === 'visible') return false;
+
+    // Dedupe: exactly one OS popup per notification id, ever, per tab.
+    const id = notification?.id;
+    if (!id || browserNotifiedRef.current.has(id)) return false;
+
+    // Optional: only raise popups while the app is in the background. When the
+    // user disabled this, respect it but still suppress a duplicate-id popup.
+    if (prefs.browserOnlyWhenHidden && document.visibilityState === 'visible') {
+      return false;
+    }
+
+    const now = Date.now();
+    if (now - lastBrowserNotificationAt.current < BROWSER_NOTIFICATION_COOLDOWN_MS) {
+      // Record the id anyway — otherwise it would pop up later out of context.
+      browserNotifiedRef.current.add(id);
+      return false;
+    }
 
     const body = messagePreview(notification.message || notification.body || '');
     const title = notification.title || 'Trends Core';
-    const tag = `trendscore-${notification.id}`;
+    const tag = `trendscore-${id}`;
     const icon = '/branding/logo.png';
     const badge = '/branding/favicon.png';
     const suppressSound = shouldSuppressFeedback(prefs) || !prefs.soundEnabled;
 
-    // Cap the visible stack so a burst does not bury the desktop.
-    if (openBrowserNotificationCount.current >= MAX_OPEN_BROWSER_NOTIFICATIONS) {
-      return false;
-    }
-
     try {
+      browserNotifiedRef.current.add(id);
+      lastBrowserNotificationAt.current = now;
+
       if ('serviceWorker' in navigator) {
         const registration = await navigator.serviceWorker.getRegistration();
         if (registration?.showNotification) {
@@ -220,11 +269,10 @@ export const UserNotificationProvider = ({ children }) => {
             icon,
             badge,
             tag,
-            data: { url: notification.link || '/', notificationId: notification.id },
+            data: { url: notification.link || '/', notificationId: id },
             silent: suppressSound,
             renotify: false,
           });
-          openBrowserNotificationCount.current += 1;
           return true;
         }
       }
@@ -235,14 +283,6 @@ export const UserNotificationProvider = ({ children }) => {
         tag,
         silent: suppressSound,
       });
-      openBrowserNotificationCount.current += 1;
-      let closed = false;
-      const release = () => {
-        if (closed) return;
-        closed = true;
-        openBrowserNotificationCount.current = Math.max(0, openBrowserNotificationCount.current - 1);
-      };
-      handle.onclose = release;
       handle.onclick = () => {
         try {
           window.focus();
@@ -250,19 +290,15 @@ export const UserNotificationProvider = ({ children }) => {
           // ignore
         }
         handle.close();
-        release();
       };
       return true;
     } catch {
+      // Permission revoked mid-flight or the constructor is unsupported
+      // (iOS Safari). Drop the id so a later attempt can retry.
+      browserNotifiedRef.current.delete(id);
       return false;
     }
   }, []);
-
-  // Ids we have already raised a browser notification for. Prevents the
-  // initial fetch (which may contain freshly-arrived unread rows) from
-  // flooding the desktop on every page load.
-  const browserNotifiedRef = useRef(new Set());
-  const isFirstFetchRef = useRef(true);
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
   const fetchNotifications = useCallback(async () => {
@@ -477,7 +513,13 @@ export const UserNotificationProvider = ({ children }) => {
     const delay = computeDelay();
     if (delay === null) return undefined;
 
-    const timer = setTimeout(() => {
+    // A background tab throttles setTimeout to roughly once per minute (and
+    // can freeze it entirely when the tab is discarded), so a 10-minute delay
+    // may fire late or not at all before the user returns. We therefore:
+    //   1. run a short watchdog that recomputes from wall-clock time, and
+    //   2. validate `next` again inside the callback instead of trusting that
+    //      the timer meant the window had elapsed.
+    const fire = () => {
       const next = getNextReminder({
         notifications: unreadNotifications,
         lastRemindedAt: lastRemindedAtRef.current,
@@ -488,7 +530,7 @@ export const UserNotificationProvider = ({ children }) => {
         remindersThisSession: remindersThisSessionRef.current,
         now: Date.now(),
       });
-      if (!next) return;
+      if (!next || next.dueAt > Date.now()) return false;
 
       lastRemindedAtRef.current[next.key] = Date.now();
       remindersThisSessionRef.current += 1;
@@ -499,9 +541,22 @@ export const UserNotificationProvider = ({ children }) => {
       // The reminder is itself a notification event: one soft chime, throttled
       // by the same limiter so it cannot overlap the arrival chime.
       playBeep({ urgent: false });
-    }, delay);
+      return true;
+    };
 
-    return () => clearTimeout(timer);
+    const timer = setTimeout(fire, delay);
+
+    // Watchdog: cheap, and only does work when a reminder has actually come
+    // due while the tab was throttled or hidden.
+    const watchdog = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      if (fire()) clearInterval(watchdog);
+    }, 30 * 1000);
+
+    return () => {
+      clearTimeout(timer);
+      clearInterval(watchdog);
+    };
   }, [
     unreadNotifications,
     preferences.reminderEnabled,
