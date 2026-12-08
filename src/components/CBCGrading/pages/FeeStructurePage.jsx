@@ -15,7 +15,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   DollarSign, Plus, Edit2, Trash2, Copy, ChevronDown,
-  CheckCircle, ToggleLeft, ToggleRight
+  CheckCircle, ToggleLeft, ToggleRight, RefreshCw
 } from 'lucide-react';
 import EmptyState from '../shared/EmptyState';
 import LoadingSpinner from '../shared/LoadingSpinner';
@@ -307,6 +307,7 @@ const FeeStructurePage = () => {
   // Grade + Year selectors (replace old filter drawer)
   const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [isCloning, setIsCloning] = useState(false);
 
   // Delete / item-delete dialogs
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -377,9 +378,44 @@ const FeeStructurePage = () => {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // ── derived: available academic years ───────────────────────────────────────
+  // Years that actually have structures come first so 2027 shows up the moment
+  // it is cloned; the rolling window around today keeps next year selectable
+  // before anything has been copied into it.
+  const availableYears = useMemo(() => {
+    const current = new Date().getFullYear();
+    const set = new Set();
+    for (let i = -3; i <= 2; i++) set.add(current + i);
+    feeStructures.forEach((s) => {
+      const y = Number(s.academicYear);
+      if (Number.isInteger(y) && y >= 2000 && y <= 2150) set.add(y);
+    });
+    set.add(Number(selectedYear));
+    return Array.from(set).sort((a, b) => b - a);
+  }, [feeStructures, selectedYear]);
+
+  // The most recent year before the selected one that actually has structures —
+  // that is the natural copy source, so "Copy from 2026" only appears when there
+  // is something to copy.
+  const copySourceYear = useMemo(() => {
+    const years = Array.from(
+      new Set(
+        feeStructures
+          .filter((s) => s.grade === selectedGrade)
+          .map((s) => Number(s.academicYear))
+          .filter((y) => Number.isInteger(y) && y < Number(selectedYear)),
+      ),
+    ).sort((a, b) => b - a);
+    return years[0] || null;
+  }, [feeStructures, selectedGrade, selectedYear]);
+
+  const targetYearHasStructures = useMemo(
+    () => feeStructures.some((s) => s.grade === selectedGrade && Number(s.academicYear) === Number(selectedYear)),
+    [feeStructures, selectedGrade, selectedYear],
+  );
+
   // ── derived: sheet data for selected grade+year ─────────────────────────────
-  const gradeSheetData = useMemo(() => {
-    if (!selectedGrade) return {};
+  const gradeSheetData = useMemo(() => {    if (!selectedGrade) return {};
     const relevant = feeStructures.filter(
       (s) => s.grade === selectedGrade && Number(s.academicYear) === Number(selectedYear)
     );
@@ -428,7 +464,9 @@ const FeeStructurePage = () => {
       description: '',
       grade: fetchedGrades[0] || '',
       term: terms[0] || 'TERM_1',
-      academicYear: new Date().getFullYear(),
+      // New structures default into the year being viewed, so adding from the
+      // 2027 sheet does not quietly create a 2026 record.
+      academicYear: Number(selectedYear),
       mandatory: true,
       active: true,
       feeItems: [],
@@ -463,7 +501,10 @@ const FeeStructurePage = () => {
       description: structure.description || '',
       grade: structure.grade,
       term: structure.term,
-      academicYear: new Date().getFullYear(),
+      // Copy into the year currently being viewed, not into whatever year the
+      // clock says — otherwise duplicating a 2026 structure on 1 Jan 2027
+      // silently targets 2027 and collides with the (grade, term, year) key.
+      academicYear: Number(selectedYear),
       mandatory: structure.mandatory,
       active: true,
       feeItems: (structure.feeItems || []).map((item) => ({
@@ -473,6 +514,44 @@ const FeeStructurePage = () => {
       })),
     });
     setViewMode('add');
+  };
+
+  /**
+   * Copy every structure for the selected grade from `copySourceYear` into the
+   * year being viewed. This is the year-end rollover: one action instead of
+   * 27 manual copies.
+   */
+  const handleCloneFromPreviousYear = async () => {
+    if (!copySourceYear || isCloning) return;
+    setIsCloning(true);
+    try {
+      const res = await api.fees.cloneFeeStructures({
+        sourceAcademicYear: Number(copySourceYear),
+        targetAcademicYear: Number(selectedYear),
+        grade: selectedGrade,
+      });
+      const result = res?.data ?? res;
+      const created = result?.createdCount ?? 0;
+      const skipped = result?.skippedCount ?? 0;
+      if (created === 0) {
+        showSuccess(
+          skipped > 0
+            ? `Nothing to copy — ${gradeLabel(selectedGrade)} ${selectedYear} already has all its structures.`
+            : `Nothing to copy from ${copySourceYear}.`,
+        );
+      } else {
+        showSuccess(
+          skipped > 0
+            ? `Copied ${created} structure${created === 1 ? '' : 's'} into ${selectedYear}. ${skipped} already existed and were left alone.`
+            : `Copied ${created} structure${created === 1 ? '' : 's'} from ${copySourceYear} into ${selectedYear}.`,
+        );
+      }
+      await fetchData();
+    } catch (e) {
+      showError(e.message || `Could not copy ${copySourceYear} structures into ${selectedYear}`);
+    } finally {
+      setIsCloning(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -864,7 +943,7 @@ const FeeStructurePage = () => {
     <div className="space-y-4">
       {/* ── toolbar ── */}
       <div className="flex flex-wrap items-center gap-2 justify-between">
-        {/* Left: grade selector only */}
+        {/* Left: grade + academic year selectors */}
         <div className="flex items-center gap-2 flex-wrap">
           <div className="relative">
             <select
@@ -879,10 +958,39 @@ const FeeStructurePage = () => {
             </select>
             <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--muted)]" />
           </div>
+
+          <div className="relative">
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              aria-label="Academic year"
+              className="pl-3 pr-8 py-2 text-sm font-semibold border border-[var(--table-border)] bg-white focus:outline-none focus:ring-2 focus:ring-[var(--brand-purple)] appearance-none"
+              style={{ color: 'var(--brand-purple)' }}
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--muted)]" />
+          </div>
         </div>
 
         {/* Right: actions */}
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Year-end rollover: copy last year's real fee card into this year */}
+          {copySourceYear && !targetYearHasStructures && (
+            <button
+              onClick={handleCloneFromPreviousYear}
+              disabled={isCloning}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white transition disabled:opacity-60"
+              style={{ background: 'var(--brand-purple)', border: '1px solid var(--brand-purple)' }}
+              title={`Copy every ${gradeLabel(selectedGrade)} structure from ${copySourceYear} into ${selectedYear}`}
+            >
+              {isCloning ? <RefreshCw size={13} className="animate-spin" /> : <Copy size={13} />}
+              {isCloning ? 'Copying…' : `Copy ${copySourceYear} → ${selectedYear}`}
+            </button>
+          )}
+
           {/* Seed buttons */}
           <button onClick={handleSeedFeeTypes} disabled={isSeedingTypes || seedTypesComplete}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition"
@@ -916,6 +1024,38 @@ const FeeStructurePage = () => {
               message="Use 'Seed Structures' or 'Add Structure' to get started."
               actionText="Add Fee Structure"
               onAction={() => { resetForm(); setViewMode('add'); }} />
+          ) : !targetYearHasStructures && copySourceYear ? (
+            /* This year has nothing yet, but a previous year does — offer the
+               rollover instead of leaving the admin to retype 27 structures. */
+            <div className="bg-white p-6" style={{ border: '1px solid var(--table-border)' }}>
+              <div className="mx-auto flex max-w-md flex-col items-center text-center">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-purple)]/10">
+                  <Copy size={22} style={{ color: 'var(--brand-purple)' }} />
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  No {gradeLabel(selectedGrade)} fees for {selectedYear} yet
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-600">
+                  {copySourceYear} already has {gradeLabel(selectedGrade)} structures for every term.
+                  Copy them across and adjust only what changed.
+                </p>
+                <button
+                  onClick={handleCloneFromPreviousYear}
+                  disabled={isCloning}
+                  className="mt-4 flex items-center gap-2 px-4 py-2 text-sm font-bold text-white transition disabled:opacity-60"
+                  style={{ background: 'var(--brand-purple)', border: '1px solid var(--brand-purple)' }}
+                >
+                  {isCloning ? <RefreshCw size={14} className="animate-spin" /> : <Copy size={14} />}
+                  {isCloning ? 'Copying…' : `Copy ${copySourceYear} fees into ${selectedYear}`}
+                </button>
+                <button
+                  onClick={() => { resetForm(); setViewMode('add'); }}
+                  className="mt-2 text-xs font-semibold text-slate-500 hover:text-slate-700"
+                >
+                  or start from scratch
+                </button>
+              </div>
+            </div>
           ) : (
             <>
               {/* Printable / capturable sheet */}

@@ -288,6 +288,139 @@ export class FeeController {
     res.status(201).json({ success: true, data: feeStructure });
   }
 
+  /**
+   * Clone fee structures from a source academic year into a target year.
+   *
+   * Year-end rollover: a school should not have to retype 27 fee structures
+   * (9 grades x 3 terms) every January. This copies every structure for the
+   * requested grade (or all grades) into the target year, carrying the real
+   * fee items forward instead of the hardcoded seed ladder.
+   *
+   * Idempotent by design: the `(grade, term, academicYear)` unique constraint
+   * means a re-run fills only the gaps and never double-creates. Structures
+   * that already exist in the target year are reported as `skipped` so the
+   * caller can see exactly what was left alone.
+   */
+  async cloneFeeStructures(req: AuthRequest, res: Response) {
+    const { sourceAcademicYear, targetAcademicYear, grade, upliftPercent } = req.body;
+    const userId = req.user!.userId;
+
+    const sourceYear = Number(sourceAcademicYear);
+    const targetYear = Number(targetAcademicYear);
+
+    if (!Number.isInteger(sourceYear) || sourceYear < 2000 || sourceYear > 2150) {
+      throw new ApiError(400, 'Choose a valid source academic year');
+    }
+    if (!Number.isInteger(targetYear) || targetYear < 2000 || targetYear > 2150) {
+      throw new ApiError(400, 'Choose a valid target academic year');
+    }
+    if (sourceYear === targetYear) {
+      throw new ApiError(400, 'Source and target academic years must differ');
+    }
+
+    const uplift = upliftPercent === undefined || upliftPercent === null ? 0 : Number(upliftPercent);
+    if (!Number.isFinite(uplift) || uplift < -100 || uplift > 500) {
+      throw new ApiError(400, 'Uplift percent must be between -100 and 500');
+    }
+
+    const normalizedGrade = grade ? (normalizeEnumValue(grade) || grade) : null;
+
+    const sourceStructures = await prisma.feeStructure.findMany({
+      where: {
+        academicYear: sourceYear,
+        archived: false,
+        ...(normalizedGrade ? { grade: normalizedGrade as any } : {})
+      },
+      include: { feeItems: true } as any,
+      orderBy: [{ grade: 'asc' }, { term: 'asc' }]
+    });
+
+    if (sourceStructures.length === 0) {
+      throw new ApiError(
+        400,
+        `No fee structures found for ${normalizedGrade ? `${normalizedGrade} in ` : ''}${sourceYear}. Create them for that year first.`,
+      );
+    }
+
+    const created: any[] = [];
+    const skipped: any[] = [];
+
+    for (const source of sourceStructures) {
+      // Unique key is (grade, term, academicYear); both grade and term are
+      // nullable for school-wide structures, so match nulls explicitly.
+      const existing = await prisma.feeStructure.findFirst({
+        where: {
+          academicYear: targetYear,
+          grade: source.grade ?? null,
+          term: source.term ?? null,
+        },
+        select: { id: true, name: true },
+      });
+
+      if (existing) {
+        skipped.push({
+          id: existing.id,
+          name: existing.name,
+          grade: source.grade,
+          term: source.term,
+          reason: 'already exists for this year',
+        });
+        continue;
+      }
+
+      // Rename the year in the label when the source name carries it, so the
+      // sheet header and exports do not read "Grade 1 Term 1 Fees 2026" in 2027.
+      const clonedName = source.name.includes(String(sourceYear))
+        ? source.name.split(String(sourceYear)).join(String(targetYear))
+        : `${source.name} ${targetYear}`;
+
+      const cloned = await prisma.feeStructure.create({
+        data: {
+          name: clonedName.slice(0, 100),
+          description: source.description,
+          grade: source.grade,
+          term: source.term,
+          academicYear: targetYear,
+          mandatory: source.mandatory,
+          active: source.active,
+          createdBy: userId,
+          feeItems: {
+            create: (source.feeItems as any[]).map((item) => {
+              const base = Number(item.amount);
+              const amount = uplift === 0 ? base : Math.round(base * (1 + uplift / 100) * 100) / 100;
+              return {
+                feeTypeId: item.feeTypeId,
+                amount: String(amount),
+                mandatory: item.mandatory,
+              };
+            }),
+          },
+        } as any,
+        include: { feeItems: { include: { feeType: true } } } as any,
+      });
+
+      created.push(cloned);
+    }
+
+    res.status(created.length > 0 ? 201 : 200).json({
+      success: true,
+      message:
+        created.length === 0
+          ? `Nothing to copy — all ${sourceStructures.length} structure(s) already exist in ${targetYear}.`
+          : `Copied ${created.length} structure(s) from ${sourceYear} to ${targetYear}.`,
+      data: {
+        sourceAcademicYear: sourceYear,
+        targetAcademicYear: targetYear,
+        grade: normalizedGrade,
+        upliftPercent: uplift,
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        created,
+        skipped,
+      },
+    });
+  }
+
   async updateFeeStructure(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const { name, description, feeItems, grade, term, mandatory, active } = req.body;
