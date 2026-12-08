@@ -30,6 +30,11 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
 # One-shot maintenance scripts (merge-duplicate-parents, diagnose-*, etc.)
 COPY --from=builder /app/scripts ./scripts
+# ts-node needs the compiler options to transpile prisma/*.ts seeds at runtime.
+# Without this it falls back to ESM resolution and Node rejects `.ts` with
+# ERR_UNKNOWN_FILE_EXTENSION. `tsc` only emits src/ (rootDir), so the seeds in
+# prisma/ are never compiled into dist/ and must run through ts-node.
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
 EXPOSE 5000
 
