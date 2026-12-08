@@ -63,6 +63,13 @@ const createFeeStructureSchema = z.object({
 
 const updateFeeStructureSchema = createFeeStructureSchema.partial();
 
+const cloneFeeStructuresSchema = z.object({
+  sourceAcademicYear: z.number().int().min(2000).max(2150),
+  targetAcademicYear: z.number().int().min(2000).max(2150),
+  grade: z.string().optional(),
+  upliftPercent: z.number().min(-100).max(500).optional()
+});
+
 // FIX (Bug High): amount must be positive — .min(0) allowed zero-amount
 // payments that pollute the ledger without changing invoice status.
 const processPaymentSchema = z.object({
@@ -216,6 +223,15 @@ router.post(
   validate(createFeeStructureSchema),
   auditLog('CREATE_FEE_STRUCTURE'),
   asyncHandler(feeController.createFeeStructure.bind(feeController))
+);
+
+router.post(
+  '/structures/clone',
+  requireRole(['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN']),
+  rateLimit({ windowMs: 60_000, maxRequests: 10 }),
+  validate(cloneFeeStructuresSchema),
+  auditLog('CLONE_FEE_STRUCTURES'),
+  asyncHandler(feeController.cloneFeeStructures.bind(feeController))
 );
 
 router.put(

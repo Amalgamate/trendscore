@@ -13,6 +13,8 @@ export const feeAPI = {
     fetchWithAuth(`/fees/structures/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFeeStructure: async (id) =>
     fetchWithAuth(`/fees/structures/${id}`, { method: 'DELETE' }),
+  cloneFeeStructures: async (data) =>
+    fetchWithAuth('/fees/structures/clone', { method: 'POST', body: JSON.stringify(data) }),
   getAllInvoices: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return fetchWithAuth(`/fees/invoices${query ? `?${query}` : ''}`);
