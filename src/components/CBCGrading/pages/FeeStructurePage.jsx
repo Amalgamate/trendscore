@@ -397,21 +397,65 @@ const FeeStructurePage = () => {
   // The most recent year before the selected one that actually has structures —
   // that is the natural copy source, so "Copy from 2026" only appears when there
   // is something to copy.
+  //
+  // Deliberately NOT filtered by grade. The rollover copies the whole school, so
+  // the source must be the latest year that has structures for *any* grade. When
+  // this was grade-scoped, viewing a grade that had not been copied yet reported
+  // "no source year" and the rollover button vanished for exactly the grades
+  // that still needed it.
   const copySourceYear = useMemo(() => {
     const years = Array.from(
       new Set(
         feeStructures
-          .filter((s) => s.grade === selectedGrade)
+          .filter((s) => s.grade)
           .map((s) => Number(s.academicYear))
           .filter((y) => Number.isInteger(y) && y < Number(selectedYear)),
       ),
     ).sort((a, b) => b - a);
     return years[0] || null;
-  }, [feeStructures, selectedGrade, selectedYear]);
+  }, [feeStructures, selectedYear]);
 
   const targetYearHasStructures = useMemo(
     () => feeStructures.some((s) => s.grade === selectedGrade && Number(s.academicYear) === Number(selectedYear)),
     [feeStructures, selectedGrade, selectedYear],
+  );
+
+  /**
+   * How far the whole-school rollover has got.
+   *
+   * `sourceGrades` are the grades that have structures in the source year;
+   * `copiedGrades` are the subset of those that also have them in the target
+   * year. A rollover is complete when every source grade is in the target, so
+   * the copy button hides itself instead of inviting a pointless re-copy.
+   */
+  const rolloverProgress = useMemo(() => {
+    const sourceYear = Number(copySourceYear);
+    const targetYear = Number(selectedYear);
+    if (!sourceYear || !targetYear) return { sourceGrades: [], copiedGrades: [], complete: false };
+
+    const gradesIn = (year) =>
+      new Set(
+        feeStructures
+          .filter((s) => Number(s.academicYear) === year && s.grade)
+          .map((s) => s.grade),
+      );
+
+    const sourceGrades = Array.from(gradesIn(sourceYear)).sort();
+    const targetGrades = gradesIn(targetYear);
+    const copiedGrades = sourceGrades.filter((g) => targetGrades.has(g));
+
+    return {
+      sourceGrades,
+      copiedGrades,
+      complete: sourceGrades.length > 0 && copiedGrades.length === sourceGrades.length,
+    };
+  }, [feeStructures, copySourceYear, selectedYear]);
+
+  const rolloverPartiallyDone = useMemo(
+    () =>
+      rolloverProgress.copiedGrades.length > 0 &&
+      rolloverProgress.copiedGrades.length < rolloverProgress.sourceGrades.length,
+    [rolloverProgress],
   );
 
   // ── derived: sheet data for selected grade+year ─────────────────────────────
@@ -517,33 +561,44 @@ const FeeStructurePage = () => {
   };
 
   /**
-   * Copy every structure for the selected grade from `copySourceYear` into the
-   * year being viewed. This is the year-end rollover: one action instead of
-   * 27 manual copies.
+   * Copy the previous year's structures into the year being viewed.
+   *
+   * `scope` is 'all' for the year-end rollover — the whole school needs next
+   * year's fee card, and doing it one grade at a time meant an admin could
+   * finish a rollover half-done without noticing (the import then refused
+   * with "no fee structure exists for TERM 1 2027 for grades: …").
+   *
+   * `scope` is 'grade' to copy just the selected grade, for when only one
+   * grade's fees change.
    */
-  const handleCloneFromPreviousYear = async () => {
+  const handleCloneFromPreviousYear = async (scope = 'all') => {
     if (!copySourceYear || isCloning) return;
     setIsCloning(true);
     try {
-      const res = await api.fees.cloneFeeStructures({
+      const payload = {
         sourceAcademicYear: Number(copySourceYear),
         targetAcademicYear: Number(selectedYear),
-        grade: selectedGrade,
-      });
+      };
+      // Omit `grade` entirely for the whole-school copy — the server then
+      // copies every grade, not just the one in the dropdown.
+      if (scope === 'grade') payload.grade = selectedGrade;
+
+      const res = await api.fees.cloneFeeStructures(payload);
       const result = res?.data ?? res;
       const created = result?.createdCount ?? 0;
       const skipped = result?.skippedCount ?? 0;
+      const scopeLabel = scope === 'all' ? 'all grades' : gradeLabel(selectedGrade);
       if (created === 0) {
         showSuccess(
           skipped > 0
-            ? `Nothing to copy — ${gradeLabel(selectedGrade)} ${selectedYear} already has all its structures.`
+            ? `Nothing to copy — ${scopeLabel} for ${selectedYear} already ${skipped === 1 ? 'has' : 'have'} all their structures.`
             : `Nothing to copy from ${copySourceYear}.`,
         );
       } else {
         showSuccess(
           skipped > 0
-            ? `Copied ${created} structure${created === 1 ? '' : 's'} into ${selectedYear}. ${skipped} already existed and were left alone.`
-            : `Copied ${created} structure${created === 1 ? '' : 's'} from ${copySourceYear} into ${selectedYear}.`,
+            ? `Copied ${created} structure${created === 1 ? '' : 's'} for ${scopeLabel} into ${selectedYear}. ${skipped} already existed and ${skipped === 1 ? 'was' : 'were'} left alone.`
+            : `Copied ${created} structure${created === 1 ? '' : 's'} for ${scopeLabel} from ${copySourceYear} into ${selectedYear}.`,
         );
       }
       await fetchData();
@@ -980,11 +1035,11 @@ const FeeStructurePage = () => {
           {/* Year-end rollover: copy last year's real fee card into this year */}
           {copySourceYear && !targetYearHasStructures && (
             <button
-              onClick={handleCloneFromPreviousYear}
+              onClick={() => handleCloneFromPreviousYear('all')}
               disabled={isCloning}
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white transition disabled:opacity-60"
               style={{ background: 'var(--brand-purple)', border: '1px solid var(--brand-purple)' }}
-              title={`Copy every ${gradeLabel(selectedGrade)} structure from ${copySourceYear} into ${selectedYear}`}
+              title={`Copy every grade's structures from ${copySourceYear} into ${selectedYear}`}
             >
               {isCloning ? <RefreshCw size={13} className="animate-spin" /> : <Copy size={13} />}
               {isCloning ? 'Copying…' : `Copy ${copySourceYear} → ${selectedYear}`}
@@ -1035,18 +1090,45 @@ const FeeStructurePage = () => {
                 <h3 className="text-base font-extrabold text-slate-900">
                   No {gradeLabel(selectedGrade)} fees for {selectedYear} yet
                 </h3>
-                <p className="mt-1.5 text-sm text-slate-600">
-                  {copySourceYear} already has {gradeLabel(selectedGrade)} structures for every term.
-                  Copy them across and adjust only what changed.
-                </p>
+                {rolloverPartiallyDone ? (
+                  <>
+                    <p className="mt-1.5 text-sm text-slate-600">
+                      {copySourceYear} has structures for{' '}
+                      <span className="font-semibold text-slate-900">
+                        {rolloverProgress.sourceGrades.length}
+                      </span>{' '}
+                      grades. You have copied{' '}
+                      <span className="font-semibold text-slate-900">
+                        {rolloverProgress.copiedGrades.length} of {rolloverProgress.sourceGrades.length}
+                      </span>{' '}
+                      into {selectedYear} so far.
+                    </p>
+                    <p className="mt-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      Copying only one grade leaves the year incomplete — fee imports and
+                      invoice generation need structures for every grade that has learners.
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1.5 text-sm text-slate-600">
+                    {copySourceYear} already has fee structures. Copy them across and
+                    adjust only what changed — every grade comes over in one go.
+                  </p>
+                )}
                 <button
-                  onClick={handleCloneFromPreviousYear}
+                  onClick={() => handleCloneFromPreviousYear('all')}
                   disabled={isCloning}
                   className="mt-4 flex items-center gap-2 px-4 py-2 text-sm font-bold text-white transition disabled:opacity-60"
                   style={{ background: 'var(--brand-purple)', border: '1px solid var(--brand-purple)' }}
                 >
                   {isCloning ? <RefreshCw size={14} className="animate-spin" /> : <Copy size={14} />}
                   {isCloning ? 'Copying…' : `Copy ${copySourceYear} fees into ${selectedYear}`}
+                </button>
+                <button
+                  onClick={() => handleCloneFromPreviousYear('grade')}
+                  disabled={isCloning}
+                  className="mt-2 text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-60"
+                >
+                  or copy only {gradeLabel(selectedGrade)}
                 </button>
                 <button
                   onClick={() => { resetForm(); setViewMode('add'); }}
