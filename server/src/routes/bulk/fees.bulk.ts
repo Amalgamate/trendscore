@@ -7,6 +7,7 @@ import prisma from '../../config/database';
 import multer from 'multer';
 import { accountingService } from '../../services/accounting.service';
 import { buildLearnerMapFromAdmNos } from '../../services/admissionNumber.service';
+import { overpaymentCreditService } from '../../services/overpayment-credit.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const ExcelJS: typeof import('exceljs') = require('exceljs');
@@ -17,63 +18,291 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
 });
 
-async function parseWorkbook(buffer: Buffer): Promise<Record<string, any>[]> {
+// ─── Shared workbook parsing ─────────────────────────────────────────────────
+
+const ADM_HEADER_KEYS = ['adm no', 'adm no.', 'admission number', 'admission no', 'adm', 'admno'];
+
+function normalizeHeaderKey(raw: unknown): string {
+  return String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Resolve the header row index. Real school exports frequently carry 1-3 title
+ * rows ("ZAWADI JUNIOR SCHOOL — TERM 3 2026 BALANCES") before the actual column
+ * headers, so we scan the first few rows for the admission-number column rather
+ * than assuming row 1.
+ */
+function detectHeaderRowIndex(allRows: string[][]): number {
+  const scanLimit = Math.min(allRows.length, 8);
+  for (let i = 0; i < scanLimit; i++) {
+    const keys = allRows[i].map(normalizeHeaderKey);
+    if (keys.some((k) => ADM_HEADER_KEYS.includes(k))) return i;
+  }
+  return 0;
+}
+
+export interface ParsedWorkbook {
+  rows: Record<string, any>[];
+  headers: string[];
+  headerRowNumber: number;
+}
+
+async function parseWorkbookDetailed(buffer: Buffer): Promise<ParsedWorkbook> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as any);
 
   const ws = wb.worksheets[0];
-  if (!ws) return [];
+  if (!ws) return { rows: [], headers: [], headerRowNumber: 1 };
 
-  const rows: Record<string, any>[] = [];
-  let headers: string[] = [];
-  const hasAdmissionHeader = (vals: any[]) =>
-    vals.some((v) => {
-      const s = String(v ?? '').trim().toLowerCase();
-      return s === 'adm no' || s === 'admission number';
-    });
-
-  ws.eachRow((row: import('exceljs').Row, rowNumber: number) => {
+  // Materialise the sheet so we can locate the header row before mapping.
+  const allRows: string[][] = [];
+  ws.eachRow((row: import('exceljs').Row) => {
     const values = (row.values as any[]).slice(1);
-    const normalizedValues = values.map((v: any) => (v == null ? '' : String(v).trim()));
-
-    // Row 1 is the default header row.
-    if (rowNumber === 1) {
-      headers = normalizedValues;
-      return;
-    }
-
-    // Support files where row 1 is a title and row 2 has real headers.
-    // Only treat row 2 as headers when row 1 does not contain admission header
-    // but row 2 does.
-    if (rowNumber === 2 && !hasAdmissionHeader(headers) && hasAdmissionHeader(normalizedValues)) {
-      headers = normalizedValues;
-      return;
-    }
-
-    const obj: Record<string, any> = {};
-    let hasData = false;
-    headers.forEach((h: string, i: number) => {
-      if (!h) return;
-      const cell = values[i];
-      const val = cell && typeof cell === 'object' && 'richText' in cell
-        ? cell.richText.map((r: any) => r.text).join('')
-        : cell ?? null;
-
-      obj[h] = val;
-      if (val != null && val !== '') hasData = true;
-    });
-
-    if (hasData) {
-      rows.push(obj);
-    }
+    allRows.push(values.map((v: any) => (v == null ? '' : String(v).trim())));
   });
 
-  return rows;
+  if (allRows.length === 0) return { rows: [], headers: [], headerRowNumber: 1 };
+
+  const headerIndex = detectHeaderRowIndex(allRows);
+  const headers = allRows[headerIndex].map((h) => h.trim());
+  const headerRowNumber = headerIndex + 1;
+
+  const rows: Record<string, any>[] = [];
+  for (let i = headerIndex + 1; i < allRows.length; i++) {
+    const values = allRows[i];
+    const obj: Record<string, any> = {};
+    let hasData = false;
+    headers.forEach((h, col) => {
+      if (!h) return;
+      const val = values[col] ?? null;
+      obj[h] = val === '' ? null : val;
+      if (val != null && val !== '') hasData = true;
+    });
+    if (hasData) rows.push(obj);
+  }
+
+  return { rows, headers, headerRowNumber };
 }
+
+async function parseWorkbook(buffer: Buffer): Promise<Record<string, any>[]> {
+  return (await parseWorkbookDetailed(buffer)).rows;
+}
+
+// ─── Lenient cell resolution ────────────────────────────────────────────────
+
+/**
+ * Case-insensitive, punctuation-tolerant column lookup. A school's spreadsheet
+ * almost never matches the template exactly ("Adm No.", "ADM NO", "BALANCE ",
+ * "Total Billed (KES)"), and the previous strict `row['Billed']` lookup silently
+ * produced zero results for every such variant.
+ */
+function resolveColumn(row: Record<string, any>, candidates: string[]): { value: any; key: string | null } {
+  const normalizedRow = new Map<string, { value: any; key: string }>();
+  for (const [key, value] of Object.entries(row)) {
+    normalizedRow.set(normalizeHeaderKey(key), { value, key });
+  }
+
+  for (const candidate of candidates) {
+    const target = normalizeHeaderKey(candidate);
+    const exact = normalizedRow.get(target);
+    if (exact) return { value: exact.value, key: exact.key };
+  }
+  // Second pass: substring match so "Total Billed (KES)" still resolves to "Billed".
+  for (const candidate of candidates) {
+    const target = normalizeHeaderKey(candidate);
+    for (const [normKey, entry] of normalizedRow.entries()) {
+      if (normKey.includes(target)) return { value: entry.value, key: entry.key };
+    }
+  }
+  return { value: null, key: null };
+}
+
+function toNumber(raw: any): number | null {
+  if (raw == null) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  const cleaned = String(raw)
+    .replace(/[,\s]/g, '')
+    .replace(/^KES/i, '')
+    .replace(/[()]/g, (m) => (m === '(' ? '-' : ''));
+  if (cleaned === '' || cleaned === '-') return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+const ADM_COLUMN_CANDIDATES = ['Adm No', 'Admission Number', 'Admission No', 'Adm', 'AdmNo'];
+const BILLED_COLUMN_CANDIDATES = ['Billed', 'Total Billed', 'Total Amount', 'Amount Billed', 'Fees Billed'];
+const PAID_COLUMN_CANDIDATES = ['Paid', 'Total Paid', 'Amount Paid', 'Paid Amount'];
+const BALANCE_COLUMN_CANDIDATES = ['Balance', 'Balances', 'Outstanding', 'Bal', 'Arrears'];
+const TRANSPORT_BILLED_CANDIDATES = ['Transport Billed', 'Transport Charges', 'Transport'];
+const TRANSPORT_PAID_CANDIDATES = ['Transport Paid'];
+
+interface NormalizedRow {
+  admNo: string;
+  billed: number;
+  paid: number;
+  balance: number;
+  transportBilled: number;
+  transportPaid: number;
+  transportBalance: number;
+}
+
+function normalizeRow(row: Record<string, any>): NormalizedRow | null {
+  const adm = resolveColumn(row, ADM_COLUMN_CANDIDATES).value;
+  const admNo = String(adm ?? '').trim();
+  if (!admNo || admNo.toLowerCase() === 'undefined' || admNo.toUpperCase() === 'TOTAL') return null;
+
+  const billed = toNumber(resolveColumn(row, BILLED_COLUMN_CANDIDATES).value) ?? 0;
+  const paid = toNumber(resolveColumn(row, PAID_COLUMN_CANDIDATES).value) ?? 0;
+  const transportBilled = toNumber(resolveColumn(row, TRANSPORT_BILLED_CANDIDATES).value) ?? 0;
+  const transportPaid = toNumber(resolveColumn(row, TRANSPORT_PAID_CANDIDATES).value) ?? 0;
+
+  const balanceRaw = toNumber(resolveColumn(row, BALANCE_COLUMN_CANDIDATES).value);
+  // Derive the balance when the file omits it.
+  const derivedBalance = billed - paid;
+  const balance = balanceRaw == null ? derivedBalance : balanceRaw;
+
+  return {
+    admNo,
+    billed,
+    paid,
+    balance,
+    transportBilled,
+    transportPaid,
+    transportBalance: transportBilled - transportPaid,
+  };
+}
+
+// ─── Period arithmetic ──────────────────────────────────────────────────────
+
+const TERM_ORDER: Term[] = ['TERM_1', 'TERM_2', 'TERM_3'];
+
+/**
+ * The period immediately before `term`/`academicYear`. Term 1 of a year rolls
+ * back to Term 3 of the *previous* year — the same mapping used by
+ * getPreviousTermContext() in fee.controller.ts.
+ */
+function previousPeriod(term: Term, academicYear: number): { term: Term; academicYear: number } {
+  const index = TERM_ORDER.indexOf(term);
+  if (index <= 0) return { term: 'TERM_3', academicYear: academicYear - 1 };
+  return { term: TERM_ORDER[index - 1], academicYear };
+}
+
+function normalizeTermValue(raw: unknown): Term | null {
+  const normalized = String(raw ?? '').toUpperCase().replace(/[\s-]/g, '_').replace(/_+/g, '_');
+  if (normalized === 'TERM_1' || normalized === 'TERM1') return 'TERM_1';
+  if (normalized === 'TERM_2' || normalized === 'TERM2') return 'TERM_2';
+  if (normalized === 'TERM_3' || normalized === 'TERM3') return 'TERM_3';
+  return null;
+}
+
+function termLabel(term: Term, academicYear: number): string {
+  return `${term.replace('_', ' ')} ${academicYear}`;
+}
+
+function invoiceStatusFor(balance: number, paid: number): PaymentStatus {
+  if (balance < -0.01) return 'OVERPAID';
+  if (Math.abs(balance) <= 0.01) return 'PAID';
+  if (paid > 0) return 'PARTIAL';
+  return 'PENDING';
+}
+
+/**
+ * Opening-balance invoices are numbered separately from the standard
+ * INV-<year>-NNNNNN sequence so they can never collide with (or advance) the
+ * live invoice numbering for that year.
+ */
+function buildOpeningInvoiceNumber(admNo: string, term: Term, academicYear: number): string {
+  const safeAdm = admNo.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
+  return `OB-${academicYear}-${term.replace('TERM_', 'T')}-${safeAdm}`;
+}
+
+// ─── Endpoints ──────────────────────────────────────────────────────────────
+
+/**
+ * POST /api/bulk/fees/preview-balances
+ * Read-only inspection of an uploaded file. Returns the detected column mapping,
+ * row counts and period totals so the operator can confirm before writing.
+ */
+router.post(
+  '/preview-balances',
+  upload.single('file'),
+  rateLimit({ windowMs: 60_000, maxRequests: 20 }),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ success: false, error: 'No file uploaded' });
+      }
+
+      const parsed = await parseWorkbookDetailed(req.file.buffer);
+      const normalized = parsed.rows
+        .map(normalizeRow)
+        .filter((r): r is NormalizedRow => r !== null);
+
+      const admNos = Array.from(new Set(normalized.map((r) => r.admNo)));
+      const learnerMap = admNos.length > 0 ? await buildLearnerMapFromAdmNos(admNos, prisma) : new Map();
+      const unmatched = admNos.filter((adm) => !learnerMap.has(adm));
+
+      const totals = normalized.reduce(
+        (acc, r) => ({
+          billed: acc.billed + r.billed,
+          paid: acc.paid + r.paid,
+          balance: acc.balance + r.balance,
+          transportBilled: acc.transportBilled + r.transportBilled,
+          transportPaid: acc.transportPaid + r.transportPaid,
+        }),
+        { billed: 0, paid: 0, balance: 0, transportBilled: 0, transportPaid: 0 }
+      );
+
+      const sampleRow = parsed.rows[0] ?? {};
+
+      return res.json({
+        success: true,
+        data: {
+          headers: parsed.headers,
+          headerRowNumber: parsed.headerRowNumber,
+          rawRowCount: parsed.rows.length,
+          usableRowCount: normalized.length,
+          matchedLearnerCount: admNos.length - unmatched.length,
+          unmatchedCount: unmatched.length,
+          unmatchedSample: unmatched.slice(0, 10),
+          detectedColumns: {
+            admNo: resolveColumn(sampleRow, ADM_COLUMN_CANDIDATES).key,
+            billed: resolveColumn(sampleRow, BILLED_COLUMN_CANDIDATES).key,
+            paid: resolveColumn(sampleRow, PAID_COLUMN_CANDIDATES).key,
+            balance: resolveColumn(sampleRow, BALANCE_COLUMN_CANDIDATES).key,
+            transportBilled: resolveColumn(sampleRow, TRANSPORT_BILLED_CANDIDATES).key,
+            transportPaid: resolveColumn(sampleRow, TRANSPORT_PAID_CANDIDATES).key,
+          },
+          totals,
+        },
+      });
+    } catch (error: any) {
+      console.error('Preview Balances Error:', error);
+      return res.status(500).json({ success: false, error: 'Failed to read the spreadsheet', details: error.message });
+    }
+  }
+);
 
 /**
  * POST /api/bulk/fees/upload-balances
  * Import Opening Balances (Cumulative Billed/Paid/Balance)
+ *
+ * Body:
+ *   academicYear, term      — the TARGET period (e.g. 2027 / TERM_1)
+ *   sourceAcademicYear?     — the period the figures were reported in
+ *   sourceTerm?             — defaults to the period before the target
+ *   writeSourcePeriod       — "false" to skip writing the source-period history
+ *   dryRun                  — "true" reports what would happen, writes nothing
+ *
+ * Why the source period matters: a school migrating off another system hands us
+ * the closing balances from its last period (Term 3 2026) but is opening Term 1
+ * 2027. Writing those figures straight into a 2027 TERM_1 invoice would either
+ * collide with the real 2027 fee structure total or, if no structure exists yet,
+ * fail every row. So the importer:
+ *   1. writes the reported figures as the SOURCE-period invoice (history), and
+ *   2. writes the TARGET-period invoice with the source balance carried forward
+ *      as `carryForwardAmount`, which is exactly what the live invoice generator
+ *      does when it opens a new term.
  */
 router.post(
   '/upload-balances',
@@ -86,22 +315,41 @@ router.post(
         return res.status(400).json({ success: false, error: 'No file uploaded' });
       }
 
-      const { academicYear, term } = req.body;
+      const { academicYear, term, sourceAcademicYear, sourceTerm } = req.body;
+      const writeSourcePeriod = String(req.body.writeSourcePeriod ?? 'true').toLowerCase() !== 'false';
+      const dryRun = String(req.body.dryRun ?? 'false').toLowerCase() === 'true';
+
       if (!academicYear || !term) {
         return res.status(400).json({ success: false, error: 'Academic year and term are required' });
       }
 
-      const yearInt = parseInt(academicYear);
-      const data = await parseWorkbook(req.file.buffer);
+      const yearInt = parseInt(academicYear, 10);
+      const targetTerm = normalizeTermValue(term);
+      if (!Number.isInteger(yearInt) || !targetTerm) {
+        return res.status(400).json({ success: false, error: `Invalid target period: ${term} ${academicYear}` });
+      }
 
-      // Set headers for streaming NDJSON
+      const sourceYearInt = sourceAcademicYear ? parseInt(sourceAcademicYear, 10) : NaN;
+      const sourceTermValue = sourceTerm ? normalizeTermValue(sourceTerm) : null;
+      const resolvedSource =
+        Number.isInteger(sourceYearInt) && sourceTermValue
+          ? { term: sourceTermValue, academicYear: sourceYearInt }
+          : previousPeriod(targetTerm, yearInt);
+
+      const parsed = await parseWorkbookDetailed(req.file.buffer);
+
       res.setHeader('Content-Type', 'application/x-ndjson');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
 
-      const results = { updated: 0, created: 0, failed: 0, errors: [] as any[] };
+      const results = {
+        created: 0,
+        updated: 0,
+        failed: 0,
+        skipped: 0,
+        errors: [] as any[],
+      };
 
-      // [CANCELLATION SUPPORT] Monitor for client disconnect
       let isAborted = false;
       req.on('close', () => {
         if (!res.writableEnded) {
@@ -110,251 +358,342 @@ router.post(
         }
       });
 
-      // Helper to send progress
       const sendStatus = (type: string, payload: any) => {
+        if (res.writableEnded) return;
         res.write(JSON.stringify({ type, ...payload }) + '\n');
       };
 
-      // [OPTIMIZATION] 1. Pre-fetch and Cache Accounting Lookups
-      sendStatus('info', { message: 'Initializing accounting cache...' });
-      try {
-        await accountingService.getAccountByCode('1100');
-        await accountingService.getAccountByCode('4000');
-        await accountingService.getAccountByCode('1200');
-        await accountingService.getAccountByCode('1210');
-        await accountingService.getAccountByCode('2100');
-        await accountingService.getJournalByCode('INV');
-        await accountingService.getJournalByCode('CSH1');
-      } catch (e) {
-        console.warn('[BulkImport-Optimization] Failed to pre-warm accounting cache', e);
+      // ── Pre-flight 1: does the file have a recognisable admission column? ──
+      const admColumnKey =
+        resolveColumn(parsed.rows[0] ?? {}, ADM_COLUMN_CANDIDATES).key ??
+        parsed.headers.find((h) => ADM_HEADER_KEYS.includes(normalizeHeaderKey(h))) ??
+        null;
+
+      if (!admColumnKey) {
+        sendStatus('error', {
+          error:
+            'Could not find an admission-number column in the spreadsheet. ' +
+            `Detected columns: ${parsed.headers.filter(Boolean).join(', ') || '(none)'}. ` +
+            'Expected one of: Adm No, Admission Number, Admission No.',
+        });
+        return res.end();
       }
 
-      // [OPTIMIZATION] 2. Extract Admission Numbers and Bulk Fetch Learners
-      sendStatus('info', { message: 'Loading student records...' });
-      const uniqueAdmNos = Array.from(new Set(
-        data.map(row => String(row['Adm No'] ?? row['Admission Number'] ?? '').trim()).filter(Boolean)
-      ));
-
-      // buildLearnerMapFromAdmNos handles both "1100" (legacy) and "ADM-2026-1100"
-      // (prefixed) admission number formats, resolving either direction automatically.
-      const learnerMap = await buildLearnerMapFromAdmNos(uniqueAdmNos, prisma);
-      const learners = Array.from(learnerMap.values());
-      const learnerIds = learners.map(l => l.id);
-
-      // [OPTIMIZATION] 3. Pre-fetch existing Invoices
-      sendStatus('info', { message: 'Analyzing existing invoices...' });
-      const existingInvoices = await prisma.feeInvoice.findMany({
-        where: {
-          learnerId: { in: learnerIds },
-          term: term as Term,
-          academicYear: yearInt,
-          archived: false,
-          status: { not: 'CANCELLED' as any },
+      // ── Normalise every row, keeping row numbers for the error report ─────
+      const usableRows: Array<{ rowNumber: number; data: NormalizedRow }> = [];
+      for (const [index, raw] of parsed.rows.entries()) {
+        const rowNumber = parsed.headerRowNumber + index + 1;
+        const normalized = normalizeRow(raw);
+        if (!normalized) {
+          const rawAdm = resolveColumn(raw, ADM_COLUMN_CANDIDATES).value;
+          const reason = String(rawAdm ?? '').trim()
+            ? `Row skipped: "${String(rawAdm).trim()}" is not a usable admission number (total/subtotal row?)`
+            : 'Row skipped: no admission number in this row';
+          results.failed++;
+          results.errors.push({ row: rowNumber, admNo: String(rawAdm ?? '').trim() || undefined, error: reason });
+          continue;
         }
-      });
-      const invoiceMap = new Map(existingInvoices.map(i => [i.learnerId, i]));
-
-      // [OPTIMIZATION] 4. Pre-fetch Fee Structures
-      const distinctGrades = Array.from(new Set(learners.map(l => l.grade)));
-      const searchGrades = distinctGrades.map(g => {
-        if (g === 'GRADE_10') return 'FORM_1' as any;
-        if (g === 'GRADE_11') return 'FORM_2' as any;
-        if (g === 'GRADE_12') return 'FORM_3' as any;
-        return g;
-      });
-
-      const structures = await prisma.feeStructure.findMany({
-        where: {
-          grade: { in: searchGrades },
-          term: term as Term,
-          academicYear: yearInt,
-          archived: false
+        if (
+          normalized.billed === 0 &&
+          normalized.paid === 0 &&
+          normalized.balance === 0 &&
+          normalized.transportBilled === 0 &&
+          normalized.transportPaid === 0
+        ) {
+          results.skipped++;
+          results.errors.push({
+            row: rowNumber,
+            admNo: normalized.admNo,
+            error: 'Skipped: every amount column is zero or blank for this learner',
+          });
+          continue;
         }
-      });
-      const structureMap = new Map(structures.map(s => [s.grade, s]));
+        usableRows.push({ rowNumber, data: normalized });
+      }
 
-      // [OPTIMIZATION] 5. Pre-fetch existing Payments (Opening Balances)
-      const existingPayments = await prisma.feePayment.findMany({
-        where: {
-          invoiceId: { in: existingInvoices.map(i => i.id) },
-          paymentMethod: 'OTHER',
-          notes: 'Opening Balance Import'
-        }
-      });
-      const paymentMap = new Map(existingPayments.map(p => [p.invoiceId, p]));
-
-      // 6. Process Main Loop (Now using in-memory lookups)
-      // [FIX] Pre-filter to ensure "Total" is honest
-      const filteredData = data.filter(row => {
-        const adm = String(row['Adm No'] ?? row['Admission Number'] ?? '').trim();
-        return adm && adm !== 'undefined';
-      });
-
-      const totalRows = filteredData.length;
+      const totalRows = usableRows.length;
       sendStatus('start', { total: totalRows });
+      sendStatus('info', {
+        message: `Reading ${termLabel(resolvedSource.term, resolvedSource.academicYear)} balances into ${termLabel(targetTerm, yearInt)}`,
+      });
 
-      for (const [index, row] of filteredData.entries()) {
+      // ── Pre-flight 2: learners ────────────────────────────────────────────
+      const admNos = Array.from(new Set(usableRows.map((r) => r.data.admNo)));
+      const learnerMap = admNos.length > 0 ? await buildLearnerMapFromAdmNos(admNos, prisma) : new Map();
+      const unmatchedAdmNos = admNos.filter((adm) => !learnerMap.has(adm));
+      const learners = Array.from(learnerMap.values());
+
+      // ── Pre-flight 3: fee structures for both periods ─────────────────────
+      const gradeFor = (grade: string): any => {
+        if (grade === 'GRADE_10') return 'FORM_1';
+        if (grade === 'GRADE_11') return 'FORM_2';
+        if (grade === 'GRADE_12') return 'FORM_3';
+        return grade;
+      };
+      const distinctGrades = Array.from(new Set(learners.map((l) => gradeFor(l.grade))));
+
+      const loadStructures = async (t: Term, y: number) => {
+        const found = await prisma.feeStructure.findMany({
+          where: { grade: { in: distinctGrades as any }, term: t, academicYear: y, archived: false },
+          select: { id: true, grade: true, name: true },
+        });
+        return new Map(found.map((s) => [String(s.grade), s]));
+      };
+
+      const targetStructures = await loadStructures(targetTerm, yearInt);
+      const sourceStructures = writeSourcePeriod
+        ? await loadStructures(resolvedSource.term, resolvedSource.academicYear)
+        : new Map<string, { id: string; grade: any; name: string }>();
+
+      // Which grades have learners in the file but no structure for the target period?
+      const targetGradesInUse = new Set<string>();
+      for (const learner of learners) targetGradesInUse.add(String(gradeFor(learner.grade)));
+      const missingTargetGrades = Array.from(targetGradesInUse).filter((g) => !targetStructures.has(g));
+
+      if (missingTargetGrades.length > 0) {
+        const gradeList = missingTargetGrades.sort().join(', ');
+        sendStatus('error', {
+          error:
+            `No fee structure exists for ${termLabel(targetTerm, yearInt)} for grade(s): ${gradeList}. ` +
+            `Create or roll over the ${yearInt} fee structures first (Fee Structure > Copy from previous year), then re-run this import.`,
+        });
+        return res.end();
+      }
+
+      // ── Pre-flight 4: existing invoices for both periods ──────────────────
+      const learnerIds = learners.map((l) => l.id);
+
+      const loadInvoices = async (t: Term, y: number) => {
+        const rows = await prisma.feeInvoice.findMany({
+          where: {
+            learnerId: { in: learnerIds },
+            term: t,
+            academicYear: y,
+            archived: false,
+            status: { not: 'CANCELLED' as any },
+          },
+          select: { id: true, learnerId: true, invoiceNumber: true },
+        });
+        return new Map(rows.map((i) => [i.learnerId, i]));
+      };
+
+      const targetInvoiceMap = await loadInvoices(targetTerm, yearInt);
+      const sourceInvoiceMap = writeSourcePeriod
+        ? await loadInvoices(resolvedSource.term, resolvedSource.academicYear)
+        : new Map<string, { id: string; learnerId: string; invoiceNumber: string }>();
+
+      // ── Pre-flight 5: accounting cache ────────────────────────────────────
+      sendStatus('info', { message: 'Initializing accounting cache...' });
+      try {
+        await accountingService.ensureDefaultAccountingSetup();
+      } catch (e) {
+        console.warn('[BulkImport] Failed to pre-warm accounting setup', e);
+      }
+
+      // ── Dry run: report and stop ──────────────────────────────────────────
+      if (dryRun) {
+        const totals = usableRows.reduce(
+          (acc, r) => ({
+            billed: acc.billed + r.data.billed,
+            paid: acc.paid + r.data.paid,
+            balance: acc.balance + r.data.balance,
+          }),
+          { billed: 0, paid: 0, balance: 0 }
+        );
+        sendStatus('complete', {
+          summary: {
+            totalRows: parsed.rows.length,
+            usableRows: totalRows,
+            created: 0,
+            updated: 0,
+            failed: results.failed,
+            skipped: results.skipped,
+            dryRun: true,
+          },
+          totals,
+          errors: results.errors.slice(0, 50),
+        });
+        return res.end();
+      }
+
+      const userId = req.user!.userId;
+
+      // ── Main loop ─────────────────────────────────────────────────────────
+      for (const [index, entry] of usableRows.entries()) {
         if (isAborted) {
           console.log('[BulkImport] Stopping balance loop due to cancellation.');
           break;
         }
 
-        let currentAdmNo = '';
+        const { rowNumber, data } = entry;
         let currentStudentName: string | undefined;
 
+        const progress = () =>
+          sendStatus('progress', {
+            current: index + 1,
+            total: totalRows,
+            percent: Math.round(((index + 1) / Math.max(1, totalRows)) * 100),
+          });
+
         try {
-          const admNo = String(row['Adm No'] ?? row['Admission Number'] ?? '').trim();
-          currentAdmNo = admNo;
-          if (!admNo || admNo === 'undefined') {
-            sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
-            continue;
-          }
-
-          const billedRaw = row['Billed'] ?? row['Total Amount'];
-          const paidRaw = row['Paid'] ?? row['Paid Amount'];
-          const balanceRaw = row['Balance'] ?? row['Balances'] ?? row['Outstanding'];
-          
-          const tBilledRaw = row['Transport Billed'];
-          const tPaidRaw = row['Transport Paid'];
-
-          if (billedRaw == null && paidRaw == null && balanceRaw == null && tBilledRaw == null && tPaidRaw == null) {
-            sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
-            continue;
-          }
-
-          const billed = parseFloat(String(billedRaw || 0).replace(/,/g, '')) || 0;
-          const paid = parseFloat(String(paidRaw || 0).replace(/,/g, '')) || 0;
-          const balance = parseFloat(String(balanceRaw || 0).replace(/,/g, '')) || 0;
-
-          const tBilled = parseFloat(String(tBilledRaw || 0).replace(/,/g, '')) || 0;
-          const tPaid = parseFloat(String(tPaidRaw || 0).replace(/,/g, '')) || 0;
-          const tBalance = tBilled - tPaid;
-
-          const learner = learnerMap.get(admNo);
+          const learner = learnerMap.get(data.admNo);
           if (!learner) {
             results.failed++;
-            results.errors.push({ row: index + 3, admNo, error: 'Student not found in registry' });
-            sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
+            results.errors.push({ row: rowNumber, admNo: data.admNo, error: 'Student not found in registry' });
+            progress();
             continue;
           }
-          currentStudentName = `${Math.max(0, 0) === 0 ? learner.firstName : ''} ${learner.lastName}`.trim();
-          if (!currentStudentName || currentStudentName === 'undefined') {
-             currentStudentName = `${learner.firstName} ${learner.lastName}`;
+          currentStudentName = `${learner.firstName} ${learner.lastName}`.trim();
+          const mappedGrade = gradeFor(learner.grade);
+
+          const targetStructure = targetStructures.get(String(mappedGrade));
+          if (!targetStructure) {
+            results.failed++;
+            results.errors.push({
+              row: rowNumber,
+              admNo: data.admNo,
+              studentName: currentStudentName,
+              error: `No fee structure for grade ${learner.grade} in ${termLabel(targetTerm, yearInt)}`,
+            });
+            progress();
+            continue;
           }
 
-          let invoice = invoiceMap.get(learner.id);
-
-          if (!invoice) {
-            let mappedGrade = learner.grade;
-            if (mappedGrade === 'GRADE_10') mappedGrade = 'FORM_1' as any;
-            if (mappedGrade === 'GRADE_11') mappedGrade = 'FORM_2' as any;
-            if (mappedGrade === 'GRADE_12') mappedGrade = 'FORM_3' as any;
-
-            const structure = structureMap.get(mappedGrade as any);
-            if (!structure) {
+          // 1. Source-period history (what the old system reported).
+          if (writeSourcePeriod) {
+            const sourceStructure = sourceStructures.get(String(mappedGrade));
+            if (!sourceStructure) {
               results.failed++;
-              results.errors.push({ row: index + 3, admNo, studentName: currentStudentName, error: `No fee structure found for grade ${learner.grade}` });
-              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
+              results.errors.push({
+                row: rowNumber,
+                admNo: data.admNo,
+                studentName: currentStudentName,
+                error: `No fee structure for grade ${learner.grade} in ${termLabel(resolvedSource.term, resolvedSource.academicYear)}; cannot record the reported history`,
+              });
+              progress();
               continue;
             }
 
-            invoice = await prisma.feeInvoice.create({
-              data: {
-                invoiceNumber: `INV-${admNo}-${term}-${Date.now().toString().slice(-4)}`,
-                learnerId: learner.id,
-                feeStructureId: structure.id,
-                term: term as Term,
-                academicYear: yearInt,
-                dueDate: new Date(),
-                totalAmount: billed,
-                paidAmount: paid,
-                balance: balance,
-                transportBilled: tBilled,
-                transportPaid: tPaid,
-                transportBalance: tBalance,
-                status: balance < 0 ? 'OVERPAID' : balance === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING',
-                issuedBy: req.user!.userId
-              }
-            });
-            results.created++;
-          } else {
-            invoice = await prisma.feeInvoice.update({
-              where: { id: invoice.id },
-              data: {
-                totalAmount: billed,
-                paidAmount: paid,
-                balance: balance,
-                transportBilled: tBilled,
-                transportPaid: tPaid,
-                transportBalance: tBalance,
-                status: balance < 0 ? 'OVERPAID' : balance === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING'
-              }
-            });
-            results.updated++;
-          }
+            const existingSource = sourceInvoiceMap.get(learner.id);
+            const sourcePayload = {
+              totalAmount: data.billed,
+              paidAmount: data.paid,
+              balance: data.balance,
+              transportBilled: data.transportBilled,
+              transportPaid: data.transportPaid,
+              transportBalance: data.transportBalance,
+              status: invoiceStatusFor(data.balance, data.paid),
+            };
 
-          // Sync with Accounting Ledger
-          try {
-            await accountingService.postFeeInvoiceToLedger(invoice);
-          } catch (accErr) {
-            console.error(`[BulkImport-Accounting] Failed to post invoice ledger: ${admNo}`, accErr);
-          }
-
-          if (paid > 0) {
-            const existingPayment = paymentMap.get(invoice.id);
-
-            if (existingPayment) {
-              await prisma.feePayment.update({
-                where: { id: existingPayment.id },
-                data: { amount: paid }
-              });
+            if (existingSource) {
+              await prisma.feeInvoice.update({ where: { id: existingSource.id }, data: sourcePayload });
             } else {
-              const payment = await prisma.feePayment.create({
+              const created = await prisma.feeInvoice.create({
                 data: {
-                  receiptNumber: `REC-${admNo}-OB-${Date.now().toString().slice(-4)}`,
-                  invoiceId: invoice.id,
-                  amount: paid + tPaid,
-                  transportAmount: tPaid,
-                  paymentMethod: 'OTHER',
-                  notes: 'Opening Balance Import',
-                  paymentDate: new Date(),
-                  recordedBy: req.user!.userId
-                }
+                  ...sourcePayload,
+                  invoiceNumber: buildOpeningInvoiceNumber(
+                    data.admNo,
+                    resolvedSource.term,
+                    resolvedSource.academicYear
+                  ),
+                  learnerId: learner.id,
+                  feeStructureId: sourceStructure.id,
+                  term: resolvedSource.term,
+                  academicYear: resolvedSource.academicYear,
+                  dueDate: new Date(),
+                  issuedBy: userId,
+                },
               });
-
-              try {
-                await accountingService.postFeePaymentToLedger(payment, 'OTHER');
-              } catch (accErr) {
-                console.error(`[BulkImport-Accounting] Failed to post payment ledger: ${admNo}`, accErr);
-              }
+              sourceInvoiceMap.set(learner.id, {
+                id: created.id,
+                learnerId: learner.id,
+                invoiceNumber: created.invoiceNumber,
+              });
             }
           }
 
-          // [PROGRESS UPDATE]
-          sendStatus('progress', { 
-            current: index + 1, 
-            total: totalRows, 
-            percent: Math.round(((index + 1) / totalRows) * 100) 
-          });
+          // 2. Target-period invoice: only the opening carry-forward.
+          //    The term's own fees are invoiced from the new year's fee
+          //    structure, not from this spreadsheet — writing the reported
+          //    Billed figure here would double-bill the learner.
+          const carriedBalance = data.balance;
+          const existingTarget = targetInvoiceMap.get(learner.id);
+          const targetPayload = {
+            carryForwardAmount: carriedBalance,
+            balance: carriedBalance,
+            totalAmount: carriedBalance > 0 ? carriedBalance : 0,
+            status: invoiceStatusFor(carriedBalance, 0),
+          };
 
+          if (existingTarget) {
+            await prisma.feeInvoice.update({ where: { id: existingTarget.id }, data: targetPayload });
+            results.updated++;
+          } else {
+            const created = await prisma.feeInvoice.create({
+              data: {
+                ...targetPayload,
+                invoiceNumber: buildOpeningInvoiceNumber(data.admNo, targetTerm, yearInt),
+                learnerId: learner.id,
+                feeStructureId: targetStructure.id,
+                term: targetTerm,
+                academicYear: yearInt,
+                dueDate: new Date(),
+                paidAmount: 0,
+                transportBilled: 0,
+                transportPaid: 0,
+                transportBalance: 0,
+                issuedBy: userId,
+              },
+            });
+            targetInvoiceMap.set(learner.id, {
+              id: created.id,
+              learnerId: learner.id,
+              invoiceNumber: created.invoiceNumber,
+            });
+            results.created++;
+          }
+
+          progress();
         } catch (err: any) {
           results.failed++;
-          results.errors.push({ row: index + 3, admNo: currentAdmNo, studentName: currentStudentName, error: err.message });
-          sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
+          results.errors.push({
+            row: rowNumber,
+            admNo: data.admNo,
+            studentName: currentStudentName,
+            error: err.message,
+          });
+          progress();
         }
       }
 
-      // [FINAL RESULT]
+      // ── Final result ──────────────────────────────────────────────────────
+      const accountedFor = results.created + results.updated + results.failed + results.skipped;
+      if (accountedFor < parsed.rows.length) {
+        results.errors.push({
+          row: 0,
+          error: `${parsed.rows.length - accountedFor} row(s) were not processed (import was cancelled or interrupted)`,
+        });
+      }
+
       sendStatus('complete', {
-        summary: { totalRows: data.length, ...results },
-        errors: results.errors.slice(0, 50)
+        summary: {
+          totalRows: parsed.rows.length,
+          usableRows: totalRows,
+          matchedLearners: learners.length,
+          unmatchedLearners: unmatchedAdmNos.length,
+          ...results,
+        },
+        targetPeriod: { term: targetTerm, academicYear: yearInt },
+        sourcePeriod: resolvedSource,
+        errors: results.errors.slice(0, 50),
       });
       res.end();
     } catch (error: any) {
       console.error('Upload Balances Error:', error);
-      // Since we already might have started streaming, this catch might fail to send status code
-      res.write(JSON.stringify({ type: 'error', error: 'Failed to process import', details: error.message }) + '\n');
-      res.end();
+      if (!res.writableEnded) {
+        res.write(JSON.stringify({ type: 'error', error: 'Failed to process import', details: error.message }) + '\n');
+        res.end();
+      }
     }
   }
 );
@@ -377,13 +716,14 @@ router.post(
       // Expected columns: Adm No, Date, Amount, Reference, Method
       const { academicYear, term } = req.body;
       const data = await parseWorkbook(req.file.buffer);
+      await accountingService.ensureDefaultAccountingSetup();
 
       // Set headers for streaming NDJSON
       res.setHeader('Content-Type', 'application/x-ndjson');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
 
-      const results = { processed: 0, failed: 0, errors: [] as any[] };
+      const results = { processed: 0, failed: 0, skipped: 0, errors: [] as any[] };
 
       // [CANCELLATION SUPPORT] Monitor for client disconnect
       let isAborted = false;
@@ -422,6 +762,8 @@ router.post(
           const admNo = String(row['Adm No'] ?? row['Admission Number'] ?? '').trim();
           currentAdmNo = admNo;
           if (!admNo || admNo === 'undefined') {
+             results.skipped++;
+             results.errors.push({ row: index + 3, error: 'Skipped: no admission number in this row' });
              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
              continue;
           }
@@ -433,12 +775,16 @@ router.post(
           const allocationRaw = row['Allocation'] ?? row['Allocate To'];
 
           if (!amountRaw) {
+             results.skipped++;
+             results.errors.push({ row: index + 3, admNo, error: 'Skipped: no Amount column value in this row' });
              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
              continue;
           }
 
           const amount = parseFloat(String(amountRaw).replace(/,/g, ''));
           if (isNaN(amount) || amount <= 0) {
+             results.failed++;
+             results.errors.push({ row: index + 3, admNo, error: `Invalid amount "${String(amountRaw).trim()}"` });
              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
              continue;
           }
@@ -447,7 +793,7 @@ router.post(
           if (modeRaw) {
              const m = String(modeRaw).toUpperCase().trim();
              if (m.includes('MPESA') || m.includes('M-PESA') || m.includes('M PESA')) parsedPaymentMethod = 'MPESA';
-             else if (m.includes('BANK')) parsedPaymentMethod = 'BANK';
+             else if (m.includes('BANK')) parsedPaymentMethod = 'BANK_TRANSFER';
              else if (m.includes('CHEQUE')) parsedPaymentMethod = 'CHEQUE';
              else if (m.includes('CARD') || m.includes('DEBIT') || m.includes('CREDIT')) parsedPaymentMethod = 'CARD';
              else parsedPaymentMethod = 'OTHER';
@@ -461,7 +807,7 @@ router.post(
           })();
           if (!learner) {
             results.failed++;
-            results.errors.push({ row: index + 2, admNo, error: 'Student not found' });
+            results.errors.push({ row: index + 3, admNo, error: 'Student not found' });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -475,7 +821,7 @@ router.post(
 
           if (!invoice) {
             results.failed++;
-            results.errors.push({ row: index + 2, admNo, studentName: currentStudentName, error: `No active invoice for ${term} found` });
+            results.errors.push({ row: index + 3, admNo, studentName: currentStudentName, error: `No active invoice for ${term} found` });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -484,31 +830,39 @@ router.post(
           const randStr = Math.random().toString(36).substring(2, 6).toUpperCase();
           const receiptNumber = `RCP-${Date.now().toString().slice(-4)}${randStr}`;
 
-          // Calculate explicit vs intelligent allocation
-          const currentTuitionBal = Number(invoice.balance || 0);
-          const currentTransportBal = Number(invoice.transportBalance || 0);
-          
-          let tuitionChunk = 0;
-          let transportChunk = 0;
-
           const passedAllocation = String(allocationRaw || '').toUpperCase().trim();
+          const paymentDate = dateRaw ? new Date(dateRaw) : new Date();
+          if (Number.isNaN(paymentDate.getTime())) throw new Error('Invalid payment date');
 
-          if (passedAllocation === 'TRANSPORT') {
-            transportChunk = amount;
-          } else if (passedAllocation === 'TUITION') {
-            tuitionChunk = amount;
-          } else {
-             // AUTO
-             if (amount <= currentTuitionBal) {
-                 tuitionChunk = amount;
-             } else {
-                 tuitionChunk = currentTuitionBal;
-                 transportChunk = amount - currentTuitionBal;
-             }
-          }
-
-          // Create payment
+          // Record the payment, allocation, invoice update and ledger entry as
+          // one unit. A failed ledger post leaves the row retryable, not half
+          // imported into the learner account.
           const payment = await prisma.$transaction(async (tx) => {
+            const currentInvoice = await tx.feeInvoice.findUnique({ where: { id: invoice.id } });
+            if (!currentInvoice || currentInvoice.archived || ['CANCELLED', 'WAIVED'].includes(currentInvoice.status)) {
+              throw new Error('Invoice is no longer available for payment');
+            }
+            const totalBalance = Math.max(0, Number(currentInvoice.balance || 0));
+            const currentTransportBal = Math.max(0, Number(currentInvoice.transportBalance || 0));
+            const currentTuitionBal = Math.max(0, totalBalance - currentTransportBal);
+            if (amount > totalBalance + 0.01) {
+              throw new Error(`Payment exceeds the outstanding balance of KES ${totalBalance.toLocaleString()}`);
+            }
+
+            let tuitionChunk = 0;
+            let transportChunk = 0;
+            if (passedAllocation === 'TRANSPORT') {
+              if (amount > currentTransportBal + 0.01) throw new Error('Payment exceeds the outstanding transport balance');
+              transportChunk = amount;
+            } else if (passedAllocation === 'TUITION') {
+              if (amount > currentTuitionBal + 0.01) throw new Error('Payment exceeds the outstanding tuition balance');
+              tuitionChunk = amount;
+            } else {
+              tuitionChunk = Math.min(amount, currentTuitionBal);
+              transportChunk = amount - tuitionChunk;
+              if (transportChunk > currentTransportBal + 0.01) throw new Error('Payment exceeds the outstanding invoice balance');
+            }
+
             const createdPayment = await tx.feePayment.create({
               data: {
                 receiptNumber,
@@ -517,7 +871,7 @@ router.post(
                 transportAmount: transportChunk,
                 paymentMethod: parsedPaymentMethod,
                 referenceNumber: refRaw ? String(refRaw) : undefined,
-                paymentDate: dateRaw ? new Date(dateRaw) : new Date(),
+                paymentDate,
                 notes: 'Bulk imported payment',
                 recordedBy: req.user!.userId
               }
@@ -526,53 +880,52 @@ router.post(
             await tx.feeInvoice.update({
               where: { id: invoice.id },
               data: {
-                paidAmount: { increment: tuitionChunk },
-                balance: { decrement: tuitionChunk },
+                paidAmount: { increment: amount },
+                balance: { decrement: amount },
                 transportPaid: { increment: transportChunk },
                 transportBalance: { decrement: transportChunk }
               }
             });
 
-            // Need to pull fresh balance to determine enum Status
             const freshInvoice = await tx.feeInvoice.findUnique({ where: { id: invoice.id } });
             if (freshInvoice) {
+               const status = Number(freshInvoice.paidAmount) > Number(freshInvoice.totalAmount)
+                 ? 'OVERPAID'
+                 : Number(freshInvoice.balance) <= 0 && Number(freshInvoice.sponsorBalance || 0) <= 0
+                   ? 'PAID'
+                   : Number(freshInvoice.paidAmount) > 0 || Number(freshInvoice.sponsorPaidAmount || 0) > 0
+                     ? 'PARTIAL'
+                     : 'PENDING';
                await tx.feeInvoice.update({
                   where: { id: invoice.id },
-                  data: {
-                     status: Number(freshInvoice.balance) <= 0 ? 'PAID' : 'PARTIAL'
-                  }
+                  data: { status }
                });
             }
 
+            await accountingService.postFeePaymentToLedger(createdPayment, parsedPaymentMethod, tx);
+            await overpaymentCreditService.detectAndPostOverpayment(invoice.id, createdPayment.id, tx);
             return createdPayment;
-          });
-
-          // Sync with Ledger
-          try {
-             await accountingService.postFeePaymentToLedger(payment, 'OTHER');
-          } catch (e) {
-             console.error(`Ledger sync failed for payment ${payment.id}`, e);
-          }
+          }, { isolationLevel: 'Serializable' });
 
           results.processed++;
-          
+
           // [PROGRESS UPDATE]
-          sendStatus('progress', { 
-            current: index + 1, 
-            total: totalRows, 
-            percent: Math.round(((index + 1) / totalRows) * 100) 
+          sendStatus('progress', {
+            current: index + 1,
+            total: totalRows,
+            percent: Math.round(((index + 1) / totalRows) * 100)
           });
 
         } catch (err: any) {
           results.failed++;
-          results.errors.push({ row: index + 2, admNo: currentAdmNo, studentName: currentStudentName, error: err.message });
+          results.errors.push({ row: index + 3, admNo: currentAdmNo, studentName: currentStudentName, error: err.message });
           sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
         }
       }
 
       // [FINAL RESULT]
       sendStatus('complete', {
-        summary: { totalRows: data.length, ...results },
+        summary: { totalRows: filteredData.length, ...results },
         errors: results.errors.slice(0, 50)
       });
       res.end();
@@ -607,7 +960,7 @@ router.post(
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
 
-      const results = { processed: 0, failed: 0, errors: [] as any[] };
+      const results = { processed: 0, failed: 0, skipped: 0, errors: [] as any[] };
 
       // [CANCELLATION SUPPORT] Monitor for client disconnect
       let isAborted = false;
@@ -648,12 +1001,16 @@ router.post(
           const reason = row['Reason'] ?? row['Notes'] ?? `Bulk Adjustment for ${term} ${academicYear}`;
 
           if (!amountRaw || amountRaw === 0) {
+            results.skipped++;
+            results.errors.push({ row: index + 3, admNo, error: 'Skipped: no waiver amount in this row' });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
 
           const amount = parseFloat(String(amountRaw).replace(/,/g, ''));
           if (isNaN(amount) || amount <= 0) {
+            results.failed++;
+            results.errors.push({ row: index + 3, admNo, error: `Invalid waiver amount "${String(amountRaw).trim()}"` });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -674,11 +1031,11 @@ router.post(
 
           // Find relevant invoice for the period
           const invoice = await prisma.feeInvoice.findFirst({
-            where: { 
-              learnerId: learner.id, 
-              term: term as Term, 
-              academicYear: parseInt(academicYear), 
-              archived: false 
+            where: {
+              learnerId: learner.id,
+              term: term as Term,
+              academicYear: parseInt(academicYear),
+              archived: false
             },
             orderBy: { createdAt: 'desc' }
           });
@@ -696,14 +1053,14 @@ router.post(
             _sum: { amountWaived: true }
           });
           const alreadyWaived = Number(approvedAggregate._sum.amountWaived ?? 0);
-          
+
           if (alreadyWaived + amount > Number(invoice.totalAmount)) {
              results.failed++;
-             results.errors.push({ 
-               row: index + 3, 
-               admNo, 
+             results.errors.push({
+               row: index + 3,
+               admNo,
                studentName: currentStudentName,
-               error: `Waiver amount exceeds remaining invoice total (Already waived: ${alreadyWaived})` 
+               error: `Waiver amount exceeds remaining invoice total (Already waived: ${alreadyWaived})`
              });
              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
              continue;
@@ -728,7 +1085,7 @@ router.post(
             // Re-read invoice for fresh balance
             const freshInv = await tx.feeInvoice.findUnique({ where: { id: invoice.id } });
             const newBalance = Math.max(0, Number(freshInv!.balance) - amount);
-            
+
             let newStatus: PaymentStatus;
             if (newBalance <= 0) {
               newStatus = Number(freshInv!.paidAmount) > 0 ? 'PAID' : 'WAIVED';
@@ -767,7 +1124,7 @@ router.post(
       }
 
       sendStatus('complete', {
-        summary: { totalRows: data.length, ...results },
+        summary: { totalRows: filteredData.length, ...results },
         errors: results.errors.slice(0, 50)
       });
       res.end();
@@ -843,6 +1200,7 @@ router.post(
           const tBalRaw = row['Transport Balance'] ?? row['Bal'] ?? row['Balance'];
           if (!tBilledRaw) {
             results.skipped++;
+            results.errors.push({ row: index + 3, admNo, error: 'Skipped: no transport charge in this row' });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -852,6 +1210,7 @@ router.post(
           const tBalDerived = tBalRaw ? (parseFloat(String(tBalRaw).replace(/,/g, '')) || 0) : Math.max(0, tBilled - tPaid);
           if (tBilled <= 0) {
             results.skipped++;
+            results.errors.push({ row: index + 3, admNo, error: 'Skipped: transport charge is zero' });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -864,7 +1223,7 @@ router.post(
 
           if (!learner) {
             results.failed++;
-            results.errors.push({ row: index + 2, admNo, error: 'Student not found' });
+            results.errors.push({ row: index + 3, admNo, error: 'Student not found' });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -890,7 +1249,7 @@ router.post(
 
           if (!invoice) {
             results.failed++;
-            results.errors.push({ row: index + 2, admNo, error: `No active invoice for ${term} ${academicYear}` });
+            results.errors.push({ row: index + 3, admNo, error: `No active invoice for ${term} ${academicYear}` });
             sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
             continue;
           }
@@ -910,7 +1269,7 @@ router.post(
 
         } catch (err: any) {
           results.failed++;
-          results.errors.push({ row: index + 2, admNo: currentAdmNo, error: err.message });
+          results.errors.push({ row: index + 3, admNo: currentAdmNo, error: err.message });
           sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
         }
       }
