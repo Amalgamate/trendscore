@@ -14,6 +14,7 @@ import { validate } from '../middleware/validation.middleware';
 import { auditLog, ResourceAccessControl, requireRole } from '../middleware/permissions.middleware';
 import { checkNotLocked } from '../middleware/workflow.authorization';
 import { checkSubjectOwnership } from '../middleware/subjectOwnership.middleware';
+import { canViewLearnerAssessments, requireAssessmentStaff } from '../middleware/assessmentAccess.middleware';
 
 const router = express.Router();
 
@@ -26,6 +27,10 @@ const createFormativeAssessmentSchema = z.object({
   learningArea: z.string().min(1, 'learningArea is required'),
   strand: z.string().optional(),
   subStrand: z.string().optional(),
+  // KICD catalogue links — optional so legacy callers keep working, but they
+  // must survive validation or Zod's default strip would silently drop them.
+  curriculumSubStrandId: z.string().uuid().nullable().optional(),
+  curriculumOutcomeIds: z.array(z.string().uuid()).max(50).optional(),
   term: z.preprocess((v) => {
     const raw = String(v || '').toUpperCase().trim();
     if (raw === 'TERM 1') return 'TERM_1';
@@ -133,6 +138,7 @@ const recordSummativeResultSchema = z.object({
 router.post(
   '/formative',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 30 }),
   validate(createFormativeAssessmentSchema),
   checkNotLocked,
@@ -143,6 +149,7 @@ router.post(
 router.post(
   '/formative/bulk',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 10 }),
   // Bulk formative uses upsert; lock checks are enforced inside the controller.
   auditLog('RECORD_FORMATIVE_BULK'),
@@ -152,6 +159,7 @@ router.post(
 router.get(
   '/formative',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   assessmentController.getFormativeAssessments
 );
@@ -159,6 +167,7 @@ router.get(
 router.get(
   '/formative/bulk',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 60 }),
   assessmentController.getBulkFormativeResults
 );
@@ -166,6 +175,7 @@ router.get(
 router.get(
   '/formative/learner/:learnerId',
   authenticate,
+  canViewLearnerAssessments(),
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   assessmentController.getFormativeByLearner
 );
@@ -284,6 +294,7 @@ router.post(
 router.post(
   '/summative/results/bulk',
   authenticate,
+  requireAssessmentStaff,
   checkSubjectOwnership({ required: true }),
   rateLimit({ windowMs: 60_000, maxRequests: 60 }),
   // NOTE: checkNotLocked is NOT applied here because the testId comes from
@@ -296,6 +307,7 @@ router.post(
 router.get(
   '/summative/results/bulk',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   assessmentController.getBulkSummativeResults
 );
@@ -303,6 +315,7 @@ router.get(
 router.get(
   '/summative/results/learner/:learnerId',
   authenticate,
+  canViewLearnerAssessments(),
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   assessmentController.getSummativeByLearner
 );
@@ -319,6 +332,7 @@ router.patch(
 router.get(
   '/summative/results/test/:testId',
   authenticate,
+  requireAssessmentStaff,
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   assessmentController.getTestResults
 );

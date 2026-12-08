@@ -49,12 +49,19 @@ export const useLearningAreas = (selectedGrade = '', options = {}) => {
     setSelectedLearningArea('');
   }, []);
 
-  // Select learning area
+  // Select learning area.
+  //
+  // No hard validation here: the static KICD map is only a *fallback* for when
+  // the school has no subject records, so a school that teaches a subject named
+  // something slightly different from KICD's wording would otherwise be locked
+  // out of its own data. The grade's list is what the dropdown offers; the
+  // curriculum cascade reports a mismatch plainly if there is no KICD design.
   const selectLearningArea = useCallback((area) => {
-    // Validate if the area is valid for current grade
-    if (selectedGrade && !isValidLearningAreaForGrade(selectedGrade, area)) {
-      console.warn(`Learning area "${area}" is not valid for grade "${selectedGrade}"`);
-      return;
+    if (selectedGrade && area && !isValidLearningAreaForGrade(selectedGrade, area)) {
+      console.info(
+        `Learning area "${area}" has no static KICD entry for grade "${selectedGrade}" — ` +
+        'using the school\'s own subject name.'
+      );
     }
     setSelectedLearningArea(area);
   }, [selectedGrade]);

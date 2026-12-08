@@ -10,6 +10,8 @@ import { aiAssistantService } from '../services/ai-assistant.service';
 import { detailedToGeneralRating } from '../utils/rubric.util';
 import { redisCacheService } from '../services/redis-cache.service';
 import { ApiError } from '../utils/error.util';
+import { hasAnyRole } from '../utils/roleNormalizer';
+import { ASSESSMENT_STAFF_ROLES } from '../middleware/assessmentAccess.middleware';
 import {
   assertValidAssessmentEntry,
   getAssessmentStatusDetails,
@@ -317,6 +319,8 @@ export const createFormativeAssessment = async (req: AuthRequest, res: Response)
       learningArea,
       strand,
       subStrand,
+      curriculumSubStrandId = null,
+      curriculumOutcomeIds = [],
       term,
       academicYear,
       overallRating,
@@ -355,6 +359,8 @@ export const createFormativeAssessment = async (req: AuthRequest, res: Response)
         learningAreaId: resolvedLearningAreaId || null,
         strand,
         subStrand,
+        curriculumSubStrandId: curriculumSubStrandId ? String(curriculumSubStrandId) : null,
+        curriculumOutcomeIds: Array.isArray(curriculumOutcomeIds) ? curriculumOutcomeIds : [],
         term,
         academicYear: parseInt(academicYear),
         overallRating,
@@ -408,6 +414,8 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
         learningArea,
         strand,
         subStrand,
+        curriculumSubStrandId,
+        curriculumOutcomeIds,
         title = '',
         type = 'OTHER',
         weight = 1.0,
@@ -422,6 +430,8 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
         learningArea,
         strand,
         subStrand,
+        curriculumSubStrandId,
+        curriculumOutcomeIds,
         title,
         type,
         weight,
@@ -506,7 +516,75 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
           continue;
         }
       }
+      // Curriculum links are optional (legacy rows have none) but, when present,
+      // must be well-formed. Existence and grade ownership are checked below in
+      // one batch query so a bad id can't write an orphaned assessment.
+      if (a.curriculumSubStrandId != null && typeof a.curriculumSubStrandId !== 'string') {
+        invalid.push({ learnerId: a.learnerId, reason: 'curriculumSubStrandId must be a string' });
+        continue;
+      }
+      if (a.curriculumOutcomeIds != null) {
+        if (!Array.isArray(a.curriculumOutcomeIds) || a.curriculumOutcomeIds.some((id: any) => typeof id !== 'string')) {
+          invalid.push({ learnerId: a.learnerId, reason: 'curriculumOutcomeIds must be an array of strings' });
+          continue;
+        }
+        // De-duplicate so a double-ticked checkbox can't inflate the array.
+        a.curriculumOutcomeIds = Array.from(new Set(a.curriculumOutcomeIds as string[]));
+      }
       valid.push(a);
+    }
+
+    // ── Curriculum link validation ──────────────────────────────────────────
+    // One round-trip: confirm every referenced sub-strand / outcome exists and
+    // that the outcome really belongs to the claimed sub-strand. Silently
+    // dropping the link (rather than rejecting the whole batch) keeps the
+    // teacher's scores intact if the catalogue was re-seeded mid-session.
+    const referencedSubStrandIds = Array.from(new Set(
+      valid.map((a: any) => a.curriculumSubStrandId).filter(Boolean)
+    )) as string[];
+
+    const subStrandGradeMap = new Map<string, string>();
+    if (referencedSubStrandIds.length > 0) {
+      const rows = await prisma.curriculumSubStrand.findMany({
+        where: { id: { in: referencedSubStrandIds } },
+        select: { id: true, strand: { select: { learningArea: { select: { grade: true } } } } },
+      });
+      for (const r of rows) {
+        subStrandGradeMap.set(r.id, (r as any).strand?.learningArea?.grade);
+      }
+    }
+
+    const referencedOutcomeIds = Array.from(new Set(
+      valid.flatMap((a: any) => Array.isArray(a.curriculumOutcomeIds) ? a.curriculumOutcomeIds : [])
+    )) as string[];
+
+    const outcomeSubStrandMap = new Map<string, string>();
+    if (referencedOutcomeIds.length > 0) {
+      const rows = await prisma.curriculumOutcome.findMany({
+        where: { id: { in: referencedOutcomeIds } },
+        select: { id: true, subStrandId: true },
+      });
+      for (const r of rows) outcomeSubStrandMap.set(r.id, r.subStrandId);
+    }
+
+    for (const a of valid) {
+      if (a.curriculumSubStrandId) {
+        const grade = subStrandGradeMap.get(a.curriculumSubStrandId);
+        if (!grade) {
+          a.curriculumSubStrandId = null;
+          a.curriculumOutcomeIds = [];
+        }
+      }
+
+      if (Array.isArray(a.curriculumOutcomeIds) && a.curriculumOutcomeIds.length > 0) {
+        a.curriculumOutcomeIds = a.curriculumOutcomeIds.filter((id: string) => {
+          const owner = outcomeSubStrandMap.get(id);
+          if (!owner) return false;
+          return a.curriculumSubStrandId ? owner === a.curriculumSubStrandId : true;
+        });
+      } else {
+        a.curriculumOutcomeIds = [];
+      }
     }
 
     // Pre-fetch existing assessments by composite key so we can enforce lock state
@@ -526,6 +604,18 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
       select: { id: true, grade: true, institutionType: true },
     });
     const learnerMap = new Map(learnerRows.map((l: any) => [l.id, l]));
+
+    // Grade ownership: a sub-strand from another grade means the client sent a
+    // stale selection. Drop the link (keep the score) rather than reject.
+    for (const a of valid) {
+      if (!a.curriculumSubStrandId) continue;
+      const learnerCtx: any = learnerMap.get(String(a.learnerId));
+      const grade = subStrandGradeMap.get(a.curriculumSubStrandId);
+      if (learnerCtx?.grade && grade && grade !== learnerCtx.grade) {
+        a.curriculumSubStrandId = null;
+        a.curriculumOutcomeIds = [];
+      }
+    }
 
     for (const assessment of valid) {
       const learnerCtx: any = learnerMap.get(String(assessment.learnerId));
@@ -617,6 +707,13 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
             remarks: a.remarks ?? a.recommendations,
             weight: a.weight != null ? Number(a.weight) : undefined,
             ...(a.learningAreaId ? { learningAreaId: String(a.learningAreaId) } : {}),
+            // Re-entering an assessment with a different sub-strand/outcome set
+            // is a legitimate correction, so only overwrite when the client
+            // actually supplied curriculum data.
+            ...(a.curriculumSubStrandId ? { curriculumSubStrandId: String(a.curriculumSubStrandId) } : {}),
+            ...(Array.isArray(a.curriculumOutcomeIds) && a.curriculumOutcomeIds.length > 0
+              ? { curriculumOutcomeIds: a.curriculumOutcomeIds }
+              : {}),
           } : {}, // If not owner, do nothing in update
           create: {
             learnerId: a.learnerId,
@@ -627,6 +724,8 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
             learningAreaId: a.learningAreaId ? String(a.learningAreaId) : null,
             strand: a.strand,
             subStrand: a.subStrand,
+            curriculumSubStrandId: a.curriculumSubStrandId ? String(a.curriculumSubStrandId) : null,
+            curriculumOutcomeIds: Array.isArray(a.curriculumOutcomeIds) ? a.curriculumOutcomeIds : [],
             title: a.title ?? '',
             type: a.type ?? 'OTHER',
             weight: a.weight != null ? Number(a.weight) : 1.0,
@@ -692,7 +791,15 @@ export const getFormativeByLearner = async (req: AuthRequest, res: Response) => 
       include: {
         teacher: {
           select: { firstName: true, lastName: true }
-        }
+        },
+        curriculumSubStrand: {
+          select: {
+            id: true,
+            number: true,
+            name: true,
+            strand: { select: { id: true, number: true, name: true, themeName: true } },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -1322,6 +1429,12 @@ export const getSummativeTest = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    // Per-learner results are for staff only; parents and students receive the
+    // test details without any learner's marks.
+    if (!hasAnyRole(req.user, ASSESSMENT_STAFF_ROLES)) {
+      responseTest = { ...test, results: [], _count: { results: 0 } };
+    }
+
     res.json({
       success: true,
       data: responseTest
@@ -1854,7 +1967,7 @@ export const getSummativeByLearner = async (req: AuthRequest, res: Response) => 
     const { learnerId } = req.params;
     const { term, academicYear } = req.query;
 
-    const whereClause: any = { learnerId };
+    const whereClause: any = { learnerId, archived: false };
 
     if (term || academicYear) {
       whereClause.test = {};

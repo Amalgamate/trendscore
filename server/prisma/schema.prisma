@@ -1184,8 +1184,12 @@ model FormativeAssessment {
   updatedAt            DateTime                @updatedAt
   learningAreaId       String?
   levelId              String?                 @map("level_id")
+  // ── KICD curriculum catalogue references (nullable: legacy rows predate it)
+  curriculumSubStrandId String?
+  curriculumOutcomeIds  String[]               @default([])
   learner              Learner                 @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   learningAreaRef      LearningArea?           @relation(fields: [learningAreaId], references: [id])
+  curriculumSubStrand  CurriculumSubStrand?    @relation(fields: [curriculumSubStrandId], references: [id])
   level                GradingRange?           @relation(fields: [levelId], references: [id])
   teacher              User                    @relation("TeacherFormativeAssessments", fields: [teacherId], references: [id])
 
@@ -4968,7 +4972,7 @@ model MpesaTransaction {
   invoiceId         String? // Linked to collection
   staffId           String? // Linked to payout (payroll)
   payrollRecordId   String? // Linked to payout (payroll)
-  externalId        String?              @unique // Kopo Kopo ID or custom reference
+  externalId        String?              @unique // External provider reference
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
@@ -5022,7 +5026,7 @@ model UnmatchedPayment {
   id              String                 @id @default(uuid())
   phone           String // Normalized 254XXXXXXXXX format
   amount          Decimal                @db.Decimal(10, 2)
-  receiptNo       String                 @unique // M-Pesa receipt / Kopo reference
+  receiptNo       String                 @unique // M-Pesa receipt number
   transactionDate DateTime               @default(now())
   status          UnmatchedPaymentStatus @default(PENDING)
   note            String? // Admin note on DISMISSED reason
@@ -6227,4 +6231,110 @@ model PathwayImportJob {
 
   @@index([domain, status])
   @@map("pathway_import_jobs")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KICD national curriculum catalogue
+//
+// The authoritative Grade → Learning Area → Strand → Sub-strand → Specific
+// Learning Outcome hierarchy, transcribed from the official KICD curriculum
+// designs. This is national reference data: it is NOT school-specific and is
+// shared by every tenant. Schools select into it via SchoolLearningAreaOffering
+// and their learners' grade levels.
+//
+// `FormativeAssessment` keeps its legacy free-text `strand` / `subStrand`
+// columns so historic rows stay readable, and additionally references the
+// catalogue through the nullable FKs below once a teacher picks real values.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum CurriculumSourceKind {
+  CURRICULUM_DESIGN
+  MANUAL
+  IMPORTED
+}
+
+model CurriculumLearningArea {
+  id           String   @id @default(uuid())
+  grade        Grade
+  name         String
+  slug         String
+  sortOrder    Int      @default(0)
+  // Provenance: which KICD document and Drive file this was transcribed from.
+  sourceKind   CurriculumSourceKind @default(CURRICULUM_DESIGN)
+  sourceDocId  String?
+  sourceDriveId String?
+  sourceLabel  String?
+  version      String   @default("2024")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  strands      CurriculumStrand[]
+
+  @@unique([grade, slug])
+  @@index([grade, sortOrder])
+  @@map("curriculum_learning_areas")
+}
+
+model CurriculumStrand {
+  id               String   @id @default(uuid())
+  learningAreaId   String
+  // Strand number within the learning area, e.g. "1" or "1.2" for the
+  // language designs where a strand repeats per theme.
+  number           String
+  name             String
+  // Language designs repeat four canonical strands under each theme; the theme
+  // is recorded here so the UI can group them. Non-language designs use 0.
+  themeNumber      Int      @default(0)
+  themeName        String?
+  sortOrder        Int      @default(0)
+  sourcePage       Int?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  learningArea     CurriculumLearningArea @relation(fields: [learningAreaId], references: [id], onDelete: Cascade)
+  subStrands       CurriculumSubStrand[]
+
+  @@unique([learningAreaId, number, themeNumber])
+  @@index([learningAreaId, sortOrder])
+  @@map("curriculum_strands")
+}
+
+model CurriculumSubStrand {
+  id             String   @id @default(uuid())
+  strandId       String
+  // Normalised "<strand>.<sub>" key, letter-suffixed when a design reuses a
+  // number for several distinct sub-strands (e.g. Kiswahili Sarufi 1.4a/b/c).
+  number         String
+  name           String
+  lessons        Int?
+  sortOrder      Int      @default(0)
+  sourcePage     Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  strand         CurriculumStrand @relation(fields: [strandId], references: [id], onDelete: Cascade)
+  outcomes       CurriculumOutcome[]
+  formativeAssessments FormativeAssessment[]
+
+  @@unique([strandId, number])
+  @@index([strandId, sortOrder])
+  @@map("curriculum_sub_strands")
+}
+
+model CurriculumOutcome {
+  id             String   @id @default(uuid())
+  subStrandId    String
+  // Position of the lettered outcome (a, b, c ...) within the sub-strand.
+  letter         String
+  text           String
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  subStrand      CurriculumSubStrand @relation(fields: [subStrandId], references: [id], onDelete: Cascade)
+
+  @@unique([subStrandId, letter])
+  @@index([subStrandId, sortOrder])
+  @@map("curriculum_outcomes")
 }

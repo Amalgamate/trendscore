@@ -283,7 +283,14 @@ class DarajaService {
             });
             return response.data;
         } catch (error: any) {
-            logger.error('[Daraja] Query Error:', error.response?.data || error.message);
+            const data = error.response?.data;
+            // While the customer has not yet acted on the prompt, Daraja answers the
+            // status query with an HTTP error saying the request is still being
+            // processed. That is a pending state, not a failed query.
+            if (data?.errorCode === '500.001.1001' && /being processed/i.test(String(data?.errorMessage || ''))) {
+                return { ResultCode: 'PENDING', ResultDesc: String(data.errorMessage) };
+            }
+            logger.error('[Daraja] Query Error:', data || error.message);
             throw new Error('Failed to query M-Pesa transaction status');
         }
     }

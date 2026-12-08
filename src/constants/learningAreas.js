@@ -1,24 +1,103 @@
 /**
  * Official CBC Learning Area Mapping (Per Grade)
- * Source: MoE / KICD Guidelines
+ *
+ * Transcribed from the official KICD curriculum designs (the same documents the
+ * national catalogue in `server/prisma/data/kicd-curriculum.json` is built from),
+ * not from the older MoE summary tables — those collapsed the three Religious
+ * Education options into one "Religious Education" entry and omitted the
+ * language options entirely.
+ *
+ * Two conventions are deliberate:
+ *
+ *   1. Religious Education is listed as its three separate KICD learning areas
+ *      (CRE / HRE / IRE). A school teaches one, but which one is a school-level
+ *      decision, so all three are offered here and filtered downstream.
+ *   2. Optional languages (Arabic, French, German, Mandarin, Indigenous
+ *      Language) are listed because KICD publishes a design for each. They are
+ *      optional for the learner, not absent from the curriculum.
+ *
+ * Grade 9 lists 14 areas rather than 15: KICD's own page links a Grade 9 Arabic
+ * design, but the underlying Drive file has been taken down by Google, so there
+ * is no document to transcribe. See `.build-tools/kicd/NOTES.md`.
+ *
  * This is the Single Source of Truth for Grade-Based auto-generation.
  */
 
 import useSubjectStore from '../store/useSubjectStore';
 
+const PRE_PRIMARY = [
+  'Language Activities',
+  'Mathematical Activities',
+  'Environmental Activities',
+  'Creative Activities',
+  'Christian Religious Education',
+  'Hindu Religious Education',
+  'Islamic Religious Education',
+];
+
+const LOWER_PRIMARY = [
+  'English',
+  'Kiswahili',
+  'Mathematical Activities',
+  'Environmental Activities',
+  'Creative Activities',
+  'Christian Religious Education',
+  'Hindu Religious Education',
+  'Islamic Religious Education',
+  'Indigenous Languages',
+];
+
+const UPPER_PRIMARY = [
+  'English',
+  'Kiswahili',
+  'Mathematics',
+  'Science and Technology',
+  'Agriculture',
+  'Social Studies',
+  'Creative Arts',
+  'Christian Religious Education',
+  'Hindu Religious Education',
+  'Islamic Religious Education',
+  'Arabic',
+  'French',
+  'German',
+  'Indigenous Language',
+  'Mandarin',
+];
+
+const JUNIOR_SECONDARY = [
+  'English',
+  'Kiswahili',
+  'Mathematics',
+  'Integrated Science',
+  'Social Studies',
+  'Agriculture',
+  'Pre-Technical Studies',
+  'Creative Arts and Sports',
+  'Christian Religious Education',
+  'Hindu Religious Education',
+  'Islamic Religious Education',
+  'Arabic',
+  'French',
+  'German',
+  'Indigenous Language',
+  'Mandarin',
+];
+
 export const OFFICIAL_CBC_MAPPING = {
-  'PLAYGROUP': ['Language Activities', 'Mathematical Activities', 'Environmental Activities', 'Creative Activities', 'Religious Activities', 'Pastoral Programme of Instruction (PPI)'],
-  'PP1': ['Language Activities', 'Mathematical Activities', 'Environmental Activities', 'Creative Activities', 'Religious Activities', 'Pastoral Programme of Instruction (PPI)'],
-  'PP2': ['Language Activities', 'Kiswahili', 'Mathematical Activities', 'Environmental Activities', 'Creative Activities', 'Religious Activities', 'Pastoral Programme of Instruction (PPI)'],
-  'GRADE_1': ['English', 'Kiswahili', 'Indigenous Language', 'Mathematical Activities', 'Environmental Activities', 'Religious Education', 'Creative Activities'],
-  'GRADE_2': ['English', 'Kiswahili', 'Indigenous Language', 'Mathematical Activities', 'Environmental Activities', 'Religious Education', 'Creative Activities'],
-  'GRADE_3': ['English', 'Kiswahili', 'Indigenous Language', 'Mathematical Activities', 'Environmental Activities', 'Religious Education', 'Creative Activities'],
-  'GRADE_4': ['English', 'Kiswahili', 'Science and Technology', 'Social Studies', 'Mathematics', 'Agriculture', 'Creative Arts', 'Religious Education'],
-  'GRADE_5': ['English', 'Kiswahili', 'Science and Technology', 'Social Studies', 'Mathematics', 'Agriculture', 'Creative Arts', 'Religious Education'],
-  'GRADE_6': ['English', 'Kiswahili', 'Science and Technology', 'Social Studies', 'Mathematics', 'Agriculture', 'Creative Arts', 'Religious Education'],
-  'GRADE_7': ['English', 'Kiswahili', 'Mathematics', 'Integrated Science', 'Social Studies', 'Religious Education', 'Pre-Technical Studies', 'Agriculture', 'Creative Arts & Sports'],
-  'GRADE_8': ['English', 'Kiswahili', 'Mathematics', 'Integrated Science', 'Social Studies', 'Religious Education', 'Pre-Technical Studies', 'Agriculture', 'Creative Arts & Sports'],
-  'GRADE_9': ['English', 'Kiswahili', 'Mathematics', 'Integrated Science', 'Social Studies', 'Religious Education', 'Pre-Technical Studies', 'Agriculture', 'Creative Arts & Sports'],
+  'PLAYGROUP': PRE_PRIMARY,
+  'PP1': PRE_PRIMARY,
+  'PP2': PRE_PRIMARY,
+  'GRADE_1': LOWER_PRIMARY,
+  'GRADE_2': LOWER_PRIMARY,
+  'GRADE_3': LOWER_PRIMARY,
+  'GRADE_4': UPPER_PRIMARY,
+  'GRADE_5': UPPER_PRIMARY,
+  'GRADE_6': UPPER_PRIMARY,
+  'GRADE_7': JUNIOR_SECONDARY,
+  'GRADE_8': JUNIOR_SECONDARY,
+  // No Grade 9 Arabic design is available (upstream takedown).
+  'GRADE_9': JUNIOR_SECONDARY.filter((area) => area !== 'Arabic'),
 };
 
 /**

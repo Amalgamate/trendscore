@@ -20,6 +20,24 @@ import { PaymentStatus } from '@prisma/client';
 import { PRODUCT_DISPLAY_NAME } from '../config/productIdentity';
 import { accountingService } from './accounting.service';
 import { overpaymentCreditService } from './overpayment-credit.service';
+import { redisCacheService } from './redis-cache.service';
+import logger from '../utils/logger';
+
+// ─── Parent dashboard cache ─────────────────────────────────────────────────
+/**
+ * Parent dashboards cache balances (`dashboard:parent:<parentId>`) for a couple
+ * of minutes. Call this after any payment is applied so families see it on the
+ * next load. It clears every parent's entry rather than working out which
+ * parents belong to the family, which is cheap at school scale. Never throws:
+ * a cache failure must not fail a payment that has already been recorded.
+ */
+export async function invalidateParentDashboardCache(): Promise<void> {
+    try {
+        await redisCacheService.deleteByPrefix('dashboard:parent:');
+    } catch (err: any) {
+        logger.warn('[PaymentResolver] Could not clear parent dashboard cache:', err?.message);
+    }
+}
 
 // ─── Phone normalisation ────────────────────────────────────────────────────
 export function normalizePhone(raw: string): string {
@@ -199,6 +217,7 @@ export async function applyPaymentToInvoice(params: {
     }
 
     // Refresh for SMS balance
+    await invalidateParentDashboardCache();
     const finalInv = updatedInvoice ?? await prisma.feeInvoice.findUnique({ where: { id: invoice.id } });
 
     // Send SMS receipt

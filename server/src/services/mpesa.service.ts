@@ -5,10 +5,8 @@ import logger from '../utils/logger';
 
 /**
  * M-Pesa service — Safaricom Daraja is the only supported provider.
- *
- * Kopo Kopo and IntaSend were removed (no school used them). Keep this class as
- * the single entry point so callers (fees, LMS marketplace, payroll, refunds)
- * do not need to know which provider sits behind it.
+ * This class is the single entry point so callers (fees, LMS marketplace,
+ * payroll, refunds) do not need to know which provider sits behind it.
  */
 class MpesaService {
     /**
@@ -45,12 +43,63 @@ class MpesaService {
         refundId?: string;
         commandId?: string;
     }): Promise<{ success: boolean; message?: string; conversationId?: string }> {
-        const result = await darajaService.initiateB2cPayout({
-            phoneNumber: params.phoneNumber,
-            amount: params.amount,
-            occasion: params.reason || 'B2C Payout',
-            commandId: params.commandId || 'BusinessPayment',
-        });
+        // Payroll payouts are reserved BEFORE Daraja is called. The reservation is a
+        // PENDING MpesaTransaction for the payroll record, so a replayed request, a
+        // double click or a crash between the Daraja call and the database write can
+        // never send the same salary twice.
+        let reservationId: string | null = null;
+        if (params.payrollRecordId) {
+            const reservation = await this.reservePayrollPayout({
+                payrollRecordId: params.payrollRecordId,
+                amount: params.amount,
+                phoneNumber: params.phoneNumber,
+                staffId: params.staffId,
+                reason: params.reason,
+            });
+            if (!reservation.ok) return { success: false, message: reservation.message };
+            reservationId = reservation.id;
+        }
+
+        let result: Awaited<ReturnType<typeof darajaService.initiateB2cPayout>>;
+        try {
+            result = await darajaService.initiateB2cPayout({
+                phoneNumber: params.phoneNumber,
+                amount: params.amount,
+                occasion: params.reason || 'B2C Payout',
+                commandId: params.commandId || 'BusinessPayment',
+            });
+        } catch (err: any) {
+            // Thrown before any request reached Daraja (e.g. token failure), so it is
+            // safe to release the reservation and allow a retry.
+            if (reservationId) await this.releaseReservation(reservationId, err?.message || 'B2C request could not be sent');
+            return { success: false, message: err?.message || 'Failed to initiate B2C payout' };
+        }
+
+        const metadata = {
+            conversationId: result.conversationId,
+            originatorConversationId: result.originatorConversationId,
+            refundId: params.refundId,
+            reason: params.reason,
+        };
+
+        if (reservationId) {
+            try {
+                if (result.success) {
+                    await prisma.mpesaTransaction.update({ where: { id: reservationId }, data: { metadata } });
+                } else if (result.error) {
+                    // Daraja answered and rejected the request: nothing was sent.
+                    await this.releaseReservation(reservationId, result.message || 'Daraja rejected the B2C request');
+                } else {
+                    // No answer from Daraja. The request may still have been accepted, so
+                    // leave the reservation PENDING to block a blind retry. Finance staff
+                    // must verify with Safaricom before paying again.
+                    logger.warn(`[MpesaPayout] No response from Daraja for payroll ${params.payrollRecordId}; reservation ${reservationId} left PENDING for manual verification`);
+                }
+            } catch (err: any) {
+                logger.error('[MpesaPayout] Failed to update payout reservation:', err?.message);
+            }
+            return result;
+        }
 
         if (result.success) {
             // Track the payout as a PENDING MpesaTransaction so the B2C result
@@ -64,12 +113,7 @@ class MpesaService {
                         status: 'PENDING',
                         staffId: params.staffId,
                         payrollRecordId: params.payrollRecordId,
-                        metadata: {
-                            conversationId: result.conversationId,
-                            originatorConversationId: result.originatorConversationId,
-                            refundId: params.refundId,
-                            reason: params.reason,
-                        },
+                        metadata,
                     },
                 });
             } catch (err: any) {
@@ -78,6 +122,69 @@ class MpesaService {
         }
 
         return result;
+    }
+
+    /**
+     * Reserve a payroll payout. Fails when the record already has a payout that is
+     * pending, completed or timed out; only a FAILED or CANCELLED payout can be retried.
+     */
+    private async reservePayrollPayout(params: {
+        payrollRecordId: string;
+        amount: number;
+        phoneNumber: string;
+        staffId?: string;
+        reason?: string;
+    }): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+        try {
+            return await prisma.$transaction(async (tx) => {
+                const existing = await tx.mpesaTransaction.findFirst({
+                    where: {
+                        type: MpesaTransactionType.PAYOUT,
+                        payrollRecordId: params.payrollRecordId,
+                        status: { notIn: ['FAILED', 'CANCELLED'] },
+                    },
+                    select: { id: true, status: true },
+                });
+                if (existing) {
+                    return {
+                        ok: false as const,
+                        message: existing.status === 'SUCCESS'
+                            ? 'This payroll record has already been paid through M-Pesa.'
+                            : 'A payout for this payroll record is already in progress or needs verification before it is retried.',
+                    };
+                }
+                const created = await tx.mpesaTransaction.create({
+                    data: {
+                        type: MpesaTransactionType.PAYOUT,
+                        amount: params.amount,
+                        phoneNumber: params.phoneNumber,
+                        status: 'PENDING',
+                        staffId: params.staffId,
+                        payrollRecordId: params.payrollRecordId,
+                        metadata: { reason: params.reason, reserved: true },
+                    },
+                    select: { id: true },
+                });
+                return { ok: true as const, id: created.id };
+            }, { isolationLevel: 'Serializable' });
+        } catch (err: any) {
+            // Serialization failure: a concurrent request is reserving the same record.
+            if (err?.code === 'P2034') {
+                return { ok: false, message: 'A payout for this payroll record is already in progress.' };
+            }
+            throw err;
+        }
+    }
+
+    private async releaseReservation(id: string, reason: string) {
+        try {
+            await prisma.mpesaTransaction.update({
+                where: { id },
+                data: { status: 'FAILED', resultDesc: reason.slice(0, 250) },
+            });
+        } catch (err: any) {
+            logger.error('[MpesaPayout] Failed to release payout reservation:', err?.message);
+        }
     }
 
     /**
@@ -97,9 +204,14 @@ class MpesaService {
     }> {
         const result = await darajaService.queryStkStatus(checkoutRequestId);
         const code = String(result.ResultCode);
+        // Daraja result codes that mean the customer will not complete this request:
+        // 1 insufficient funds, 1019 expired, 1025 push could not be sent,
+        // 1032 cancelled by the customer, 1037 customer unreachable (timeout), 2001 wrong PIN.
+        // Anything else (including a still-processing reply) stays PENDING.
+        const STK_FAILED_CODES = new Set(['1', '1019', '1025', '1032', '1037', '2001']);
         return {
             success: true,
-            state: code === '0' ? 'COMPLETE' : (code === '1032' ? 'FAILED' : 'PENDING'),
+            state: code === '0' ? 'COMPLETE' : (STK_FAILED_CODES.has(code) ? 'FAILED' : 'PENDING'),
             raw: result
         };
     }

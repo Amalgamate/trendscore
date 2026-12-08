@@ -35,6 +35,7 @@ import { parentAccessService } from '../services/parent-access.service';
 import { getInstitutionType } from '../utils/institutionNormalizer';
 import { SchoolNotificationTriggerService } from '../services/school-notification-trigger.service';
 import { assertCanViewFeeRecord } from '../services/finance-access.service';
+import { invalidateParentDashboardCache } from '../services/payment-resolver.service';
 
 import logger from '../utils/logger';
 function normalizeEnumValue(value?: string): string | undefined {
@@ -1169,6 +1170,10 @@ await assertCanViewFeeRecord(req, invoice);
     }
 
     if (!result) throw lastPaymentError;
+
+    // Invalidate parent dashboard cache so balances reflect the manual payment.
+    await invalidateParentDashboardCache();
+
     res.status(201).json({
       success: true,
       data: result,
@@ -1323,6 +1328,10 @@ await assertCanViewFeeRecord(req, invoice);
     }
 
     if (!result) throw lastPaymentError;
+
+    // Invalidate parent dashboard cache so balances reflect the bulk manual payments.
+    await invalidateParentDashboardCache();
+
     res.status(201).json({
       success: true,
       data: result,
@@ -1630,6 +1639,9 @@ await assertCanViewFeeRecord(req, invoice);
       }
     };
     // ────────────────────────────────────────────────────────────────────────
+
+    // Invalidate parent dashboard cache so balances reflect the recorded payment.
+    await invalidateParentDashboardCache();
 
     res.status(201).json({ success: true, data: result, receiptData });
   }

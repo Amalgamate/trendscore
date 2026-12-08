@@ -2537,10 +2537,16 @@ export class DashboardController {
                     where: { id: { in: accessibleLearnerIds }, archived: false },
                     include: {
                         feeInvoices: {
-                            where: { archived: false },
-                            select: { id: true, balance: true, totalAmount: true, invoiceNumber: true, createdAt: true, term: true, academicYear: true },
+                            // Exclude CANCELLED and WAIVED invoices so they don't
+                            // inflate the balance, and don't cap the query — a family
+                            // with more than 10 invoices would have older outstanding
+                            // balances silently dropped by `take: 10`.
+                            where: {
+                                archived: false,
+                                status: { notIn: ['CANCELLED', 'WAIVED'] },
+                            },
+                            select: { id: true, balance: true, totalAmount: true, invoiceNumber: true, createdAt: true, term: true, academicYear: true, status: true },
                             orderBy: { createdAt: 'desc' },
-                            take: 10
                         },
                         formativeAssessments: { where: { archived: false }, orderBy: { createdAt: 'desc' }, take: 10 },
                         attendances: { where: { archived: false }, orderBy: { date: 'desc' }, take: 30 },

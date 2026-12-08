@@ -125,6 +125,41 @@ server/backups/
 
 # WhatsApp session data (auth credentials, never commit)
 server/.wwebjs_auth/
+server/whatsapp-auth/
+**/whatsapp-auth/
+
+# Env backups (the *.env pattern above does not match these)
+.env.backup
+.env.backup*
+**/.env.backup*
+
+# Local AI tooling, worktrees and browser-automation state
+.codex*
+.worktrees/
+.workbuddy-ai/
+.playwright-cli/
+.playwright-cli.json
 
 # Lead-to-cash plan docs — kept out of the public repo (contains security findings)
 docs/lead-to-cash/
+
+# KICD harvest workspace (large harvested PDFs/text; regenerate with .build-tools/kicd)
+.build-tools/kicd/text/
+.build-tools/kicd/tmp/
+.build-tools/kicd/*.bin
+.build-tools/kicd/*.html
+.build-tools/kicd/*.png
+.build-tools/kicd/*.webp
+.build-tools/kicd/*.pdf
+.build-tools/kicd/harvest.log
+
+# Local DB snapshots and build output — never deploy artefacts
+platform-console/billing-backups/
+server/.jest-cache/
+apps/*/build/
+apps/*/.dart_tool/
+
+# Embedded SDKs / extracted toolchains inside .build-tools — never commit
+.build-tools/flutter/
+.build-tools/flutter-sdk-extract/
+.build-tools/*-extract/

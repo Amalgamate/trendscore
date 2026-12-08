@@ -6,6 +6,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, ChevronRight, BookOpen, Edit, Trash2, Plus } from 'lucide-react';
 import { getStrandsForArea } from '../../../../constants/strandsConfig';
+import { useCatalogueStrands } from '../../hooks/useCatalogueStrands';
 
 // Canonical CBC grade order — used for sorting regardless of what classes exist
 const GRADE_ORDER = [
@@ -29,6 +30,19 @@ const HierarchicalLearningAreas = ({
 }) => {
   const [expandedGrades, setExpandedGrades] = useState({});
   const [expandedAreas, setExpandedAreas] = useState({});
+
+  // Strand counts come from the KICD national catalogue when it has data for
+  // the grade, falling back to the legacy static list only for areas the
+  // catalogue doesn't cover (e.g. a school-invented subject).
+  const catalogue = useCatalogueStrands(
+    Object.keys(expandedGrades).find((g) => expandedGrades[g])
+  );
+
+  const strandsFor = (area, grade) => {
+    const fromCatalogue = catalogue.lookup(area.name);
+    if (fromCatalogue && fromCatalogue.length > 0) return fromCatalogue;
+    return getStrandsForArea(area.name);
+  };
 
   // Group learning areas by grade level
   const groupedByGrade = learningAreas.reduce((acc, area) => {
@@ -164,7 +178,7 @@ const HierarchicalLearningAreas = ({
 
                     {/* Learning Areas Rows */}
                     {isGradeExpanded && groupedByGrade[grade].map((area) => {
-                      const strands = getStrandsForArea(area.name);
+                      const strands = strandsFor(area, grade);
                       const isAreaExpanded = expandedAreas[area.id];
 
                       return (

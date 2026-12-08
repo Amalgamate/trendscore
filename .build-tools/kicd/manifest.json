@@ -1,0 +1,723 @@
+[
+ {
+  "id": "GRADE_4_english",
+  "grade": "GRADE_4",
+  "label": "English - Grade 4",
+  "driveId": "1o3j3bJwiqJyerdZIFPDJaSprYdTp3Eu1",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_4_kiswahili",
+  "grade": "GRADE_4",
+  "label": "Kiswahili - Grade 4",
+  "driveId": "1MO1ddc7tFvcpKYy7Trr4VBhllBmwKntW",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_4_mathematics",
+  "grade": "GRADE_4",
+  "label": "Mathematics - Grade 4",
+  "driveId": "1o5tDq16yC0Jj1h6zb9mo3dsxtjqXUk4G",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_4_science_and_technology",
+  "grade": "GRADE_4",
+  "label": "Science and Technology - Grade 4",
+  "driveId": "1jbAvVAWmif-toAfPShQm9UujN7bZ0luX",
+  "learningArea": "Science and Technology"
+ },
+ {
+  "id": "GRADE_4_agriculture",
+  "grade": "GRADE_4",
+  "label": "Agriculture - Grade 4",
+  "driveId": "1xfUKusjuRlNi22arhYCWy3IS_obPhcvL",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_4_social_studies",
+  "grade": "GRADE_4",
+  "label": "Social Studies - Grade 4",
+  "driveId": "1I81sEkJJz7zj2rp4thpUN3MOlHPK5-mG",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_4_creative_arts",
+  "grade": "GRADE_4",
+  "label": "Creative Arts - Grade 4",
+  "driveId": "1NhyGe8EsZLgubbxwEvva-sNUPxDHR8r1",
+  "learningArea": "Creative Arts"
+ },
+ {
+  "id": "GRADE_4_christian_religious_education",
+  "grade": "GRADE_4",
+  "label": "Christian Religious Education - Grade 4",
+  "driveId": "1vW3aipLZDPSkl2z29W7RbBEEUrCdEbt7",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_4_hindu_religious_education",
+  "grade": "GRADE_4",
+  "label": "Hindu Religious Education - Grade 4",
+  "driveId": "15TMyiOpDL71sr6ZLCn-M-w30XHksCdTy",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_4_islamic_religious_education",
+  "grade": "GRADE_4",
+  "label": "Islamic Religious Education - Grade 4",
+  "driveId": "1ifDV-yVjmntZvnU-7WPLxLLDuborohUh",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_4_arabic",
+  "grade": "GRADE_4",
+  "label": "Arabic - Grade 4",
+  "driveId": "1rYeB-zhF68YnNBlozbm9qhwPnPI_i0UF",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_4_french",
+  "grade": "GRADE_4",
+  "label": "French - Grade 4",
+  "driveId": "18qVRdnMqrdBkf6eGuIDdxHfoAwydu-wv",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_4_german",
+  "grade": "GRADE_4",
+  "label": "German - Grade 4",
+  "driveId": "1YtlkH6n9skVQqt1g15twi54mx8ZUGlDV",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_4_indigenous_language",
+  "grade": "GRADE_4",
+  "label": "Indigenous Language - Grade 4",
+  "driveId": "1687tUM9DvYbjUIryPMDU2Ve4cF--otB6",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_4_mandarin",
+  "grade": "GRADE_4",
+  "label": "Mandarin - Grade 4",
+  "driveId": "1zOfFS4neSdP_8LguOc1FaGPc5DUy80Oj",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_5_english",
+  "grade": "GRADE_5",
+  "label": "English - Grade 5",
+  "driveId": "1ctDo-PB4W6AKbKV0Lb-1OobOC2-L3_e_",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_5_kiswahili",
+  "grade": "GRADE_5",
+  "label": "Kiswahili - Grade 5",
+  "driveId": "1aGnwbMdfKkwTBtVOcliEiyge6qAHpHhd",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_5_mathematics",
+  "grade": "GRADE_5",
+  "label": "Mathematics - Grade 5",
+  "driveId": "1ShOUex4qEQosDCvkKdaXIRvteOILPHTP",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_5_science_and_technology",
+  "grade": "GRADE_5",
+  "label": "Science and Technology - Grade 5",
+  "driveId": "1CituzlfluxqVvjExx7xHiV_j_ZDXwpja",
+  "learningArea": "Science and Technology"
+ },
+ {
+  "id": "GRADE_5_agriculture",
+  "grade": "GRADE_5",
+  "label": "Agriculture - Grade 5",
+  "driveId": "1jlMN272UeRa-FbyB5es488O5jI9llekn",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_5_social_studies",
+  "grade": "GRADE_5",
+  "label": "Social Studies - Grade 5",
+  "driveId": "1uOCVkljUKcfMkRs1gwAbDZMj_p9cjbut",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_5_creative_arts",
+  "grade": "GRADE_5",
+  "label": "Creative Arts - Grade 5",
+  "driveId": "1euaxMgHyMqSm4qVSzOeJ_-9LXYgj6jyS",
+  "learningArea": "Creative Arts"
+ },
+ {
+  "id": "GRADE_5_christian_religious_education",
+  "grade": "GRADE_5",
+  "label": "Christian Religious Education - Grade 5",
+  "driveId": "1unhtcU1tzdsPceoadKCovjFIkPTF1wP4",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_5_hindu_religious_education",
+  "grade": "GRADE_5",
+  "label": "Hindu Religious Education - Grade 5",
+  "driveId": "1O7MWGBaA5Iwl5HKmKrEw6XmI-qzFgU1c",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_5_islamic_religious_education",
+  "grade": "GRADE_5",
+  "label": "Islamic Religious Education - Grade 5",
+  "driveId": "10RolK-hE8ylrhuNbq3fN6ZnPlgNM_VuB",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_5_arabic",
+  "grade": "GRADE_5",
+  "label": "Arabic - Grade 5",
+  "driveId": "12KOvt5WY9acj1wMbNox_dGYIKLY1eg-G",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_5_french",
+  "grade": "GRADE_5",
+  "label": "French - Grade 5",
+  "driveId": "1nM2fBafwuozVi1LsceBT54HIcya9KEuP",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_5_german",
+  "grade": "GRADE_5",
+  "label": "German - Grade 5",
+  "driveId": "1w0-eB6lY90dYvmfn-g5dAK2vGvghkGeC",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_5_indigenous_language",
+  "grade": "GRADE_5",
+  "label": "Indigenous Language - Grade 5",
+  "driveId": "1PGfkAZOvmQxvE76gxDRReZDl5YFMfcXr",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_5_mandarin",
+  "grade": "GRADE_5",
+  "label": "Mandarin - Grade 5",
+  "driveId": "1tpuL_OmDaPJ-54-hRqb8OLLMdZ1jV_4q",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_6_english",
+  "grade": "GRADE_6",
+  "label": "English - Grade 6",
+  "driveId": "1QR9nW3baakrHLIIpv-9UfQyMbOoDTcDX",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_6_kiswahili",
+  "grade": "GRADE_6",
+  "label": "Kiswahili - Grade 6",
+  "driveId": "1p4DSwvmGPzn3ZHCZhRTN88Zvju3XtgYf",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_6_mathematics",
+  "grade": "GRADE_6",
+  "label": "Mathematics - Grade 6",
+  "driveId": "1ki1N1YnslIpZomG-0IoYogkzek7CKx0j",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_6_science_and_technology",
+  "grade": "GRADE_6",
+  "label": "Science and Technology - Grade 6",
+  "driveId": "1Cqoxx-afRo1d3DdjdCY8l5STD1lXJhJI",
+  "learningArea": "Science and Technology"
+ },
+ {
+  "id": "GRADE_6_agriculture",
+  "grade": "GRADE_6",
+  "label": "Agriculture - Grade 6",
+  "driveId": "18PxeRHiqXx4I3uj71kxqspQn8za43YLO",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_6_social_studies",
+  "grade": "GRADE_6",
+  "label": "Social Studies - Grade 6",
+  "driveId": "1H1QZ6wgFPsEL6S4A7dFdjukr2jEG8sS2",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_6_creative_arts",
+  "grade": "GRADE_6",
+  "label": "Creative Arts - Grade 6",
+  "driveId": "1ar14Jn_EMuxsqbJ_evfZCNoHg66r4Fvv",
+  "learningArea": "Creative Arts"
+ },
+ {
+  "id": "GRADE_6_christian_religious_education",
+  "grade": "GRADE_6",
+  "label": "Christian Religious Education - Grade 6",
+  "driveId": "11IpqIrMdTmPcoFRKhELKaUliB3IQw6oP",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_6_hindu_religious_education",
+  "grade": "GRADE_6",
+  "label": "Hindu Religious Education - Grade 6",
+  "driveId": "1DkJ_S-CX54BWOBbunQNSvL4htQkXHdcz",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_6_islamic_religious_education",
+  "grade": "GRADE_6",
+  "label": "Islamic Religious Education - Grade 6",
+  "driveId": "1EXqXIKZMzOu7GYtgNS6XB_Aoyv7Isncs",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_6_arabic",
+  "grade": "GRADE_6",
+  "label": "Arabic - Grade 6",
+  "driveId": "1o9VR546EOuq70ULiLGmN1FJzYX6ylbOP",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_6_french",
+  "grade": "GRADE_6",
+  "label": "French - Grade 6",
+  "driveId": "1JNkK1WNt85B6lxbHFBI4_TaLdDBZNyz4",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_6_german",
+  "grade": "GRADE_6",
+  "label": "German - Grade 6",
+  "driveId": "1r5mCofdUnDCDRh_PZS16bpgpm0GEF_p3",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_6_indigenous_language",
+  "grade": "GRADE_6",
+  "label": "Indigenous Language - Grade 6",
+  "driveId": "1EKntVjIlVnU37rMPP5ya60TVLPGv9Asl",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_6_mandarin",
+  "grade": "GRADE_6",
+  "label": "Mandarin - Grade 6",
+  "driveId": "1NS6XW6s9aZS5iSxo_52BGj1A2A20T8V2",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_7_english",
+  "grade": "GRADE_7",
+  "label": "English - Grade 7",
+  "driveId": "1HAU_WMYmdmfWmr4kAvZxjcgG0lizPHZv",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_7_kiswahili",
+  "grade": "GRADE_7",
+  "label": "Kiswahili - Grade 7",
+  "driveId": "1pZ3Q6EwKhyBSfpmbYCjF8yTDrJifUrJJ",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_7_mathematics",
+  "grade": "GRADE_7",
+  "label": "Mathematics - Grade 7",
+  "driveId": "12Vb6W1_Vzn9BEH2MsM2WmUwWL5OKoucK",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_7_integrated_science",
+  "grade": "GRADE_7",
+  "label": "Integrated Science - Grade 7",
+  "driveId": "1jbicj1qkLFEV_ZXwO8Kmlw7KzGhZD2ri",
+  "learningArea": "Integrated Science"
+ },
+ {
+  "id": "GRADE_7_social_studies",
+  "grade": "GRADE_7",
+  "label": "Social Studies - Grade 7",
+  "driveId": "1nr9z0Z11ue76h2odpYQJNeUU4jFJWbbB",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_7_agriculture",
+  "grade": "GRADE_7",
+  "label": "Agriculture - Grade 7",
+  "driveId": "1ShQA3XZmu_X2jKolAA_rGzbvFVHNe-FA",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_7_pre_technical_studies",
+  "grade": "GRADE_7",
+  "label": "Pre-Technical Studies - Grade 7",
+  "driveId": "1vBIF-5Z0-hpYxr2YWJIrg1ATzO9f4YRH",
+  "learningArea": "Pre-Technical Studies"
+ },
+ {
+  "id": "GRADE_7_creative_arts_and_sports",
+  "grade": "GRADE_7",
+  "label": "Creative Arts and Sports - Grade 7",
+  "driveId": "13vhFpDNHHufpz__VRZ5lZUkARfIUra7L",
+  "learningArea": "Creative Arts and Sports"
+ },
+ {
+  "id": "GRADE_7_christian_religious_education",
+  "grade": "GRADE_7",
+  "label": "Christian Religious Education - Grade 7",
+  "driveId": "1Vx6Y8lWUiSpWO-MBO58nEOtPlFDM7JA3",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_7_hindu_religious_education",
+  "grade": "GRADE_7",
+  "label": "Hindu Religious Education - Grade 7",
+  "driveId": "1kdOYtnA1cJVgipZI2i8soM00d0jVW4io",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_7_islamic_religious_education",
+  "grade": "GRADE_7",
+  "label": "Islamic Religious Education - Grade 7",
+  "driveId": "1Po_NF_oEsMMYXukVcM82nVEqXS7yY2Zu",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_7_arabic",
+  "grade": "GRADE_7",
+  "label": "Arabic - Grade 7",
+  "driveId": "1numDrwyg0qgWR0HOMNxwzZLN1WJcQyLf",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_7_french",
+  "grade": "GRADE_7",
+  "label": "French - Grade 7",
+  "driveId": "1XyzWUEmjBQ7h3rAWF2_plaSdVa5Mslxh",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_7_german",
+  "grade": "GRADE_7",
+  "label": "German - Grade 7",
+  "driveId": "1I2zlbTmFwaLjIzkLHHEPegCwi4QxWYtq",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_7_indigenous_language",
+  "grade": "GRADE_7",
+  "label": "Indigenous Language - Grade 7",
+  "driveId": "1yh_xr49uwn0ohXThoIDuyHh9J2lpUnh2",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_7_mandarin",
+  "grade": "GRADE_7",
+  "label": "Mandarin - Grade 7",
+  "driveId": "1DEYhWOkEzMRq78C-jAnFj1VzCh9efb-7",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_8_english",
+  "grade": "GRADE_8",
+  "label": "English - Grade 8",
+  "driveId": "1WmQXD4FTiFrInrCQMu1w-cjmPPaLEvw5",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_8_kiswahili",
+  "grade": "GRADE_8",
+  "label": "Kiswahili - Grade 8",
+  "driveId": "1l-TPHn7cSCasqwb7auMUX2Cbtcu2cWoI",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_8_mathematics",
+  "grade": "GRADE_8",
+  "label": "Mathematics - Grade 8",
+  "driveId": "1ttNvzuQbHUnABVcP-TAoix8-TVmehYph",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_8_integrated_science",
+  "grade": "GRADE_8",
+  "label": "Integrated Science - Grade 8",
+  "driveId": "1RpqZRmeMywbc1Tya0_x-tNJBs75Gy0-v",
+  "learningArea": "Integrated Science"
+ },
+ {
+  "id": "GRADE_8_social_studies",
+  "grade": "GRADE_8",
+  "label": "Social Studies - Grade 8",
+  "driveId": "1yx30v28nVLKYSByRB9G2Omalh76-ZL6h",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_8_agriculture",
+  "grade": "GRADE_8",
+  "label": "Agriculture - Grade 8",
+  "driveId": "1MzOFhLc8kbRwvjg03q7oeDrbbvux75Wy",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_8_pre_technical_studies",
+  "grade": "GRADE_8",
+  "label": "Pre-Technical Studies - Grade 8",
+  "driveId": "1Cvh2JSBlrHU4z4FKt7uVMgTMXEWq9jdu",
+  "learningArea": "Pre-Technical Studies"
+ },
+ {
+  "id": "GRADE_8_creative_arts_and_sports",
+  "grade": "GRADE_8",
+  "label": "Creative Arts and Sports - Grade 8",
+  "driveId": "1ji89ZIdF9ZA5d6rkchqJJYa2G5ZQO5zP",
+  "learningArea": "Creative Arts and Sports"
+ },
+ {
+  "id": "GRADE_8_christian_religious_education",
+  "grade": "GRADE_8",
+  "label": "Christian Religious Education - Grade 8",
+  "driveId": "1ZVqaVImBDLeGVUbLwA54C8zqWZMsr3V8",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_8_hindu_religious_education",
+  "grade": "GRADE_8",
+  "label": "Hindu Religious Education - Grade 8",
+  "driveId": "17tep-A_DwMx7ZHQ_JTtCm6wH6HLISdIW",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_8_islamic_religious_education",
+  "grade": "GRADE_8",
+  "label": "Islamic Religious Education - Grade 8",
+  "driveId": "10HXITblf3E9bwYFABlcbv_qA9ZGSSod1",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_8_arabic",
+  "grade": "GRADE_8",
+  "label": "Arabic - Grade 8",
+  "driveId": "1NfGYxAz5-4jS_uwouuhwT40ieEgQRs98",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_8_french",
+  "grade": "GRADE_8",
+  "label": "French - Grade 8",
+  "driveId": "1wLw_tfQGzPV-uu8Ept6eg8onLSoJAYyP",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_8_german",
+  "grade": "GRADE_8",
+  "label": "German - Grade 8",
+  "driveId": "1irJwC6GArXWf934-_xCDiaGQYJQZHv5m",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_8_indigenous_language",
+  "grade": "GRADE_8",
+  "label": "Indigenous Language - Grade 8",
+  "driveId": "1WEG5wJplprPae9blpB9oVyI1UaVrq-xj",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_8_mandarin",
+  "grade": "GRADE_8",
+  "label": "Mandarin - Grade 8",
+  "driveId": "1KxyvR6lreOFJQ8LcdFuWCQteJvSUGJrI",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_9_english",
+  "grade": "GRADE_9",
+  "label": "English - Grade 9",
+  "driveId": "1ehe01q4q8G-ft1PsA0r7skcz6grZfiNQ",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_9_kiswahili",
+  "grade": "GRADE_9",
+  "label": "Kiswahili - Grade 9",
+  "driveId": "14r0D5u2jy79nZdcixJ2Gu3qTattpY0_Y",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_9_mathematics",
+  "grade": "GRADE_9",
+  "label": "Mathematics - Grade 9",
+  "driveId": "1HgntYl8nS1zydy8k00KrjEt_zJiMqISL",
+  "learningArea": "Mathematics"
+ },
+ {
+  "id": "GRADE_9_integrated_science",
+  "grade": "GRADE_9",
+  "label": "Integrated Science - Grade 9",
+  "driveId": "18QAC1qZzTWQv4vso-y1c5qaY9YxeSaUp",
+  "learningArea": "Integrated Science"
+ },
+ {
+  "id": "GRADE_9_social_studies",
+  "grade": "GRADE_9",
+  "label": "Social Studies - Grade 9",
+  "driveId": "1gMXIzQnV-F1a7n_dJ82QU2-BTtw3B-NW",
+  "learningArea": "Social Studies"
+ },
+ {
+  "id": "GRADE_9_agriculture",
+  "grade": "GRADE_9",
+  "label": "Agriculture - Grade 9",
+  "driveId": "14lKcmhXxEMYRHLISkK8j-ZzcCmLE59hf",
+  "learningArea": "Agriculture"
+ },
+ {
+  "id": "GRADE_9_pre_technical_studies",
+  "grade": "GRADE_9",
+  "label": "Pre-Technical Studies - Grade 9",
+  "driveId": "1sHIe4eN9oE8ojrjBPojqHj7YIdYdFWzP",
+  "learningArea": "Pre-Technical Studies"
+ },
+ {
+  "id": "GRADE_9_creative_arts_and_sports",
+  "grade": "GRADE_9",
+  "label": "Creative Arts and Sports - Grade 9",
+  "driveId": "1XONxUP98Z6I85bPKx7CYIsAkEucl_dm-",
+  "learningArea": "Creative Arts and Sports"
+ },
+ {
+  "id": "GRADE_9_hindu_religious_education",
+  "grade": "GRADE_9",
+  "label": "Hindu Religious Education - Grade 9",
+  "driveId": "1ePaw7pIrLG3AjX2mbTXIEimXTRnkdfuC",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_9_islamic_religious_education",
+  "grade": "GRADE_9",
+  "label": "Islamic Religious Education - Grade 9",
+  "driveId": "1QAtDW4Pq0enTVPOb32TlfQzge2au4RRC",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_9_arabic",
+  "grade": "GRADE_9",
+  "label": "Arabic - Grade 9",
+  "driveId": "14N6beLZiLrDRAxvHQE-w7e7rf-2xaCkq",
+  "learningArea": "Arabic"
+ },
+ {
+  "id": "GRADE_9_french",
+  "grade": "GRADE_9",
+  "label": "French - Grade 9",
+  "driveId": "1KM4ezz3BKbm3l3kdb9O6XWb-jDscdl4n",
+  "learningArea": "French"
+ },
+ {
+  "id": "GRADE_9_german",
+  "grade": "GRADE_9",
+  "label": "German - Grade 9",
+  "driveId": "1MDKVJH-QW5Qv7KcDzWU9VCCKD_CDCIrd",
+  "learningArea": "German"
+ },
+ {
+  "id": "GRADE_9_indigenous_language",
+  "grade": "GRADE_9",
+  "label": "Indigenous Language - Grade 9",
+  "driveId": "1CS2EzUFDl3wJ_zJKWI302GsAkRF3KfP6",
+  "learningArea": "Indigenous Language"
+ },
+ {
+  "id": "GRADE_9_mandarin",
+  "grade": "GRADE_9",
+  "label": "Mandarin - Grade 9",
+  "driveId": "1Qn8CsuytmDlsnmfaf89KAZ3Fg2y-bYe2",
+  "learningArea": "Mandarin"
+ },
+ {
+  "id": "GRADE_1_3_english",
+  "grade": "GRADE_1_3",
+  "label": "English - Grades 1-3",
+  "driveId": "10KIOCSmh7CyDbjElisPQeeMTLu8AJI9z",
+  "learningArea": "English"
+ },
+ {
+  "id": "GRADE_1_3_kiswahili",
+  "grade": "GRADE_1_3",
+  "label": "Kiswahili - Grades 1-3",
+  "driveId": "1xVa-cvQ3jSlfR4yNEL3DIXGmU-U7tHXk",
+  "learningArea": "Kiswahili"
+ },
+ {
+  "id": "GRADE_1_3_mathematical_activities",
+  "grade": "GRADE_1_3",
+  "label": "Mathematical Activities - Grades 1-3",
+  "driveId": "1YlwoCFAVxhjUo_V1A-89GRcho0r0Gq1u",
+  "learningArea": "Mathematical Activities"
+ },
+ {
+  "id": "GRADE_1_3_environmental_activities",
+  "grade": "GRADE_1_3",
+  "label": "Environmental Activities - Grades 1-3",
+  "driveId": "1aw6VOZadfc1cFTa0x4o4ztzdorLY8xUS",
+  "learningArea": "Environmental Activities"
+ },
+ {
+  "id": "GRADE_1_3_creative_activities",
+  "grade": "GRADE_1_3",
+  "label": "Creative Activities - Grades 1-3",
+  "driveId": "1vrC5cJO2MpDm9v4u3-qwCze9yPa9HcEZ",
+  "learningArea": "Creative Activities"
+ },
+ {
+  "id": "GRADE_1_3_christian_religious_education",
+  "grade": "GRADE_1_3",
+  "label": "Christian Religious Education - Grades 1-3",
+  "driveId": "1YSXfOr81O2bn5t0ILvqDYkz3GchE9M3i",
+  "learningArea": "Christian Religious Education"
+ },
+ {
+  "id": "GRADE_1_3_hindu_religious_education",
+  "grade": "GRADE_1_3",
+  "label": "Hindu Religious Education - Grades 1-3",
+  "driveId": "1iLmA5Hxzgscln94VzP0n5EhrH4I12iDQ",
+  "learningArea": "Hindu Religious Education"
+ },
+ {
+  "id": "GRADE_1_3_islamic_religious_education",
+  "grade": "GRADE_1_3",
+  "label": "Islamic Religious Education - Grades 1-3",
+  "driveId": "1toUw1LJYL23CAdEl-tUJwjqn7wu89JIb",
+  "learningArea": "Islamic Religious Education"
+ },
+ {
+  "id": "GRADE_1_3_indigenous_languages",
+  "grade": "GRADE_1_3",
+  "label": "Indigenous Languages - Grades 1-3",
+  "driveId": "1vrC5cJO2MpDm9v4u3-qwCze9yPa9HcEZ",
+  "learningArea": "Indigenous Languages"
+ },
+ {
+  "id": "PP_1eUe0MMs",
+  "grade": "PP1",
+  "label": "Pre-Primary 1",
+  "driveId": "1eUe0MMsMl5MEt4jd-k9CkZEbpnWAw3Jc",
+  "learningArea": "Pre-Primary 1"
+ },
+ {
+  "id": "PP_1js3mYj3",
+  "grade": "PP2",
+  "label": "Pre-Primary 2",
+  "driveId": "1js3mYj3X3dX5-WFTyaTGvPfJbPCywe_V",
+  "learningArea": "Pre-Primary 2"
+ }
+]

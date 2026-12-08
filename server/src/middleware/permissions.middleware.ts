@@ -294,8 +294,12 @@ export class ResourceAccessControl {
         if (hasAnyRole(req.user, ['TEACHER'])) {
           if (req.method === 'GET') return next();
 
-          const id = req.params.id || req.body.id || req.body.assessmentId || req.body.testId;
-          if (!id) return next();
+          const id = req.params.id || req.body?.id || req.body?.assessmentId || req.body?.testId;
+          if (!id) {
+            return next(
+              new ApiError(400, 'An assessment id is required').withCode('ASSESSMENT_ID_REQUIRED')
+            );
+          }
 
           const [result, test, formative] = await Promise.all([
             prisma.summativeResult.findUnique({ where: { id: id as string }, select: { recordedBy: true } }),
@@ -318,8 +322,12 @@ export class ResourceAccessControl {
 
         if (hasAnyRole(req.user, ['PARENT'])) {
           if (req.method === 'GET') {
-            const learnerId = req.query.learnerId || req.body.learnerId;
-            if (!learnerId) return next();
+            const learnerId = req.params.learnerId || req.query.learnerId || req.body?.learnerId;
+            if (!learnerId) {
+              return next(
+                new ApiError(400, 'A learner is required').withCode('LEARNER_REQUIRED')
+              );
+            }
 
             if (await parentAccessService.canAccessLearner(userId, String(learnerId))) return next();
             return next(

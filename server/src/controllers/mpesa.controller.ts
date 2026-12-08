@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { mpesaService } from '../services/mpesa.service';
 import prisma from '../config/database';
 import messageService from '../services/message.service';
-import { applyAmountToInvoiceFields, resolveInvoiceStatus } from '../services/payment-resolver.service';
+import { applyAmountToInvoiceFields, resolveInvoiceStatus, invalidateParentDashboardCache } from '../services/payment-resolver.service';
 import { admissionMatchService } from '../services/admission-match.service';
 import { PRODUCT_DISPLAY_NAME } from '../config/productIdentity';
 import { LMSMarketplaceService } from '../services/lms-marketplace.service';
@@ -62,6 +62,24 @@ export const initiatePayment = async (req: AuthRequest, res: Response) => {
             return res.status(400).json({ success: false, message: 'The learner and invoice do not match. Please choose the invoice again.' });
         }
         await assertCanAccessInvoicePayment(req, invoice);
+
+        // One STK prompt per invoice at a time. A second push while the first is
+        // still waiting on the parent's phone invites a double payment.
+        const pendingStk = await prisma.mpesaTransaction.findFirst({
+            where: {
+                type: 'COLLECTION',
+                invoiceId: invoice.id,
+                status: 'PENDING',
+                createdAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
+            },
+            select: { id: true },
+        });
+        if (pendingStk) {
+            return res.status(409).json({
+                success: false,
+                message: 'A payment request for this invoice is already waiting for approval on the phone. Approve it, or try again in about two minutes.',
+            });
+        }
 
         const result = await mpesaService.initiateStkPush({
             phoneNumber,
@@ -309,6 +327,10 @@ export const handleCallback = async (req: Request, res: Response) => {
                         await accountingService.postMpesaCharge(Number(recordedPayment.amount), `MPESA-${receipt}`);
                     }
 
+                    // Parent dashboards cache balances for a short time; drop them
+                    // so the family sees this payment on the next load.
+                    await invalidateParentDashboardCache();
+
                     if (!isDuplicate) {
                         // Avoid sending a second payment receipt when Daraja
                         // retries a callback already applied to the invoice.
@@ -428,7 +450,7 @@ export const getUnmatchedCount = async (req: Request, res: Response) => {
 export const resolveUnmatchedPayment = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { learnerId, invoiceId } = req.body;
-    const userId = (req as any).user?.id;
+    const userId = (req as AuthRequest).user?.userId;
 
     if (!learnerId || !invoiceId) {
         return res.status(400).json({ success: false, message: 'learnerId and invoiceId are required' });
@@ -534,6 +556,8 @@ export const resolveUnmatchedPayment = async (req: Request, res: Response) => {
             }
         }
 
+        await invalidateParentDashboardCache();
+
         // SMS receipt
         try {
             const school = await prisma.school.findFirst();
@@ -562,7 +586,7 @@ export const resolveUnmatchedPayment = async (req: Request, res: Response) => {
 export const dismissUnmatchedPayment = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { note } = req.body;
-    const userId = (req as any).user?.id;
+    const userId = (req as AuthRequest).user?.userId;
 
     try {
         const unmatched = await prisma.unmatchedPayment.findUnique({ where: { id } });
@@ -596,29 +620,71 @@ export const initiateBulkPayout = async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: 'Array of payrollRecordIds is required' });
     }
 
+    // De-duplicate so the same record cannot be paid twice within one request.
+    const ids: string[] = Array.from(new Set(
+        payrollRecordIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+    ));
+    if (ids.length === 0 || ids.length > 200) {
+        return res.status(400).json({ success: false, message: 'Select between 1 and 200 payroll records.' });
+    }
+
     try {
         const records = await prisma.payrollRecord.findMany({
-            where: { id: { in: payrollRecordIds } },
+            where: { id: { in: ids } },
             include: { user: true }
         });
 
-        const results = [];
+        const results: Array<Record<string, any>> = [];
+        const foundIds = new Set(records.map((record) => record.id));
+        for (const id of ids) {
+            if (!foundIds.has(id)) results.push({ id, success: false, message: 'Payroll record not found' });
+        }
+
         for (const record of records) {
+            // Only GENERATED records may be paid. DRAFT records have not been
+            // reviewed/approved for payout; PAID records have already been
+            // disbursed; VOID records are cancelled and must not be paid.
+            if (record.status !== 'GENERATED') {
+                results.push({
+                    id: record.id,
+                    success: false,
+                    message: record.status === 'DRAFT'
+                        ? 'This payroll record has not been approved for payout yet.'
+                        : record.status === 'PAID'
+                            ? 'This payroll record has already been paid.'
+                            : 'This payroll record is void and cannot be paid.',
+                });
+                continue;
+            }
+
             if (!record.user.phone) {
                 results.push({ id: record.id, success: false, message: 'User has no phone number' });
                 continue;
             }
 
-            const payoutResult = await mpesaService.initiatePayout({
-                phoneNumber: record.user.phone,
-                amount: Number(record.netSalary),
-                staffId: record.userId,
-                payrollRecordId: record.id,
-                reason: `Salary ${record.month}/${record.year}`,
-                commandId: 'SalaryPayment',
-            });
+            const netSalary = Number(record.netSalary);
+            if (!Number.isFinite(netSalary) || netSalary <= 0) {
+                results.push({ id: record.id, success: false, message: 'Net salary must be greater than zero' });
+                continue;
+            }
 
-            results.push({ id: record.id, ...payoutResult });
+            // initiatePayout reserves the record before calling Daraja, so a replayed
+            // request is rejected for any record that is pending, paid or timed out.
+            try {
+                const payoutResult = await mpesaService.initiatePayout({
+                    phoneNumber: record.user.phone,
+                    amount: netSalary,
+                    staffId: record.userId,
+                    payrollRecordId: record.id,
+                    reason: `Salary ${record.month}/${record.year}`,
+                    commandId: 'SalaryPayment',
+                });
+
+                results.push({ id: record.id, ...payoutResult });
+            } catch (payoutError: any) {
+                logger.error(`[BulkPayout] Payout failed for payroll record ${record.id}:`, payoutError?.message);
+                results.push({ id: record.id, success: false, message: 'The payout could not be started. Check its status before retrying.' });
+            }
         }
 
         res.json({ success: true, results });
@@ -776,28 +842,20 @@ export const handleB2cResult = async (req: Request, res: Response) => {
     logger.info(`[B2CResult] ConvID: ${conversationId} | Code: ${resultCode} | Desc: ${resultDesc}`);
 
     try {
-        // Find the originating MpesaTransaction by conversationId in metadata.
-        // We fetch recent PENDING PAYOUT transactions and match by conversationId
-        // stored in the metadata JSON field. Prisma's JSON filtering varies by
-        // database, so we fetch a small window and match in code.
-        const pendingPayouts = await prisma.mpesaTransaction.findMany({
-            where: {
-                type: 'PAYOUT' as any,
-                status: 'PENDING',
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 50, // reasonable window — payouts older than this are likely stuck
-        });
-
-        // Match by conversationId stored in metadata
-        let matchingTx = null;
-        for (const tx of pendingPayouts) {
-            const meta = tx.metadata as any;
-            if (meta?.conversationId === conversationId) {
-                matchingTx = tx;
-                break;
-            }
-        }
+        // Look the payout up by the ConversationID stored in its metadata. The
+        // database is PostgreSQL, so a JSON path filter is exact and has no
+        // recency window. Completed payouts are excluded so a repeated delivery
+        // of the same result is ignored; a payout marked TIMEOUT can still be
+        // settled by a late result.
+        const matchingTx = conversationId
+            ? await prisma.mpesaTransaction.findFirst({
+                where: {
+                    type: 'PAYOUT',
+                    status: { notIn: ['SUCCESS', 'FAILED', 'CANCELLED'] },
+                    metadata: { path: ['conversationId'], equals: String(conversationId) },
+                },
+            })
+            : null;
 
         if (matchingTx) {
             const isSuccess = resultCode === 0;
@@ -827,9 +885,36 @@ export const handleB2cResult = async (req: Request, res: Response) => {
                 }
             }
 
-            // If this was a payroll payout, log it for finance staff to verify
-            if (matchingTx.payrollRecordId && isSuccess) {
-                logger.info(`[B2CResult] Payroll payout completed for record ${matchingTx.payrollRecordId} — receipt ${transactionId}`);
+            // If this was a payroll payout, update the PayrollRecord status.
+            // On success: mark PAID with the M-Pesa receipt as paymentReference.
+            // On failure: mark VOID so the record can be regenerated or paid via
+            // an alternative method. (PayrollStatus enum has no FAILED value —
+            // VOID is the closest: it means "this payout did not complete".)
+            if (matchingTx.payrollRecordId) {
+                try {
+                    if (isSuccess) {
+                        await prisma.payrollRecord.update({
+                            where: { id: matchingTx.payrollRecordId },
+                            data: {
+                                status: 'PAID',
+                                paidAt: new Date(),
+                                paymentReference: transactionId || null,
+                            },
+                        });
+                        logger.info(`[B2CResult] Payroll payout completed for record ${matchingTx.payrollRecordId} — receipt ${transactionId}`);
+                    } else {
+                        await prisma.payrollRecord.update({
+                            where: { id: matchingTx.payrollRecordId },
+                            data: {
+                                status: 'VOID',
+                                notes: `B2C disbursement failed: ${resultDesc || 'unknown error'}`,
+                            },
+                        });
+                        logger.warn(`[B2CResult] Payroll payout failed for record ${matchingTx.payrollRecordId} — ${resultDesc}`);
+                    }
+                } catch (err: any) {
+                    logger.error(`[B2CResult] Failed to update payroll record ${matchingTx.payrollRecordId}:`, err?.message);
+                }
             }
 
             logger.info(`[B2CResult] Updated MpesaTransaction ${matchingTx.id} → ${isSuccess ? 'SUCCESS' : 'FAILED'}`);
@@ -862,32 +947,25 @@ export const handleB2cTimeout = async (req: Request, res: Response) => {
         const conversationId = timeout?.ConversationID || timeout?.Result?.ConversationID;
 
         if (conversationId) {
-            // Find the stuck PENDING payout
-            const pendingPayouts = await prisma.mpesaTransaction.findMany({
+            // Find the stuck PENDING payout by its ConversationID (exact match,
+            // no recency window).
+            const matchingTx = await prisma.mpesaTransaction.findFirst({
                 where: {
-                    type: 'PAYOUT' as any,
+                    type: 'PAYOUT',
                     status: 'PENDING',
+                    metadata: { path: ['conversationId'], equals: String(conversationId) },
                 },
-                orderBy: { createdAt: 'desc' },
-                take: 50,
             });
 
-            let matchingTx = null;
-            for (const tx of pendingPayouts) {
-                const meta = tx.metadata as any;
-                if (meta?.conversationId === conversationId) {
-                    matchingTx = tx;
-                    break;
-                }
-            }
-
             if (matchingTx) {
-                // Mark the M-Pesa transaction as TIMEOUT
+                // Mark the M-Pesa transaction as FAILED (TIMEOUT is not a valid
+                // MpesaStatus enum value — use FAILED with a descriptive resultDesc
+                // so finance staff know the B2C timed out and funds must be verified)
                 await prisma.mpesaTransaction.update({
                     where: { id: matchingTx.id },
                     data: {
-                        status: 'TIMEOUT' as any,
-                        resultDesc: 'B2C request timed out in Daraja queue',
+                        status: 'FAILED',
+                        resultDesc: 'B2C request timed out in Daraja queue — verify whether funds were disbursed before retrying.',
                     },
                 });
 
@@ -895,7 +973,6 @@ export const handleB2cTimeout = async (req: Request, res: Response) => {
                 const refundId = (matchingTx.metadata as any)?.refundId;
                 if (refundId) {
                     try {
-                        const { refundService } = await import('../services/refund.service');
                         // Mark the refund as MANUAL so finance staff can process it
                         // outside of B2C. We don't use markFailed() because the
                         // B2C didn't actually fail — it timed out, meaning the
@@ -903,7 +980,7 @@ export const handleB2cTimeout = async (req: Request, res: Response) => {
                         await prisma.refund.update({
                             where: { id: refundId },
                             data: {
-                                status: 'MANUAL' as any,
+                                status: 'MANUAL',
                                 b2cFailureReason: 'B2C request timed out in Daraja queue — verify whether funds were disbursed before retrying.',
                             },
                         });
@@ -913,7 +990,14 @@ export const handleB2cTimeout = async (req: Request, res: Response) => {
                     }
                 }
 
-                logger.info(`[B2CTimeout] Updated MpesaTransaction ${matchingTx.id} → TIMEOUT`);
+                // If this was a payroll payout, log a warning — the payroll
+                // record is left in GENERATED status so staff can verify whether
+                // funds were actually disbursed before retrying or marking VOID.
+                if (matchingTx.payrollRecordId) {
+                    logger.warn(`[B2CTimeout] Payroll payout timed out for record ${matchingTx.payrollRecordId} — verify with Safaricom before retrying`);
+                }
+
+                logger.info(`[B2CTimeout] Updated MpesaTransaction ${matchingTx.id} → FAILED (timeout)`);
             } else {
                 logger.warn(`[B2CTimeout] No matching PENDING payout for conversation ${conversationId}`);
             }
