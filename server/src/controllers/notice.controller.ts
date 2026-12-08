@@ -12,6 +12,14 @@ const canManageNotices = (user: AuthRequest['user']) =>
 const canPublishClassDiary = (user: AuthRequest['user']) =>
   getCanonicalRoles(user).some((role) => hasPermission(role as Role, 'PUBLISH_CLASS_DIARY'));
 
+const isTeacherAssignedToClass = async (classId: string, userId: string) => Boolean(await prisma.class.findFirst({
+  where: {
+    id: classId,
+    OR: [{ teacherId: userId }, { teacherAssignments: { some: { teacherId: userId } } }],
+  },
+  select: { id: true },
+}));
+
 /**
  * Audience tokens a reader matches. A notice's targetAudience may be empty or
  * ALL (everyone) or a comma separated list of PARENTS, STUDENTS, TEACHERS, STAFF.
@@ -43,11 +51,40 @@ const isNoticeVisibleTo = (notice: any, user: AuthRequest['user'], now: Date) =>
     .some((part) => tokens.has(part));
 };
 
+const learnerClassIdsFor = async (user: AuthRequest['user']) => {
+  const userId = user?.userId;
+  if (!userId) return new Set<string>();
+  const roles = getCanonicalRoles(user) as string[];
+  const learners = await prisma.learner.findMany({
+    where: roles.includes('PARENT') ? { parentId: userId, archived: false } : { studentUserId: userId, archived: false },
+    select: { enrollments: { where: { active: true, archived: false }, select: { classId: true }, take: 1 } },
+  });
+  return new Set(learners.flatMap((learner) => learner.enrollments.map((enrollment) => enrollment.classId)));
+};
+
 /** Parents and students do not need to see staff email addresses. */
 const withoutAuthorEmail = (notice: any) =>
   notice.createdBy
     ? { ...notice, createdBy: { id: notice.createdBy.id, firstName: notice.createdBy.firstName, lastName: notice.createdBy.lastName } }
     : notice;
+
+/** Role metadata is loaded only to enforce safe diary visibility. */
+const withoutAuthorRoles = (notice: any) => {
+  if (!notice.createdBy) return notice;
+  const createdBy = { ...notice.createdBy };
+  delete createdBy.role;
+  delete createdBy.roles;
+  return { ...notice, createdBy };
+};
+
+/** Old teacher diary posts have no trustworthy class target; never expose them as school-wide. */
+const isUnscopedTeacherDiary = (notice: any) => {
+  if (notice.targetClassId) return false;
+  const roles = [...new Set([notice.createdBy?.role, ...(notice.createdBy?.roles || [])]
+    .filter(Boolean)
+    .map((role) => String(role).toUpperCase()))];
+  return roles.includes('TEACHER') && !roles.some((role) => hasPermission(role as Role, 'SEND_SCHOOL_NOTICES'));
+};
 
 
 
@@ -67,12 +104,15 @@ export class NoticeController {
           ...(category ? { category: String(category) } : {})
         },
         include: {
+          targetClass: { select: { id: true, name: true, grade: true, stream: true } },
           createdBy: {
             select: {
               id: true,
               firstName: true,
               lastName: true,
-              email: true
+              email: true,
+              role: true,
+              roles: true
             }
           }
         },
@@ -84,10 +124,23 @@ export class NoticeController {
         : isDiaryPublisher
           ? notices.filter((notice) =>
               notice.createdById === userId || isNoticeVisibleTo(notice, req.user, now)
-            ).map(withoutAuthorEmail)
-          : notices.filter((notice) => isNoticeVisibleTo(notice, req.user, now)).map(withoutAuthorEmail);
+            )
+          : notices.filter((notice) => isNoticeVisibleTo(notice, req.user, now));
 
-      return res.json({ success: true, data: visibleNotices });
+      const audienceRoles = getCanonicalRoles(req.user);
+      const isFamilyAccount = audienceRoles.some((role) => ['PARENT', 'STUDENT'].includes(role));
+      const classIds = isFamilyAccount ? await learnerClassIdsFor(req.user) : null;
+      const scopedNotices = isFamilyAccount
+        ? visibleNotices.filter((notice) => {
+            if (notice.targetClassId) return classIds!.has(notice.targetClassId);
+            return !isUnscopedTeacherDiary(notice);
+          })
+        : visibleNotices;
+      const responseNotices = isManager
+        ? scopedNotices.map(withoutAuthorRoles)
+        : scopedNotices.map(withoutAuthorEmail);
+
+      return res.json({ success: true, data: responseNotices });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: error.message || 'Failed to fetch notices' });
     }
@@ -102,12 +155,15 @@ export class NoticeController {
           archived: false
         },
         include: {
+          targetClass: { select: { id: true, name: true, grade: true, stream: true } },
           createdBy: {
             select: {
               id: true,
               firstName: true,
               lastName: true,
-              email: true
+              email: true,
+              role: true,
+              roles: true
             }
           }
         }
@@ -115,6 +171,17 @@ export class NoticeController {
 
       if (!notice) {
         return res.status(404).json({ success: false, error: 'Notice not found' });
+      }
+
+      const audienceRoles = getCanonicalRoles(req.user);
+      if (audienceRoles.some((role) => ['PARENT', 'STUDENT'].includes(role))) {
+        const classIds = await learnerClassIdsFor(req.user);
+        if (
+          (notice.targetClassId && !classIds.has(notice.targetClassId)) ||
+          isUnscopedTeacherDiary(notice)
+        ) {
+          return res.status(404).json({ success: false, error: 'Notice not found' });
+        }
       }
 
       if (!canManageNotices(req.user)) {
@@ -125,7 +192,7 @@ export class NoticeController {
         return res.json({ success: true, data: withoutAuthorEmail(notice) });
       }
 
-      return res.json({ success: true, data: notice });
+      return res.json({ success: true, data: withoutAuthorRoles(notice) });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: error.message || 'Failed to fetch notice' });
     }
@@ -138,7 +205,7 @@ export class NoticeController {
         return res.status(403).json({ success: false, error: 'Authentication required' });
       }
 
-      const { title, content, category, priority, status, targetAudience, publishedAt, expiresAt } = req.body;
+      const { title, content, category, priority, status, targetAudience, targetClassId, publishedAt, expiresAt } = req.body;
       if (!title || !content) {
         return res.status(400).json({ success: false, error: 'title and content are required' });
       }
@@ -147,14 +214,30 @@ export class NoticeController {
       // students. School-wide audiences (ALL, STAFF, TEACHERS) are reserved for
       // roles holding SEND_SCHOOL_NOTICES.
       const isSchoolNoticeManager = canManageNotices(req.user);
+      if (targetClassId) {
+        const targetClass = await prisma.class.findFirst({
+          where: {
+            id: targetClassId,
+            ...(isSchoolNoticeManager ? {} : { OR: [{ teacherId: userId }, { teacherAssignments: { some: { teacherId: userId } } }] }),
+          },
+          select: { id: true },
+        });
+        if (!targetClass) return res.status(403).json({ success: false, error: 'You can only publish diary notes to a class assigned to you.' });
+      }
       const audience = String(targetAudience || '').trim().toUpperCase();
-      if (!isSchoolNoticeManager && audience) {
-        const allowed = audience.split(',').map((t) => t.trim()).filter(Boolean);
-        const forbidden = allowed.some((t) => ['ALL', 'STAFF', 'TEACHERS'].includes(t.toUpperCase()));
-        if (forbidden) {
+      if (!isSchoolNoticeManager) {
+        if (!targetClassId) {
+          return res.status(400).json({
+            success: false,
+            error: 'Choose one of your assigned classes before publishing a diary entry.',
+          });
+        }
+
+        const allowedAudiences = audience.split(',').map((token) => token.trim()).filter(Boolean);
+        if (!allowedAudiences.length || allowedAudiences.some((token) => !['PARENTS', 'STUDENTS'].includes(token))) {
           return res.status(403).json({
             success: false,
-            error: 'Teachers can only publish diary entries to parents or students, not school-wide audiences.',
+            error: 'Class diary entries can only be shared with parents or students.',
           });
         }
       }
@@ -168,6 +251,7 @@ export class NoticeController {
           priority: priority || 'NORMAL',
           status: status || 'PUBLISHED',
           targetAudience: targetAudience || null,
+          targetClassId: targetClassId || null,
           publishedAt: publishedAt ? new Date(publishedAt) : new Date(),
           expiresAt: expiresAt ? new Date(expiresAt) : null
         }
@@ -181,13 +265,49 @@ export class NoticeController {
 
   async updateNotice(req: AuthRequest, res: Response) {
     try {
-
+      const userId = req.user?.userId;
+      const isSchoolNoticeManager = canManageNotices(req.user);
       const existing = await prisma.notice.findFirst({ where: { id: req.params.id, archived: false } });
       if (!existing) {
         return res.status(404).json({ success: false, error: 'Notice not found' });
       }
 
-      const { title, content, category, priority, status, targetAudience, publishedAt, expiresAt } = req.body;
+      if (!isSchoolNoticeManager) {
+        if (
+          !userId ||
+          existing.createdById !== userId ||
+          !existing.targetClassId ||
+          String(existing.category || '').toUpperCase() !== 'HOMEWORK'
+        ) {
+          return res.status(403).json({ success: false, error: 'You can edit only your own class homework.' });
+        }
+        if (!await isTeacherAssignedToClass(existing.targetClassId, userId)) {
+          return res.status(403).json({ success: false, error: 'You are no longer assigned to this homework class.' });
+        }
+      }
+
+      const { title, content, category, priority, status, targetAudience, targetClassId, publishedAt, expiresAt } = req.body;
+      if (!isSchoolNoticeManager) {
+        const requestedAudience = targetAudience === undefined
+          ? String(existing.targetAudience || '').toUpperCase()
+          : String(targetAudience || '').toUpperCase();
+        const allowedAudiences = requestedAudience.split(',').map((token: string) => token.trim()).filter(Boolean);
+        if (
+          (targetClassId !== undefined && targetClassId !== existing.targetClassId) ||
+          (category !== undefined && String(category).toUpperCase() !== 'HOMEWORK') ||
+          (status !== undefined && status !== 'PUBLISHED') ||
+          !allowedAudiences.length ||
+          allowedAudiences.some((token: string) => !['PARENTS', 'STUDENTS'].includes(token))
+        ) {
+          return res.status(403).json({ success: false, error: 'Class homework must stay assigned to its class and families.' });
+        }
+      }
+
+      if (isSchoolNoticeManager && targetClassId) {
+        const targetClass = await prisma.class.findUnique({ where: { id: targetClassId }, select: { id: true } });
+        if (!targetClass) return res.status(400).json({ success: false, error: 'The selected class could not be found.' });
+      }
+
       const updated = await prisma.notice.update({
         where: { id: req.params.id },
         data: {
@@ -197,6 +317,7 @@ export class NoticeController {
           ...(priority !== undefined ? { priority } : {}),
           ...(status !== undefined ? { status } : {}),
           ...(targetAudience !== undefined ? { targetAudience } : {}),
+          ...(isSchoolNoticeManager && targetClassId !== undefined ? { targetClassId } : {}),
           ...(publishedAt ? { publishedAt: new Date(publishedAt) } : {}),
           ...(expiresAt !== undefined ? { expiresAt: expiresAt ? new Date(expiresAt) : null } : {})
         }
@@ -211,7 +332,6 @@ export class NoticeController {
   async deleteNotice(req: AuthRequest, res: Response) {
     try {
       const userId = req.user?.userId;
-      const userRole = req.user?.role;
       if (!userId) {
         return res.status(403).json({ success: false, error: 'Authentication required' });
       }
@@ -231,8 +351,17 @@ export class NoticeController {
       }
 
       const isOwner = existing.createdById === userId;
+      const isSchoolNoticeManager = canManageNotices(req.user);
+      if (!isSchoolNoticeManager) {
+        if (!isOwner || !existing.targetClassId || String(existing.category || '').toUpperCase() !== 'HOMEWORK') {
+          return res.status(403).json({ success: false, error: 'You can delete only your own class homework.' });
+        }
+        if (!await isTeacherAssignedToClass(existing.targetClassId, userId)) {
+          return res.status(403).json({ success: false, error: 'You are no longer assigned to this homework class.' });
+        }
+      }
       const isSchoolAdmin = hasAnyRole(req.user, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']);
-      const isSystemAdminOwner = isOwner && userRole === 'SUPER_ADMIN';
+      const isSystemAdminOwner = isOwner && hasAnyRole(req.user, ['SUPER_ADMIN']);
 
       // Authors can archive their own notices; school admins can archive any
       // notice (e.g. one posted by a staff member who has since left).

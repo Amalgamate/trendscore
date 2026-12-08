@@ -729,7 +729,11 @@ export const handleC2bConfirmation = async (req: Request, res: Response) => {
             amount,
             transactionType,
         });
-        return res.status(500).json({ success: false, message: 'The payment confirmation payload was incomplete.' });
+        // Ack with 200, not 5xx. Daraja retries non-2xx ConfirmationURL
+        // responses, so a 500 on a permanently-invalid payload produces an
+        // unbounded retry loop. Rejections belong in handleC2bValidation,
+        // which runs before the money moves and answers with ResultCode.
+        return res.json({ success: true });
     }
 
     logger.info(`[C2BConfirm] Receipt: ${receipt} | Amount: ${amount} | Phone: ${phone} | BillRef: ${billRefNumber}`);

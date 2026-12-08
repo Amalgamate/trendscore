@@ -53,12 +53,17 @@ jobs:
       - name: Prisma Migrate
         run: npx prisma migrate deploy
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx tsc --noEmit
       - name: Lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run lint
       - name: Test
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           JWT_SECRET: ci_dummy_jwt_secret_minimum_32_chars________
           JWT_REFRESH_SECRET: ci_dummy_refresh_secret_minimum_32_chars_
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-        run: npm test
+        run: npm test -- --maxWorkers=2

@@ -1,12 +1,26 @@
-import React, { useState, useRef } from 'react';
-import { X, Upload, FileSpreadsheet, Loader2, RefreshCw, CreditCard, Download, Info, Gift, Bus } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import { X, Upload, FileSpreadsheet, Loader2, RefreshCw, CreditCard, Download, Info, Gift, Bus, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL } from '../../../services/api/index';
 import { downloadFeeTemplate, downloadBalanceTemplate, downloadWaiverTemplate, downloadTransportTemplate } from '../../../utils/feeTemplateGenerator';
 import { getCurrentTerm } from '../utils/academicYear';
 import { getAuthItem } from '../../../utils/authStorage';
 
+const TERM_LABELS = { TERM_1: 'Term 1', TERM_2: 'Term 2', TERM_3: 'Term 3' };
+const TERM_ORDER = ['TERM_1', 'TERM_2', 'TERM_3'];
+
+/** The period immediately before the given one — Term 1 rolls back to Term 3 of the previous year. */
+const previousPeriod = (term, academicYear) => {
+  const index = TERM_ORDER.indexOf(term);
+  const year = Number(academicYear);
+  if (index <= 0) return { term: 'TERM_3', academicYear: year - 1 };
+  return { term: TERM_ORDER[index - 1], academicYear: year };
+};
+
+const formatKes = (value) =>
+  `KES ${Number(value || 0).toLocaleString('en-KE', { maximumFractionDigits: 0 })}`;
+
 const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
-  const [importMode, setImportMode] = useState('balances'); // 'balances', 'payments', or 'waivers'
+  const [importMode, setImportMode] = useState('balances'); // 'balances', 'payments', 'waivers', 'transport'
   const [file, setFile] = useState(null);
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear());
   const [term, setTerm] = useState(getCurrentTerm());
@@ -14,7 +28,23 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
   const [error, setError] = useState('');
   const [results, setResults] = useState(null);
   const [progress, setProgress] = useState(null); // { current, total, percent, message }
+  const [preview, setPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const abortControllerRef = useRef(null);
+
+  const sourcePeriod = useMemo(() => previousPeriod(term, academicYear), [term, academicYear]);
+
+  const yearOptions = useMemo(() => {
+    const current = new Date().getFullYear();
+    const years = new Set([current - 2, current - 1, current, current + 1, current + 2]);
+    years.add(Number(academicYear));
+    return Array.from(years).sort((a, b) => b - a);
+  }, [academicYear]);
+
+  const resetResults = () => {
+    setResults(null);
+    setPreview(null);
+  };
 
   const handleCancelImport = () => {
     if (abortControllerRef.current) {
@@ -43,10 +73,42 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
     const selected = e.target.files[0];
     if (selected && (selected.name.endsWith('.xlsx') || selected.name.endsWith('.csv'))) {
       setFile(selected);
+      setPreview(null);
       setError('');
     } else {
       setFile(null);
+      setPreview(null);
       setError('Please select a valid .xlsx or .csv file');
+    }
+  };
+
+  /** Read the file without writing anything, so the operator can confirm the column mapping. */
+  const handlePreview = async () => {
+    if (!file) {
+      setError('Please select a file first.');
+      return;
+    }
+    setPreviewLoading(true);
+    setError('');
+    try {
+      const baseUrl = API_BASE_URL || '';
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await fetch(`${baseUrl}/bulk/fees/preview-balances`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${getAuthItem('token')}` },
+        body: formData,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || `Preview failed with status ${response.status}`);
+      }
+      setPreview(payload.data);
+    } catch (err) {
+      console.error('Preview Error:', err);
+      setError(err.message || 'Could not read the spreadsheet.');
+    } finally {
+      setPreviewLoading(false);
     }
   };
 
@@ -77,6 +139,12 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
         endpoint = '/bulk/fees/upload-transport';
       }
 
+      if (importMode === 'balances') {
+        formData.append('sourceAcademicYear', String(sourcePeriod.academicYear));
+        formData.append('sourceTerm', sourcePeriod.term);
+        formData.append('writeSourcePeriod', 'true');
+      }
+
       // Initialize AbortController
       abortControllerRef.current = new AbortController();
 
@@ -98,6 +166,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let streamErrored = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -109,38 +178,54 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
 
         for (const line of lines) {
           if (!line.trim()) continue;
+          let data;
           try {
-            const data = JSON.parse(line);
-            if (data.type === 'info') {
-              setProgress(prev => ({ ...prev, message: data.message }));
-            } else if (data.type === 'start') {
-              setProgress(prev => ({ ...prev, total: data.total, message: 'Processing started...' }));
-            } else if (data.type === 'progress') {
-              setProgress(prev => ({
-                ...prev,
-                current: data.current,
-                total: data.total,
-                percent: data.percent,
-                message: `Importingstudent ${data.current} of ${data.total}`
-              }));
-            } else if (data.type === 'complete') {
-              setResults(data);
-              setProgress(null);
-              setLoading(false);
-            } else if (data.type === 'error') {
-              throw new Error(data.error || data.details);
-            }
-          } catch (e) {
-            console.warn('Failed to parse stream chunk:', line, e);
+            data = JSON.parse(line);
+          } catch (parseErr) {
+            console.warn('Failed to parse stream chunk:', line, parseErr);
+            continue;
+          }
+          if (data.type === 'info') {
+            setProgress(prev => ({ ...prev, message: data.message }));
+          } else if (data.type === 'start') {
+            setProgress(prev => ({ ...prev, total: data.total, message: 'Processing started...' }));
+          } else if (data.type === 'progress') {
+            setProgress(prev => ({
+              ...prev,
+              current: data.current,
+              total: data.total,
+              percent: data.percent,
+              message: `Importing student ${data.current} of ${data.total}`
+            }));
+          } else if (data.type === 'complete') {
+            setResults(data);
+            setProgress(null);
+            setLoading(false);
+          } else if (data.type === 'error') {
+            // A server-side abort (missing fee structure, no admission column) arrives
+            // mid-stream, so surface it as an error instead of letting the dialog sit.
+            streamErrored = true;
+            setError(data.error || data.details || 'The import could not be completed.');
+            setLoading(false);
+            setProgress(null);
           }
         }
+        if (streamErrored) break;
+      }
+
+      if (streamErrored) {
+        abortControllerRef.current = null;
       }
     } catch (err) {
+      if (err.name === 'AbortError') return;
       console.error('Upload Error:', err);
       setError(err.message || 'An error occurred during upload.');
       setLoading(false);
+      setProgress(null);
     }
   };
+
+  const showPeriodControls = importMode === 'balances';
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-fade-in">
@@ -162,7 +247,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
               {/* Import Mode Selection - Tabs */}
               <div className="bg-gray-100 p-1 rounded-lg flex gap-1">
                 <button
-                  onClick={() => setImportMode('balances')}
+                  onClick={() => { setImportMode('balances'); resetResults(); }}
                   className={`flex-1 py-1.5 text-[13px] font-medium rounded-md flex items-center justify-center gap-1.5 transition-all ${
                     importMode === 'balances' ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500 hover:text-gray-700'
                   }`}
@@ -170,7 +255,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <RefreshCw size={14} /> Balances
                 </button>
                 <button
-                  onClick={() => setImportMode('payments')}
+                  onClick={() => { setImportMode('payments'); resetResults(); }}
                   className={`flex-1 py-1.5 text-[13px] font-medium rounded-md flex items-center justify-center gap-1.5 transition-all ${
                     importMode === 'payments' ? 'bg-white shadow-sm text-green-700' : 'text-gray-500 hover:text-gray-700'
                   }`}
@@ -178,7 +263,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <CreditCard size={14} /> Payments
                 </button>
                 <button
-                  onClick={() => setImportMode('waivers')}
+                  onClick={() => { setImportMode('waivers'); resetResults(); }}
                   className={`flex-1 py-1.5 text-[13px] font-medium rounded-md flex items-center justify-center gap-1.5 transition-all ${
                     importMode === 'waivers' ? 'bg-white shadow-sm text-teal-700' : 'text-gray-500 hover:text-gray-700'
                   }`}
@@ -186,7 +271,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <Gift size={14} /> Waivers
                 </button>
                 <button
-                  onClick={() => setImportMode('transport')}
+                  onClick={() => { setImportMode('transport'); resetResults(); }}
                   className={`flex-1 py-1.5 text-[13px] font-medium rounded-md flex items-center justify-center gap-1.5 transition-all ${
                     importMode === 'transport' ? 'bg-white shadow-sm text-orange-700' : 'text-gray-500 hover:text-gray-700'
                   }`}
@@ -199,16 +284,16 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
               <div className="grid grid-cols-2 gap-3">
                 <select
                   value={academicYear}
-                  onChange={(e) => setAcademicYear(e.target.value)}
+                  onChange={(e) => { setAcademicYear(e.target.value); setPreview(null); }}
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm font-semibold text-gray-700 outline-none"
                 >
-                  <option value="2025">2025</option>
-                  <option value="2026">2026</option>
-                  <option value="2027">2027</option>
+                  {yearOptions.map((year) => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
                 </select>
                 <select
                   value={term}
-                  onChange={(e) => setTerm(e.target.value)}
+                  onChange={(e) => { setTerm(e.target.value); setPreview(null); }}
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm font-semibold text-gray-700 outline-none"
                 >
                   <option value="TERM_1">Term 1</option>
@@ -216,6 +301,32 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <option value="TERM_3">Term 3</option>
                 </select>
               </div>
+
+              {/* Period mapping — only meaningful for opening balances */}
+              {showPeriodControls && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <ArrowRight size={14} className="text-blue-600" />
+                    <p className="text-[11px] font-medium text-blue-900 uppercase tracking-tight">Period Mapping</p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                    <span className="px-2 py-1 bg-white rounded border border-blue-200">
+                      {TERM_LABELS[sourcePeriod.term]} {sourcePeriod.academicYear}
+                    </span>
+                    <ArrowRight size={14} className="text-blue-500" />
+                    <span className="px-2 py-1 bg-blue-600 text-white rounded">
+                      {TERM_LABELS[term]} {academicYear}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[11px] text-blue-800 leading-snug">
+                    The spreadsheet's Billed / Paid / Balance are recorded as{' '}
+                    <span className="font-semibold">{TERM_LABELS[sourcePeriod.term]} {sourcePeriod.academicYear}</span> history,
+                    and each learner's closing balance is carried into{' '}
+                    <span className="font-semibold">{TERM_LABELS[term]} {academicYear}</span> as an opening balance.
+                    {TERM_LABELS[term]} {academicYear} fees are then invoiced from the {academicYear} fee structure.
+                  </p>
+                </div>
+              )}
 
               {/* File Upload Area */}
               <div className="relative border border-dashed border-blue-300 bg-blue-50/50 rounded-lg p-5 hover:bg-blue-50 transition-colors text-center cursor-pointer group">
@@ -232,15 +343,15 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <>
                     <p className="text-sm font-medium text-blue-900">Click or drag .xlsx/.csv</p>
                     <div className="mt-3 flex justify-center">
-                      <button 
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-200 rounded-md shadow-sm text-[11px] font-medium text-blue-700 hover:bg-blue-50 cursor-pointer relative z-20" 
-                        onClick={(e) => { 
-                          e.stopPropagation(); 
+                      <button
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-200 rounded-md shadow-sm text-[11px] font-medium text-blue-700 hover:bg-blue-50 cursor-pointer relative z-20"
+                        onClick={(e) => {
+                          e.stopPropagation();
                           e.preventDefault();
                           if (importMode === 'balances') downloadBalanceTemplate();
                           else if (importMode === 'waivers') downloadWaiverTemplate();
                           else if (importMode === 'transport') downloadTransportTemplate();
-                          else downloadFeeTemplate(); 
+                          else downloadFeeTemplate();
                         }}
                       >
                         <Download size={14} /> Download Template
@@ -249,7 +360,51 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   </>
                 )}
               </div>
-              
+
+              {/* Preview result */}
+              {preview && (
+                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 size={14} className="text-emerald-600" />
+                    <p className="text-[11px] font-medium text-gray-700 uppercase tracking-tight">File Check</p>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                      <p className="text-[10px] uppercase text-gray-500">Usable Rows</p>
+                      <p className="text-sm font-semibold text-gray-800">{preview.usableRowCount}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-gray-500">Matched</p>
+                      <p className="text-sm font-semibold text-emerald-700">{preview.matchedLearnerCount}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-gray-500">Unmatched</p>
+                      <p className={`text-sm font-semibold ${preview.unmatchedCount > 0 ? 'text-red-600' : 'text-gray-800'}`}>
+                        {preview.unmatchedCount}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-gray-600 border-t border-gray-200 pt-2 space-y-0.5">
+                    <p><span className="text-gray-400">Header row:</span> {preview.headerRowNumber}</p>
+                    <p><span className="text-gray-400">Adm No column:</span> {preview.detectedColumns?.admNo || <span className="text-red-600">not found</span>}</p>
+                    <p><span className="text-gray-400">Billed / Paid / Balance:</span>{' '}
+                      {preview.detectedColumns?.billed || '—'} / {preview.detectedColumns?.paid || '—'} / {preview.detectedColumns?.balance || '—'}
+                    </p>
+                    <p><span className="text-gray-400">Total balance:</span> {formatKes(preview.totals?.balance)}</p>
+                  </div>
+                  {preview.unmatchedCount > 0 && (
+                    <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+                      <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                      <span>
+                        {preview.unmatchedCount} admission number(s) do not match a learner and will fail:{' '}
+                        <span className="font-medium">{preview.unmatchedSample?.join(', ')}</span>
+                        {preview.unmatchedCount > preview.unmatchedSample?.length ? ' …' : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Requirement Guide */}
               <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
                 <div className="flex items-center gap-1.5 mb-2">
@@ -257,8 +412,8 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                   <p className="text-[11px] font-medium text-gray-700 uppercase tracking-tight">Required Columns</p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {(importMode === 'balances' 
-                    ? ['Adm No', 'Billed', 'Paid', 'Balance', 'Transport Billed', 'Transport Paid'] 
+                  {(importMode === 'balances'
+                    ? ['Adm No', 'Billed', 'Paid', 'Balance', 'Transport Billed', 'Transport Paid']
                     : importMode === 'waivers'
                     ? ['Adm No', 'Waiver', 'Date', 'Reason']
                     : importMode === 'transport'
@@ -284,12 +439,12 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
               )}
 
               {error && (
-                <div className="bg-red-50 text-red-600 text-xs font-medium p-2.5 rounded-lg flex items-center gap-2 border border-red-100">
-                  <X size={14} className="text-red-500"/>
-                  {error}
+                <div className="bg-red-50 text-red-600 text-xs font-medium p-2.5 rounded-lg flex items-start gap-2 border border-red-100">
+                  <X size={14} className="text-red-500 mt-0.5 shrink-0" />
+                  <span>{error}</span>
                 </div>
               )}
-              
+
               {/* Real-time Progress Indicator */}
               {loading && progress && (
                 <div className="p-4 bg-blue-50 border border-blue-100 rounded-lg">
@@ -302,9 +457,9 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                       {progress.percent}%
                     </p>
                   </div>
-                  
+
                   <div className="w-full bg-blue-200 rounded-full h-2 overflow-hidden">
-                    <div 
+                    <div
                       className="bg-blue-600 h-full rounded-full transition-all duration-300 ease-out"
                       style={{ width: `${progress.percent}%` }}
                     />
@@ -316,15 +471,32 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
           ) : (
             /* Results Screen */
             <div className="space-y-4">
-              <div className="p-4 bg-green-50 rounded-lg border border-green-100 flex items-center gap-3">
-                <div className="w-10 h-10 bg-green-100 text-green-600 rounded-full flex items-center justify-center shrink-0">
-                  <Upload size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-green-900">Import Complete!</h3>
-                  <p className="text-xs text-green-700 font-medium">Successfully processed {results.summary?.totalRows} rows.</p>
-                </div>
-              </div>
+              {(() => {
+                const summary = results.summary || {};
+                const wrote = (summary.created || 0) + (summary.updated || 0) + (summary.processed || 0);
+                const nothingWritten = wrote === 0;
+                return (
+                  <div className={`p-4 rounded-lg border flex items-center gap-3 ${
+                    nothingWritten ? 'bg-amber-50 border-amber-100' : 'bg-green-50 border-green-100'
+                  }`}>
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                      nothingWritten ? 'bg-amber-100 text-amber-600' : 'bg-green-100 text-green-600'
+                    }`}>
+                      {nothingWritten ? <AlertTriangle size={20} /> : <Upload size={20} />}
+                    </div>
+                    <div>
+                      <h3 className={`text-sm font-medium ${nothingWritten ? 'text-amber-900' : 'text-green-900'}`}>
+                        {nothingWritten ? 'Nothing was imported' : 'Import Complete'}
+                      </h3>
+                      <p className={`text-xs font-medium ${nothingWritten ? 'text-amber-700' : 'text-green-700'}`}>
+                        {nothingWritten
+                          ? `No records were written. Review the ${summary.failed || 0} failed and ${summary.skipped || 0} skipped rows below.`
+                          : `${wrote} record(s) written across ${summary.totalRows || 0} row(s).`}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-100 text-center">
@@ -359,23 +531,36 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                     <p className="text-lg font-semibold text-blue-700">{results.summary?.processed || 0}</p>
                   </div>
                 )}
-                
+
                 <div className="p-3 bg-red-50 rounded-lg border border-red-100 text-center">
                   <p className="text-[10px] font-medium text-red-500 uppercase">Failed</p>
                   <p className="text-lg font-semibold text-red-700">{results.summary?.failed || 0}</p>
                 </div>
               </div>
 
+              {importMode === 'balances' && results.sourcePeriod && results.targetPeriod && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-[11px] text-blue-900">
+                  <p className="font-medium mb-0.5">Periods written</p>
+                  <p>
+                    {TERM_LABELS[results.sourcePeriod.term] || results.sourcePeriod.term} {results.sourcePeriod.academicYear} (reported history)
+                    {' → '}
+                    {TERM_LABELS[results.targetPeriod.term] || results.targetPeriod.term} {results.targetPeriod.academicYear} (opening balance)
+                  </p>
+                </div>
+              )}
+
               {results.errors?.length > 0 && (
                 <div className="space-y-1.5">
                   <h4 className="text-xs font-medium text-red-800 flex items-center gap-1.5">
                     <X size={14} className="p-0.5 bg-red-200 rounded-full" />
-                    Review Errors
+                    Row Detail ({results.errors.length}{results.errors.length === 50 ? '+' : ''})
                   </h4>
-                  <div className="bg-red-50 p-3 rounded-lg border border-red-100 max-h-32 overflow-y-auto">
+                  <div className="bg-red-50 p-3 rounded-lg border border-red-100 max-h-40 overflow-y-auto">
                     <ul className="text-[11px] text-red-700 space-y-1 list-disc pl-4 font-medium">
                       {results.errors.map((e, idx) => (
-                        <li key={idx}>Row {e.row}: {e.error} {e.admNo ? `(Adm: ${e.admNo})` : ''}</li>
+                        <li key={idx}>
+                          {e.row ? `Row ${e.row}: ` : ''}{e.error} {e.admNo ? `(Adm: ${e.admNo})` : ''}
+                        </li>
                       ))}
                     </ul>
                   </div>
@@ -395,6 +580,17 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                 >
                   Cancel
                 </button>
+                {importMode === 'balances' && (
+                  <button
+                    type="button"
+                    onClick={handlePreview}
+                    disabled={!file || previewLoading || loading}
+                    className="flex-1 py-2 px-4 rounded-lg text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
+                  >
+                    {previewLoading ? <Loader2 className="animate-spin" size={16} /> : <FileSpreadsheet size={16} />}
+                    Check File
+                  </button>
+                )}
                 <button
                   onClick={handleUpload}
                   disabled={!file || loading}

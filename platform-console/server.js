@@ -5,13 +5,17 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
+const dns = require('dns').promises;
 const { promisify } = require('util');
 const { execFile } = require('child_process');
 const Docker = require('dockerode');
 const si = require('systeminformation');
+const Redis = require('ioredis');
 const { createBillingStore } = require('./billing-store');
 const { createAgentsStore } = require('./agents-store');
 const { createLeadsStore } = require('./leads-store');
+const modulePackageCatalog = require('./module-package-catalog');
+const { PUBLIC_APPLICATION_PACKAGES, publicPackageOptions } = require('./application-catalog');
 const { quotePdfBuffer, invoicePdfBuffer, paymentReceiptPdfBuffer } = require('./billing-documents');
 const { SCHOOL_TYPES, calculateCatalogueQuote, normalizeProductInput } = require('./billing-pricing');
 const { createBillingService } = require('./services/billing');
@@ -49,6 +53,8 @@ const PORT = process.env.PORT || 3100;
 const CONSOLE_ENV_FILE = path.resolve(process.env.CONSOLE_ENV_FILE || '/srv/zawadi/apps/.env.console');
 const COOKIE_NAME = 'trends_core_token';
 const COOKIE_SECURE = process.env.CONSOLE_COOKIE_SECURE === 'true';
+const publicApplicationAttempts = new Map();
+const applicationProvisionProgress = new Map();
 const docker = process.env.DOCKER_HOST
   ? new Docker({ host: 'localhost', port: 2375, protocol: 'http' })
   : new Docker();
@@ -277,10 +283,12 @@ async function listFrontendImageTags(limit = 12) {
   return listImageTags(FRONTEND_IMAGE_REPO, limit);
 }
 
-async function buildDeployTargets() {
+async function buildDeployTargets(runtimeInstancesOverride = null) {
   const manifest = loadDeployManifest();
   const manifestDomains = buildManifestDomainIndex(manifest);
-  const { instances: runtimeInstances } = await collectRuntime();
+  const runtimeInstances = Array.isArray(runtimeInstancesOverride)
+    ? runtimeInstancesOverride
+    : (await collectRuntime()).instances;
   const byId = new Map();
 
   const upsertDemoFromRuntime = inst => {
@@ -428,7 +436,11 @@ async function runDeployRelease({ deployTarget, imageTag, schoolId }) {
 
 async function runDeployReleaseOnHost(scriptPath, env, extraScriptArgs = []) {
   const envPairs = Object.entries(env)
-    .filter(([key]) => ['DEPLOY_TARGET', 'IMAGE_TAG', 'MANIFEST_PATH', 'SCHOOL_ID', 'DEPLOY_CONSOLE', 'DEPLOY_CONSOLE_ONLY'].includes(key))
+    .filter(([key]) => [
+      'DEPLOY_TARGET', 'IMAGE_TAG', 'MANIFEST_PATH', 'SCHOOL_ID', 'DEPLOY_CONSOLE', 'DEPLOY_CONSOLE_ONLY',
+      'DOMAIN_BIND_ONLY', 'BIND_DOMAIN', 'BIND_DOMAIN_SUFFIX', 'BIND_FRONTEND_PORT',
+      'BIND_ENV_FILE', 'BIND_COMPOSE_PROJECT', 'BIND_CERT_EMAIL',
+    ].includes(key))
     .filter(([, value]) => value != null && String(value).length > 0);
 
   const envArgs = envPairs.map(([key, value]) => `${key}=${shellQuote(value)}`).join(' ');
@@ -438,6 +450,10 @@ async function runDeployReleaseOnHost(scriptPath, env, extraScriptArgs = []) {
   const dockerArgs = [
     'run', '--rm',
     '--privileged',
+    // Host-side commands run in a chroot. In particular, Certbot must be able
+    // to reach the host's systemd-resolved stub (127.0.0.53), so share the
+    // host network namespace instead of giving the helper an isolated bridge.
+    '--network', 'host',
     '--pid', 'host',
     '-v', '/:/host',
     '-v', '/var/run/docker.sock:/var/run/docker.sock',
@@ -459,6 +475,46 @@ async function runDeployReleaseOnHost(scriptPath, env, extraScriptArgs = []) {
     deployError.stderr = stderr;
     throw deployError;
   }
+}
+
+async function bindProvisionedSchoolDomain({ domain, frontendPort, envFile, projectName }) {
+  const scriptPath = CONSOLE_DEPLOY_SCRIPT;
+  if (!scriptPath || !fs.existsSync(scriptPath) || !shouldRunDeployOnHost(scriptPath)) {
+    throw new Error('Host domain binding is not installed. Deploy the current platform deployment assets, then retry installation.');
+  }
+  const normalizedDomain = String(domain || '').trim().toLowerCase();
+  const suffix = String(DEFAULT_DOMAIN_SUFFIX || 'trendscore.co.ke').trim().toLowerCase();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/.test(suffix)) {
+    throw new Error('The platform school-domain suffix is invalid. Check CONSOLE_DEFAULT_DOMAIN_SUFFIX.');
+  }
+  const label = normalizedDomain.endsWith(`.${suffix}`)
+    ? normalizedDomain.slice(0, -(suffix.length + 1))
+    : '';
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(label)) {
+    throw new Error(`The generated school domain ${normalizedDomain || '(empty)'} is not a valid subdomain of ${suffix}.`);
+  }
+  const port = Number(frontendPort);
+  if (!Number.isInteger(port) || port < 3000 || port > 3499) {
+    throw new Error('The provisioner returned an invalid school frontend port.');
+  }
+  const normalizedEnvFile = String(envFile || '');
+  if (!/^\/srv\/zawadi\/apps\/env\/[.][a-z0-9_-]+[.]env$/.test(normalizedEnvFile)) {
+    throw new Error('The provisioner returned an invalid school environment file path.');
+  }
+  const project = String(projectName || '');
+  if (!/^zawadi-[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(project)) {
+    throw new Error('The provisioner returned an invalid school compose project.');
+  }
+
+  return runDeployReleaseOnHost(scriptPath, {
+    DOMAIN_BIND_ONLY: 'true',
+    BIND_DOMAIN: normalizedDomain,
+    BIND_DOMAIN_SUFFIX: suffix,
+    BIND_FRONTEND_PORT: String(port),
+    BIND_ENV_FILE: normalizedEnvFile,
+    BIND_COMPOSE_PROJECT: project,
+    BIND_CERT_EMAIL: process.env.CONSOLE_CERT_EMAIL || 'admin@trendscore.app',
+  });
 }
 
 async function runDeployConsoleOnly(imageTag) {
@@ -631,6 +687,230 @@ function requireRole(...allowedRoles) {
     next();
   };
 }
+
+function publicApplicationRateLimit(req, res, next) {
+  const key = String(req.ip || req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  const recent = (publicApplicationAttempts.get(key) || []).filter(time => now - time < 15 * 60 * 1000);
+  if (recent.length >= 5) return res.status(429).json({ ok: false, error: 'Too many applications. Try again later.' });
+  recent.push(now);
+  publicApplicationAttempts.set(key, recent);
+  next();
+}
+
+
+
+function encryptActivationToken(token) {
+  const key = crypto.createHash('sha256').update(String(JWT_SECRET || 'development-only-activation-key')).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map(part => part.toString('hex')).join(':');
+}
+
+function decryptActivationToken(value) {
+  const [ivHex, tagHex, encryptedHex] = String(value || '').split(':');
+  if (!ivHex || !tagHex || !encryptedHex) throw new Error('Activation link is unavailable; contact platform support.');
+  const key = crypto.createHash('sha256').update(String(JWT_SECRET || 'development-only-activation-key')).digest();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return Buffer.concat([decipher.update(Buffer.from(encryptedHex, 'hex')), decipher.final()]).toString('utf8');
+}
+
+function escapeEmailHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char]));
+}
+
+async function sendApplicationActivationEmail(application, activationUrl) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.BILLING_FROM_EMAIL || process.env.EMAIL_FROM || process.env.SMTP_FROM;
+  if (!apiKey || !fromEmail) throw new Error('Activation email is not configured. Set RESEND_API_KEY and BILLING_FROM_EMAIL (or EMAIL_FROM).');
+  const name = escapeEmailHtml(application.name);
+  const school = escapeEmailHtml(application.school);
+  const link = escapeEmailHtml(activationUrl);
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: `${process.env.BILLING_FROM_NAME || process.env.EMAIL_FROM_NAME || 'TrendSCORE'} <${fromEmail}>`,
+      to: [application.applicationEmail],
+      subject: `Your ${school} TrendSCORE account is ready`,
+      html: `<p>Hello ${name},</p><p>Your TrendSCORE installation for ${school} is ready.</p><p><a href="${link}">Activate your account and set a password</a></p><p>This one-time link expires in seven days. If it expires, contact the TrendSCORE team for help.</p>`,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.message || `Activation email provider returned HTTP ${response.status}`);
+  return payload.id || '';
+}
+
+function parseProvisioningResult(stdout) {
+  const output = String(stdout || '').trim();
+  const lines = output.split(/\r?\n/).filter(Boolean);
+  for (const line of lines.reverse()) {
+    try {
+      const payload = JSON.parse(line);
+      if (payload?.ok && payload.projectName) return payload;
+    } catch {}
+  }
+  const resultStart = output.lastIndexOf('\n{');
+  const resultText = resultStart >= 0 ? output.slice(resultStart + 1).trim() : output;
+  if (resultText.startsWith('{')) {
+    try {
+      const payload = JSON.parse(resultText);
+      if (payload?.ok && payload.projectName) return payload;
+    } catch {}
+  }
+  const error = new Error('Provisioning completed without a valid result record.');
+  // Do not persist the final result object: it contains the administrator's
+  // one-time activation token. Keep only installer diagnostics for support.
+  const diagnostics = output.startsWith('{') ? '' : resultStart >= 0 ? output.slice(0, resultStart) : output;
+  error.stdout = diagnostics.slice(-4000);
+  throw error;
+}
+
+function describeProvisioningFailure(error) {
+  const raw = [error?.stdout, error?.stderr, error?.message].filter(Boolean).join('\n');
+  const cleanLines = raw
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !/^Command failed:/i.test(line))
+    .filter(line => !/"applicationId"\s*:/.test(line))
+    .filter(line => !/^\s*at\s+.+\(.+\)$/.test(line));
+  const portCollision = /port is already allocated|address already in use|failed to bind/i.test(raw);
+  const summary = portCollision
+    ? 'Installation stopped because a server port is already in use. Retry the installation; it will choose an available port.'
+    : 'Installation could not complete. Open the technical details for the installer output, then retry or share it with support.';
+  const technicalDetails = (cleanLines.slice(-12).join('\n').slice(-1600)
+    || 'No additional installer output was captured.');
+  return { summary, technicalDetails };
+}
+
+function setApplicationProvisionProgress(id, update) {
+  const key = String(id);
+  const previous = applicationProvisionProgress.get(key) || {};
+  const next = { ...previous, ...update, updatedAt: new Date().toISOString() };
+  applicationProvisionProgress.set(key, next);
+  if (applicationProvisionProgress.size > 500) {
+    for (const [oldKey, value] of applicationProvisionProgress) {
+      if (applicationProvisionProgress.size <= 400) break;
+      if (value.status !== 'running') applicationProvisionProgress.delete(oldKey);
+    }
+  }
+  return next;
+}
+
+function trackProvisioningLogLine(id, line) {
+  const text = String(line || '').trim();
+  if (!text) return;
+  const stages = [
+    [/creating\/updating stack/i, 30, 'Starting school services', 'Bringing the school database, API and web app online.'],
+    [/applying prisma schema/i, 48, 'Preparing school records', 'Setting up the database structure for this school.'],
+    [/baselining migration history/i, 60, 'Preparing school records', 'Making the new database ready for future updates.'],
+    [/ensuring active school row/i, 70, 'Finishing school setup', 'Creating the school record and applying its approved setup.'],
+    [/restarting app containers/i, 72, 'Starting school services', 'Restarting the school app with its final settings.'],
+    [/backend health ok/i, 74, 'Checking the school app', 'The school API is responding. Checking the web app next.'],
+    [/frontend health ok/i, 76, 'Checking the school app', 'The school web app is responding.'],
+  ];
+  const match = stages.find(([pattern]) => pattern.test(text));
+  if (match) setApplicationProvisionProgress(id, { percent: match[1], step: match[2], message: match[3] });
+}
+
+function runApplicationProvisioner(applicationId, payload) {
+  return new Promise((resolve, reject) => {
+    let pending = '';
+    const child = execFile(INSTANCE_PROVISION_SCRIPT, [payload], {
+      timeout: 8 * 60 * 1000,
+      maxBuffer: 20 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = String(stdout || '');
+        error.stderr = String(stderr || '');
+        reject(error);
+        return;
+      }
+      if (pending) trackProvisioningLogLine(applicationId, pending);
+      resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+    child.stdout?.on('data', chunk => {
+      pending += chunk.toString();
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() || '';
+      lines.forEach(line => trackProvisioningLogLine(applicationId, line));
+    });
+  });
+}
+
+app.get('/api/public/application-catalog', (req, res) => {
+  const schoolType = String(req.query.schoolType || '').trim().toUpperCase();
+  return res.json({
+    ok: true,
+    packages: publicPackageOptions(schoolType),
+    modules: modulePackageCatalog.modules,
+  });
+});
+
+app.get('/api/public/agents', (_req, res) => {
+  return res.json({ ok: true, agents: leadsStore.listPublicAgents() });
+});
+
+app.post('/api/public/applications', publicApplicationRateLimit, (req, res) => {
+  const body = req.body || {};
+  const value = (key, max) => typeof body[key] === 'string' ? body[key].trim().slice(0, max) : '';
+  const schoolType = value('schoolType', 40).toUpperCase().replace(/[\s-]+/g, '_');
+  const name = value('name', 120);
+  const school = value('school', 180);
+  const email = value('email', 254).toLowerCase();
+  const phone = value('phone', 30);
+  const address = value('address', 240);
+  const county = value('county', 100);
+  const accommodationType = value('accommodationType', 30).toUpperCase();
+  const packageId = value('packageId', 30).toLowerCase();
+  const agentId = value('agentId', 80);
+
+  if (name.length < 2 || school.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || !/^\+?[0-9][0-9 ()-]{7,18}$/.test(phone) || !address || !county) {
+    return res.status(400).json({ ok: false, error: 'Complete the contact, school, address, county, and valid email and phone fields.' });
+  }
+  if (!['PUBLIC_PRIMARY', 'PRIVATE_PRIMARY', 'PUBLIC_SECONDARY', 'PRIVATE_SECONDARY'].includes(schoolType)) {
+    return res.status(400).json({ ok: false, error: 'Choose a valid public/private Primary or Secondary school type.' });
+  }
+  if (!['DAY', 'BOARDING', 'DAY_AND_BOARDING'].includes(accommodationType)) {
+    return res.status(400).json({ ok: false, error: 'Choose a valid day/boarding profile.' });
+  }
+  if (typeof body.transportNeeded !== 'boolean') {
+    return res.status(400).json({ ok: false, error: 'Select whether the school needs transport.' });
+  }
+  const primary = schoolType.endsWith('PRIMARY');
+  if (primary && !PUBLIC_APPLICATION_PACKAGES.includes(packageId)) {
+    return res.status(400).json({ ok: false, error: 'Choose Starter, Standard, or Professional for Primary.' });
+  }
+  if (!primary && packageId) {
+    return res.status(400).json({ ok: false, error: 'Secondary applications do not select a package yet.' });
+  }
+  try {
+    const result = leadsStore.submitApplication({
+      name, school, email, phone, address, county,
+      subCounty: value('subCounty', 100),
+      ward: value('ward', 100),
+      schoolType, accommodationType, transportNeeded: body.transportNeeded,
+      packageId, agentId,
+    });
+    pushAudit('APPLICATION_SUBMITTED', school, 'applicant', `Received school application ${result.application.id}`);
+    return res.status(201).json({
+      ok: true,
+      reference: result.application.id,
+      possibleDuplicate: result.possibleDuplicate,
+      message: 'Your application has been submitted for internal review. No school account is created until approval and installation.',
+    });
+  } catch (error) {
+    const status = /active agent/i.test(error.message) ? 400 : 500;
+    return res.status(status).json({ ok: false, error: status === 400 ? error.message : 'The application could not be saved. Please try again later.' });
+  }
+});
 
 // ── Login hardening (F-04): constant-time password compare + lockout ──────
 // This does not require the Stage-2 console database: it's an in-memory,
@@ -989,7 +1269,17 @@ async function getUsedPublishedPorts() {
   return usedPorts;
 }
 
-async function buildAutoAllocation({ name, appType, appRange, instances, preferredDomain = '' }) {
+function applicationTenantProjectName(application = {}) {
+  const saved = String(application.provisioningTenantKey || '').trim().toLowerCase();
+  if (/^zawadi-[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(saved)) return saved;
+
+  const schoolSlug = slugifyName(application.school || 'school').slice(0, 40).replace(/-+$/g, '') || 'school';
+  const applicationSuffix = String(application.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(-12);
+  if (!applicationSuffix) throw new Error('A school application ID is required to allocate an isolated tenant environment.');
+  return `zawadi-${schoolSlug}-${applicationSuffix}`;
+}
+
+async function buildAutoAllocation({ name, appType, appRange, instances, preferredDomain = '', tenantProjectName = '' }) {
   const usedPorts = await getUsedPublishedPorts();
 
   const fePort = nextAvailablePort(appRange.fe[0], appRange.fe[1], usedPorts);
@@ -1006,7 +1296,19 @@ async function buildAutoAllocation({ name, appType, appRange, instances, preferr
   const knownDomains = listKnownDomains(instances);
   const baseSlug = slugifyName(name || appType || 'school');
   const normalizedPreferredDomain = String(preferredDomain || '').trim().toLowerCase();
-  const domain = normalizedPreferredDomain || getSchoolDomainOverride(baseSlug) || nextAvailableDomain(baseSlug, knownDomains);
+  const reservedDomains = appType === 'school' ? new Set(Object.values(SCHOOL_DOMAIN_OVERRIDES)) : new Set();
+  reservedDomains.forEach(domain => knownDomains.add(domain));
+  const preferredDomainOwnedByTenant = normalizedPreferredDomain && instances.some(instance =>
+    String(instance?.domain || '').trim().toLowerCase() === normalizedPreferredDomain
+      && String(instance?.composeProject || '').trim().toLowerCase() === String(tenantProjectName || '').trim().toLowerCase());
+  const preferredDomainAvailable = normalizedPreferredDomain
+    && !reservedDomains.has(normalizedPreferredDomain)
+    && (!knownDomains.has(normalizedPreferredDomain) || preferredDomainOwnedByTenant);
+  const overrideDomain = getSchoolDomainOverride(baseSlug);
+  const availableOverrideDomain = overrideDomain && !knownDomains.has(overrideDomain) ? overrideDomain : '';
+  const domain = preferredDomainAvailable
+    ? normalizedPreferredDomain
+    : availableOverrideDomain || nextAvailableDomain(baseSlug, knownDomains);
   if (!domain) throw new Error('No available subdomain could be generated.');
 
   return { domain, fePort, bePort };
@@ -1068,7 +1370,91 @@ async function buildImageCatalog() {
   return catalog;
 }
 
-async function collectRuntime() {
+const RUNTIME_SNAPSHOT_TTL_MS = Math.max(1000, Number(process.env.CONSOLE_RUNTIME_SNAPSHOT_TTL_MS) || 15000);
+const RUNTIME_SNAPSHOT_KEY = 'platform-console:runtime:v1';
+let runtimeRedis = null;
+try {
+  if (process.env.CONSOLE_REDIS_URL) {
+    runtimeRedis = new Redis(process.env.CONSOLE_REDIS_URL, {
+    lazyConnect: true,
+    connectTimeout: 1000,
+    commandTimeout: 750,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+    retryStrategy: times => Math.min(times * 500, 5000),
+    });
+  }
+} catch (_) {
+  console.warn('[RuntimeCache] Invalid Redis configuration; using the local runtime cache.');
+}
+let runtimeSnapshot = null;
+let runtimeSnapshotAt = 0;
+let runtimeSnapshotPromise = null;
+let runtimeRedisWarningLogged = false;
+
+if (runtimeRedis) {
+  runtimeRedis.on('error', () => {
+    if (runtimeRedisWarningLogged) return;
+    runtimeRedisWarningLogged = true;
+    console.warn('[RuntimeCache] Redis unavailable; using the local runtime cache.');
+  });
+  runtimeRedis.on('ready', () => {
+    runtimeRedisWarningLogged = false;
+    console.log('[RuntimeCache] Connected to Redis.');
+  });
+  runtimeRedis.connect().catch(() => {});
+}
+
+async function collectRuntime({ cache = false } = {}) {
+  if (!cache) return collectRuntimeSnapshot();
+
+  const now = Date.now();
+  if (runtimeSnapshot && now - runtimeSnapshotAt < RUNTIME_SNAPSHOT_TTL_MS) {
+    return runtimeSnapshot;
+  }
+  if (runtimeSnapshotPromise) return runtimeSnapshotPromise;
+
+  runtimeSnapshotPromise = (async () => {
+    if (runtimeRedis?.status === 'ready') {
+      try {
+        const cachedValue = await runtimeRedis.get(RUNTIME_SNAPSHOT_KEY);
+        if (cachedValue) {
+          const cachedSnapshot = JSON.parse(cachedValue);
+          const generatedAt = Date.parse(cachedSnapshot.generatedAt || '');
+          if (Number.isFinite(generatedAt) && Date.now() - generatedAt < RUNTIME_SNAPSHOT_TTL_MS) {
+            runtimeSnapshot = cachedSnapshot;
+            runtimeSnapshotAt = generatedAt;
+            return cachedSnapshot;
+          }
+        }
+      } catch (_) {
+        // A cache outage must not make console runtime data unavailable.
+      }
+    }
+
+    const snapshot = await collectRuntimeSnapshot();
+    runtimeSnapshot = snapshot;
+    runtimeSnapshotAt = Date.now();
+    if (runtimeRedis?.status === 'ready') {
+      try {
+        await runtimeRedis.set(
+          RUNTIME_SNAPSHOT_KEY,
+          JSON.stringify(snapshot),
+          'EX',
+          Math.max(1, Math.ceil(RUNTIME_SNAPSHOT_TTL_MS / 1000)),
+        );
+      } catch (_) {
+        // Keep the in-process snapshot if Redis is temporarily unavailable.
+      }
+    }
+    return snapshot;
+  })().finally(() => {
+    runtimeSnapshotPromise = null;
+  });
+  return runtimeSnapshotPromise;
+}
+
+async function collectRuntimeSnapshot() {
   const [containers, mem, disk, load, dockerDf] = await Promise.all([
     docker.listContainers({ all: true, size: true }),
     si.mem(),
@@ -1165,12 +1551,12 @@ async function collectRuntime() {
     diskUsedGb: Number((usedDiskBytes / (1024 ** 3)).toFixed(1)),
   };
 
-  return { instances, metrics };
+  return { instances, metrics, generatedAt: new Date().toISOString() };
 }
 
 app.get('/api/runtime', requireAuth, async (_req, res) => {
   try {
-    const runtime = await collectRuntime();
+    const runtime = await collectRuntime({ cache: true });
     res.json({
       ok: true,
       ...runtime,
@@ -1178,7 +1564,7 @@ app.get('/api/runtime', requireAuth, async (_req, res) => {
       deployments: readDeployStore().slice(0, 50),
       auditLogs: readAuditStore().slice(0, 200),
       mode: 'live',
-      generatedAt: new Date().toISOString(),
+      generatedAt: runtime.generatedAt,
     });
   } catch (error) {
     res.status(500).json({ ok: false, error: `Runtime fetch failed: ${error.message}` });
@@ -1393,6 +1779,9 @@ app.post('/api/instances/create', requireAuth, requireRole('super_admin'), async
   }
 
   const normalizedAppType = String(appType || 'school').toLowerCase();
+  if (normalizedAppType === 'school') {
+    return res.status(409).json({ error: 'School installations must be started from an approved application in the Applications queue.' });
+  }
   const appRange = APP_PORT_RANGES[normalizedAppType] || APP_PORT_RANGES.school;
   if (!APP_TYPE_SET.has(normalizedAppType)) {
     return res.status(400).json({ error: 'Unsupported appType.' });
@@ -1441,7 +1830,7 @@ app.post('/api/instances/create', requireAuth, requireRole('super_admin'), async
     name,
     domain: autoAssigned.domain,
     type: type || institutionType || 'PRIMARY_CBC',
-    planId: planId || 'professional',
+    planId: planId || '',
     version,
     image,
     adminEmail,
@@ -1662,6 +2051,322 @@ app.get('/api/deployments', requireAuth, (_req, res) => {
 });
 
 // ── Leads endpoints ───────────────────────────────────────────────────────
+app.get('/api/applications', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
+  const status = String(req.query.status || '').trim();
+  try {
+    return res.json({ ok: true, applications: leadsStore.listApplications({ status }) });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message || 'Could not load applications.' });
+  }
+});
+
+app.get('/api/applications/:id', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
+  const application = leadsStore.getApplication(req.params.id);
+  if (!application) return res.status(404).json({ ok: false, error: 'Application not found.' });
+  return res.json({ ok: true, application, events: leadsStore.listApplicationEvents(req.params.id) });
+});
+
+app.get('/api/applications/:id/provision-progress', requireAuth, requireRole('super_admin'), (req, res) => {
+  const application = leadsStore.getApplication(req.params.id);
+  if (!application) return res.status(404).json({ ok: false, error: 'Application not found.' });
+  const progress = applicationProvisionProgress.get(String(req.params.id)) || null;
+  return res.json({ ok: true, progress, active: progress?.status === 'running' });
+});
+
+app.put('/api/applications/:id/review', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
+  try {
+    const application = leadsStore.reviewApplication(req.params.id, req.body || {}, req.user.email);
+    pushAudit('APPLICATION_REVIEW', application.school, req.user.email, `Reviewed application ${application.id}`);
+    return res.json({ ok: true, application });
+  } catch (error) {
+    const status = /not found/i.test(error.message) ? 404 : /changed during review/i.test(error.message) ? 409 : 400;
+    return res.status(status).json({ ok: false, error: error.message || 'Could not update application review.' });
+  }
+});
+
+app.post('/api/applications/:id/approve', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
+  try {
+    const application = leadsStore.approveApplication(req.params.id, req.user.email);
+    pushAudit('APPLICATION_APPROVE', application.school, req.user.email, `Approved application ${application.id}`);
+    return res.json({ ok: true, application });
+  } catch (error) {
+    const status = /not found/i.test(error.message) ? 404 : /changed|already/i.test(error.message) ? 409 : 400;
+    return res.status(status).json({ ok: false, error: error.message || 'Could not approve application.' });
+  }
+});
+
+app.post('/api/applications/:id/reject', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
+  const reason = billingText(req.body?.reason, 1000);
+  if (!reason) return res.status(400).json({ ok: false, error: 'Provide a reason for rejection.' });
+  try {
+    const application = leadsStore.rejectApplication(req.params.id, reason, req.user.email);
+    pushAudit('APPLICATION_REJECT', application.school, req.user.email, `Rejected application ${application.id}`);
+    return res.json({ ok: true, application });
+  } catch (error) {
+    const status = /not found/i.test(error.message) ? 404 : 400;
+    return res.status(status).json({ ok: false, error: error.message || 'Could not reject application.' });
+  }
+});
+
+app.post('/api/applications/:id/provision', requireAuth, requireRole('super_admin'), async (req, res) => {
+  let application;
+  try {
+    const candidate = leadsStore.getApplication(req.params.id);
+    if (!candidate) return res.status(404).json({ ok: false, error: 'Application not found.' });
+    application = candidate;
+    if (candidate.applicationStatus === 'provisioning') {
+      return res.status(409).json({ ok: false, error: 'Provisioning is already in progress for this application.' });
+    }
+    if (candidate.applicationStatus !== 'approved') {
+      return res.status(400).json({ ok: false, error: 'Only an approved application can be installed.' });
+    }
+    if (!INSTANCE_PROVISION_SCRIPT) throw new Error('Instance provisioning script is not configured.');
+
+    const appRange = APP_PORT_RANGES.school;
+    const tenantProjectName = applicationTenantProjectName(candidate);
+    const { instances } = await collectRuntime();
+    const allocation = await buildAutoAllocation({
+      name: application.school,
+      appType: 'school',
+      appRange,
+      instances,
+      preferredDomain: candidate.provisioningDomain || '',
+      tenantProjectName,
+    });
+    const manifestAddress = String(loadDeployManifest()?.defaults?.public_ipv4 || '').trim();
+    const requiredAddress = manifestAddress || process.env.DEFAULT_HOST_IP || '185.127.16.124';
+    if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(requiredAddress)) {
+      throw new Error('The deployment manifest does not contain a valid public_ipv4 address for school DNS verification.');
+    }
+    let dnsAddresses;
+    try {
+      dnsAddresses = await dns.resolve4(allocation.domain);
+    } catch (error) {
+      if (error.code === 'ENOTFOUND' || error.code === 'ENODATA') {
+        return res.status(409).json({
+          ok: false,
+          code: 'DNS_NOT_READY',
+          domain: allocation.domain,
+          requiredAddress,
+          error: `This school’s web address isn’t ready yet. Ask whoever manages your domain to add an A record for ${allocation.domain} pointing to ${requiredAddress}. Once it’s saved and DNS has updated, choose “Check DNS and try again”.`,
+        });
+      }
+      throw new Error(`Could not verify DNS for ${allocation.domain}: ${error.message}`);
+    }
+    if (!dnsAddresses.length) {
+      return res.status(409).json({
+        ok: false,
+        code: 'DNS_NOT_READY',
+        domain: allocation.domain,
+        requiredAddress,
+        error: `This school’s web address isn’t ready yet. Ask whoever manages your domain to add an A record for ${allocation.domain} pointing to ${requiredAddress}. Once it’s saved and DNS has updated, choose “Check DNS and try again”.`,
+      });
+    }
+    if (!dnsAddresses.includes(requiredAddress)) {
+      return res.status(409).json({
+        ok: false,
+        code: 'DNS_NOT_READY',
+        domain: allocation.domain,
+        requiredAddress,
+        error: `This school’s web address currently points to a different server. Ask whoever manages your domain to update the A record for ${allocation.domain} to ${requiredAddress}. Once DNS has updated, choose “Check DNS and try again”.`,
+      });
+    }
+
+    // Check DNS before changing lifecycle state so a missing record leaves the
+    // application approved and safe to retry after the applicant fixes DNS.
+    const started = leadsStore.startApplicationProvisioning(
+      req.params.id,
+      req.user.email,
+      allocation.domain,
+      tenantProjectName,
+    );
+    if (started.alreadyProvisioning) {
+      return res.status(409).json({ ok: false, error: 'Provisioning is already in progress for this application.' });
+    }
+    application = started.application;
+    setApplicationProvisionProgress(application.id, {
+      status: 'running',
+      percent: 16,
+      step: 'Preparing the school workspace',
+      message: 'Setting up the school environment and checking its existing services.',
+      startedAt: new Date().toISOString(),
+    });
+    const [adminFirstName, ...adminLastParts] = String(application.name || '').trim().split(/\s+/);
+    const payload = JSON.stringify({
+      applicationId: application.id,
+      projectSlug: tenantProjectName.replace(/^zawadi-/, ''),
+      appType: 'school',
+      name: application.school,
+      domain: allocation.domain,
+      type: application.educationLevel === 'SECONDARY' ? 'SECONDARY' : 'PRIMARY_CBC',
+      schoolType: application.schoolType,
+      accommodationType: application.accommodationType,
+      educationLevel: application.educationLevel,
+      transportNeeded: application.transportNeeded,
+      address: application.schoolAddress,
+      county: application.county,
+      subCounty: application.subCounty,
+      ward: application.ward,
+      schoolPhone: application.phone,
+      schoolEmail: application.applicationEmail,
+      packageId: application.approvedPackageId,
+      moduleSlugs: application.approvedModuleSlugs,
+      adminEmail: application.applicationEmail,
+      adminFirstName: adminFirstName || 'School',
+      adminLastName: adminLastParts.join(' ') || 'Administrator',
+      adminPhone: application.phone,
+      version: 'latest',
+      fePort: allocation.fePort,
+      bePort: allocation.bePort,
+      requestedBy: req.user.email,
+    });
+
+    const { stdout } = await runApplicationProvisioner(application.id, payload);
+    const result = parseProvisioningResult(stdout);
+    if (!result.activationToken || !result.domain || !result.schoolId) {
+      throw new Error('Provisioning result is missing the school or activation details.');
+    }
+    if (String(result.domain).toLowerCase() !== allocation.domain) {
+      throw new Error('The provisioner returned a different domain than the one checked before installation.');
+    }
+    setApplicationProvisionProgress(application.id, {
+      percent: 78,
+      step: 'Securing the school address',
+      message: 'Connecting the new subdomain, installing its security certificate and checking the route.',
+    });
+    await bindProvisionedSchoolDomain({
+      domain: result.domain,
+      frontendPort: result.frontendPort,
+      envFile: result.envFile,
+      projectName: result.projectName,
+    });
+    setApplicationProvisionProgress(application.id, {
+      percent: 92,
+      step: 'Finishing setup',
+      message: 'The secure address is working. Saving the subscription and preparing the administrator activation link.',
+    });
+    const credentialsReadyAt = new Date().toISOString();
+    const tenantKey = String(result.projectName).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 160);
+    let customer = billingStore.getCustomerByTenantKey(tenantKey);
+    if (!customer) {
+      customer = billingStore.createCustomer({
+        ...normalizeBillingCustomer({
+          name: application.school,
+          legalName: application.school,
+          tenantKey,
+          billingEmail: application.applicationEmail,
+          billingPhone: application.phone,
+          billingAddress: application.schoolAddress,
+          status: 'active',
+        }),
+        id: crypto.randomUUID(),
+      });
+    }
+
+    const contractReference = `SCHOOL-APP-${application.id}`;
+    let contract = billingStore.listContracts(customer.id).find(item => item.reference === contractReference);
+    if (!contract) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).formatToParts(new Date(credentialsReadyAt));
+      const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+      contract = billingStore.createContract({
+        id: crypto.randomUUID(),
+        customerId: customer.id,
+        reference: contractReference,
+        serviceDescription: 'TrendSCORE school subscription; commercial terms pending',
+        cadence: 'custom',
+        startDate: `${date.year}-${date.month}-${date.day}`,
+        endDate: '',
+        renewalDate: '',
+        termsNote: 'Pending commercial terms. No priced contract lines; do not invoice until terms are confirmed.',
+        status: 'active',
+        lines: [],
+      });
+    }
+
+    const readyApplication = leadsStore.markApplicationReady(application.id, {
+      tenantKey,
+      domain: result.domain,
+      schoolId: result.schoolId,
+      customerId: customer.id,
+      contractId: contract.id,
+      encryptedActivationToken: encryptActivationToken(result.activationToken),
+      readyAt: credentialsReadyAt,
+    }, req.user.email);
+    if (application.agentId) {
+      leadsStore.syncProvisionedTenant({ leadId: application.id, tenantKey });
+    }
+    let activationEmailStatus = 'sent';
+    try {
+      const activationUrl = `https://${result.domain}/auth/reset-password?token=${encodeURIComponent(result.activationToken)}`;
+      await sendApplicationActivationEmail(readyApplication, activationUrl);
+      leadsStore.recordActivationEmail(application.id, { status: 'sent' }, req.user.email);
+    } catch (error) {
+      activationEmailStatus = 'failed';
+      leadsStore.recordActivationEmail(application.id, { status: 'failed', error: error.message }, req.user.email);
+      pushAudit('APPLICATION_ACTIVATION_EMAIL_FAILED', application.school, req.user.email, `Activation email failed for ${application.id}: ${billingText(error.message, 240)}`, 'Warning');
+    }
+    setApplicationProvisionProgress(application.id, {
+      status: 'complete',
+      percent: 100,
+      step: 'School is ready',
+      message: activationEmailStatus === 'sent'
+        ? 'The school is online and its administrator activation link has been sent.'
+        : 'The school is online. The activation email needs to be retried from the application record.',
+      completedAt: new Date().toISOString(),
+    });
+    pushAudit('APPLICATION_READY', application.school, req.user.email, `Application ${application.id} installation completed; subscription starts today.`);
+    return res.json({
+      ok: true,
+      application: leadsStore.getApplication(application.id),
+      activationEmailStatus,
+      message: activationEmailStatus === 'sent'
+        ? 'Installation is ready and the activation link was emailed.'
+        : 'Installation is ready, but the activation email failed. Retry delivery after checking email settings.',
+    });
+  } catch (error) {
+    const failure = describeProvisioningFailure(error);
+    if (applicationProvisionProgress.has(String(application?.id || req.params.id))) {
+      setApplicationProvisionProgress(application?.id || req.params.id, {
+        status: 'failed',
+        step: 'Installation needs attention',
+        message: failure.summary,
+      });
+    }
+    if (application) {
+      try {
+        leadsStore.failApplicationProvisioning(
+          application.id, failure.summary, req.user.email, failure.technicalDetails,
+        );
+      } catch {}
+    }
+    pushAudit('APPLICATION_PROVISION_FAILED', application?.school || req.params.id, req.user.email, `Application provisioning failed: ${billingText(failure.summary, 240)}`, 'Warning');
+    return res.status(500).json({ ok: false, error: failure.summary, details: failure.technicalDetails });
+  }
+});
+
+app.post('/api/applications/:id/retry-activation', requireAuth, requireRole('super_admin'), async (req, res) => {
+  const application = leadsStore.getApplication(req.params.id);
+  if (!application) return res.status(404).json({ ok: false, error: 'Application not found.' });
+  if (application.applicationStatus !== 'ready' || application.activationEmailStatus !== 'failed') {
+    return res.status(409).json({ ok: false, error: 'Only a ready application with a failed activation email can be retried.' });
+  }
+  if (!application.readyAt || Date.now() - Date.parse(application.readyAt) > 7 * 24 * 60 * 60 * 1000) {
+    return res.status(409).json({ ok: false, error: 'The activation link has expired. Issue a new activation link from the tenant before retrying.' });
+  }
+  try {
+    const token = decryptActivationToken(leadsStore.getApplicationSecret(req.params.id));
+    const activationUrl = `https://${application.provisioningDomain}/auth/reset-password?token=${encodeURIComponent(token)}`;
+    await sendApplicationActivationEmail(application, activationUrl);
+    leadsStore.recordActivationEmail(req.params.id, { status: 'sent' }, req.user.email);
+    return res.json({ ok: true, application: leadsStore.getApplication(req.params.id) });
+  } catch (error) {
+    leadsStore.recordActivationEmail(req.params.id, { status: 'failed', error: error.message }, req.user.email);
+    return res.status(502).json({ ok: false, error: error.message || 'Activation email could not be sent.' });
+  }
+});
+
 app.get('/api/leads', requireAuth, requireRole('super_admin', 'platform_owner'), (req, res) => {
   try {
     const leads = leadsSvc.listLeads({
@@ -2871,9 +3576,9 @@ app.get('/api/billing/schools', requireAuth, requireRole('super_admin', 'platfor
   try {
     const manifest = loadDeployManifest();
     const manifestById = new Map((manifest.instances || []).map(instance => [instance.id, instance]));
-    const { instances: runtimeInstances } = await collectRuntime();
+    const { instances: runtimeInstances } = await collectRuntime({ cache: true });
     const runtimeByProject = new Map(runtimeInstances.map(instance => [instance.composeProject, instance]));
-    const schools = (await buildDeployTargets())
+    const schools = (await buildDeployTargets(runtimeInstances))
       .filter(target => ['stack', 'main'].includes(target.kind))
       .map(target => {
         const saved = manifestById.get(target.id) || {};
@@ -3854,6 +4559,10 @@ function runAutomaticTermRenewals() {
 const termRenewalTimer = setInterval(runAutomaticTermRenewals, 60 * 60 * 1000);
 if (termRenewalTimer.unref) termRenewalTimer.unref();
 runAutomaticTermRenewals();
+
+app.get('/apply', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'apply.html'));
+});
 
 // Only the public/ dir is served statically — server.js, auth-config.js, .env,
 // data/*.store.json and everything else in __dirname stay unreachable over HTTP.

@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Provision one application stack from JSON payload.
-# Payload keys:
-#   name, domain, type, appType, version, image, fePort, bePort, db, requestedBy
+# School payloads are accepted only from an approved application:
+#   applicationId, name, domain, type, schoolType, accommodationType, packageId,
+#   moduleSlugs, adminEmail, adminFirstName, adminLastName, adminPhone
 # Example:
 #   ./provision-instance.sh '{"name":"School D","domain":"schoold.trendscore.co.ke","fePort":3003,"bePort":5003,"db":"trends_core_school_d","requestedBy":"admin@trendscore.app"}'
 
@@ -66,7 +67,7 @@ mkdir -p "${ENV_DIR}"
 
 # Parse and sanitize payload via jq.
 mapfile -t PARSED < <(printf '%s' "${PAYLOAD_JSON}" | jq -r '
-  def clean: (tostring | gsub("^\\s+|\\s+$"; ""));
+  def clean: (tostring | gsub("[\\r\\n\\t]"; " ") | gsub("^\\s+|\\s+$"; ""));
   def slug:
     clean
     | ascii_downcase
@@ -76,7 +77,7 @@ mapfile -t PARSED < <(printf '%s' "${PAYLOAD_JSON}" | jq -r '
   . as $p
   | ($p.name // "" | clean) as $name
   | if $name == "" then error("name is required") else . end
-  | ($name | slug) as $slug
+  | (($p.projectSlug // $name) | slug) as $slug
   | if $slug == "" then error("name produced empty slug") else . end
   | ($p.domain // "" | clean) as $domain
   | ($p.requestedBy // "" | clean) as $requestedBy
@@ -96,11 +97,28 @@ mapfile -t PARSED < <(printf '%s' "${PAYLOAD_JSON}" | jq -r '
       $image,
       (if $dbName == "" then "zawadi_\($slug|gsub("-"; "_"))" else $dbName end),
       ((($p.fePort // 0) | tonumber? // 0) | tostring),
-      ((($p.bePort // 0) | tonumber? // 0) | tostring)
+      ((($p.bePort // 0) | tonumber? // 0) | tostring),
+      ($p.applicationId // "" | clean),
+      ($p.schoolType // "" | clean),
+      ($p.accommodationType // "" | clean),
+      ($p.educationLevel // "" | clean),
+      ($p.transportNeeded // false | tostring),
+      ($p.address // "" | clean),
+      ($p.county // "" | clean),
+      ($p.subCounty // "" | clean),
+      ($p.ward // "" | clean),
+      ($p.schoolPhone // "" | clean),
+      ($p.schoolEmail // "" | clean),
+      ($p.adminEmail // "" | clean),
+      ($p.adminFirstName // "" | clean),
+      ($p.adminLastName // "" | clean),
+      ($p.adminPhone // "" | clean),
+      ($p.packageId // "" | clean),
+      ($p.moduleSlugs // [] | tojson)
     ][]
 ')
 
-if [[ "${#PARSED[@]}" -lt 11 ]]; then
+if [[ "${#PARSED[@]}" -lt 28 ]]; then
   echo "invalid json payload" >&2
   exit 2
 fi
@@ -116,10 +134,45 @@ APP_IMAGE="${PARSED[7]}"
 DB_NAME="${PARSED[8]}"
 REQ_FE_PORT="${PARSED[9]}"
 REQ_BE_PORT="${PARSED[10]}"
+APPLICATION_ID="${PARSED[11]}"
+SCHOOL_PROFILE_TYPE="${PARSED[12]}"
+SCHOOL_ACCOMMODATION_TYPE="${PARSED[13]}"
+SCHOOL_EDUCATION_LEVEL="${PARSED[14]}"
+SCHOOL_TRANSPORT_NEEDED="${PARSED[15]}"
+SCHOOL_ADDRESS="${PARSED[16]}"
+SCHOOL_COUNTY="${PARSED[17]}"
+SCHOOL_SUB_COUNTY="${PARSED[18]}"
+SCHOOL_WARD="${PARSED[19]}"
+SCHOOL_PHONE="${PARSED[20]}"
+SCHOOL_EMAIL="${PARSED[21]}"
+SUPER_ADMIN_EMAIL="${PARSED[22]}"
+SUPER_ADMIN_FIRST_NAME="${PARSED[23]}"
+SUPER_ADMIN_LAST_NAME="${PARSED[24]}"
+SUPER_ADMIN_PHONE="${PARSED[25]}"
+APPLICATION_PACKAGE_ID="${PARSED[26]}"
+APPLICATION_MODULE_SLUGS="${PARSED[27]}"
 
 if [[ "${APP_TYPE}" != "school" && "${APP_TYPE}" != "odoo" && "${APP_TYPE}" != "wordpress" ]]; then
   echo "unsupported appType: ${APP_TYPE}" >&2
   exit 2
+fi
+if [[ "${APP_TYPE}" == "school" ]]; then
+  if [[ -z "${APPLICATION_ID}" || -z "${SUPER_ADMIN_EMAIL}" ]]; then
+    echo "school provisioning requires an approved application id and admin email" >&2
+    exit 2
+  fi
+  if [[ ! "${SCHOOL_SLUG}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+    echo "school project slug is invalid" >&2
+    exit 2
+  fi
+  if [[ "${SCHOOL_EDUCATION_LEVEL}" == "PRIMARY" && "${APPLICATION_PACKAGE_ID}" != "starter" && "${APPLICATION_PACKAGE_ID}" != "standard" && "${APPLICATION_PACKAGE_ID}" != "professional" ]]; then
+    echo "Primary school application has an invalid package" >&2
+    exit 2
+  fi
+  if [[ "${SCHOOL_EDUCATION_LEVEL}" == "SECONDARY" && -n "${APPLICATION_PACKAGE_ID}" ]]; then
+    echo "Secondary school applications cannot use a Primary package" >&2
+    exit 2
+  fi
 fi
 
 if [[ -z "${APP_IMAGE}" ]]; then
@@ -144,18 +197,56 @@ fi
 if [[ -f "${ENV_FILE}" ]]; then
   REUSED_ENV_FILE=true
   echo "[provision] reusing existing env file: ${ENV_FILE}"
+  if [[ "${APP_TYPE}" == "school" ]]; then
+    existing_application_id="$(grep -E '^APPLICATION_ID=' "${ENV_FILE}" | tail -n1 | cut -d= -f2- | tr -d '\r' || true)"
+    if [[ "${existing_application_id}" != "${APPLICATION_ID}" ]]; then
+      echo "existing school environment belongs to a different application" >&2
+      exit 2
+    fi
+  fi
 fi
 
 port_in_use() {
   local p="$1"
-  docker ps --format '{{.Ports}}' | grep -E "(^|[ ,:])${p}->|:${p}-" >/dev/null 2>&1
+  if docker ps --format '{{.Ports}}' | grep -E "(^|[ ,:])${p}->|:${p}-" >/dev/null 2>&1; then
+    return 0
+  fi
+  if command -v ss >/dev/null 2>&1 && ss -H -ltn 2>/dev/null | awk -v p="$p" '$4 ~ (":" p "$") { found=1 } END { exit !found }'; then
+    return 0
+  fi
+  return 1
+}
+
+port_in_use_by_project() {
+  local p="$1" project="$2"
+  docker ps --filter "label=com.docker.compose.project=${project}" --format '{{.Ports}}' \
+    | grep -E "(^|[ ,:])${p}->|:${p}-" >/dev/null 2>&1
+}
+
+REJECTED_PORTS=()
+
+port_was_rejected() {
+  local candidate="$1" rejected
+  for rejected in "${REJECTED_PORTS[@]}"; do
+    [[ "${candidate}" == "${rejected}" ]] && return 0
+  done
+  return 1
+}
+
+write_env_value() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" "${ENV_FILE}"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "${ENV_FILE}"
+  else
+    printf '%s=%s\n' "${key}" "${value}" >> "${ENV_FILE}"
+  fi
 }
 
 next_free_port() {
   local start="$1"
   local finish="${2:-65000}"
   local p="$start"
-  while port_in_use "$p"; do
+  while port_in_use "$p" || port_was_rejected "$p"; do
     p=$((p+1))
     if [[ "$p" -gt "${finish}" ]]; then
       echo "no free port found in range ${start}-${finish}" >&2
@@ -163,6 +254,41 @@ next_free_port() {
     fi
   done
   echo "$p"
+}
+
+start_school_stack_with_port_retry() {
+  local attempt output failed_port replacement
+  for attempt in $(seq 1 8); do
+    if output="$("${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" up -d db backend frontend 2>&1)"; then
+      [[ -z "${output}" ]] || printf '%s\n' "${output}"
+      return 0
+    fi
+    printf '%s\n' "${output}" >&2
+    if [[ "${output}" =~ Bind\ for\ 0\.0\.0\.0:([0-9]+)\ failed:\ port\ is\ already\ allocated ]]; then
+      failed_port="${BASH_REMATCH[1]}"
+    elif [[ "${output}" =~ Bind\ for\ \[::\]:([0-9]+)\ failed:\ port\ is\ already\ allocated ]]; then
+      failed_port="${BASH_REMATCH[1]}"
+    else
+      return 1
+    fi
+    REJECTED_PORTS+=("${failed_port}")
+    if [[ "${failed_port}" == "${FE_PORT}" ]]; then
+      replacement="$(next_free_port "${FE_MIN}" "${FE_MAX}")"
+      FE_PORT="${replacement}"
+      write_env_value FRONTEND_PORT "${FE_PORT}"
+      echo "[provision] frontend port ${failed_port} was rejected by Docker; retrying on ${FE_PORT}"
+    elif [[ "${failed_port}" == "${BE_PORT}" ]]; then
+      replacement="$(next_free_port "${BE_MIN}" "${BE_MAX}")"
+      BE_PORT="${replacement}"
+      write_env_value BACKEND_PORT "${BE_PORT}"
+      echo "[provision] backend port ${failed_port} was rejected by Docker; retrying on ${BE_PORT}"
+    else
+      echo "[provision] Docker rejected unexpected host port ${failed_port}; refusing to change another service's port" >&2
+      return 1
+    fi
+  done
+  echo "[provision] could not find an available school port after 8 retries" >&2
+  return 1
 }
 
 port_in_range() {
@@ -223,6 +349,26 @@ bootstrap_odoo_base_if_needed() {
 read FE_MIN FE_MAX < <(range_for_app "${APP_TYPE}" fe)
 read BE_MIN BE_MAX < <(range_for_app "${APP_TYPE}" be)
 
+if [[ "${REUSED_ENV_FILE}" == "true" && "${APP_TYPE}" == "school" ]]; then
+  FE_PORT="$(env_value FRONTEND_PORT)"
+  BE_PORT="$(env_value BACKEND_PORT)"
+  if ! port_in_range "${FE_PORT}" "${FE_MIN}" "${FE_MAX}" || ! port_in_range "${BE_PORT}" "${BE_MIN}" "${BE_MAX}"; then
+    echo "existing application ports are missing or outside the supported range" >&2
+    exit 4
+  fi
+  if port_in_use "${FE_PORT}" && ! port_in_use_by_project "${FE_PORT}" "${PROJECT_NAME}"; then
+    old_port="${FE_PORT}"
+    FE_PORT="$(next_free_port "${FE_MIN}" "${FE_MAX}")"
+    write_env_value FRONTEND_PORT "${FE_PORT}"
+    echo "[provision] saved frontend port ${old_port} is occupied; retrying on ${FE_PORT}"
+  fi
+  if port_in_use "${BE_PORT}" && ! port_in_use_by_project "${BE_PORT}" "${PROJECT_NAME}"; then
+    old_port="${BE_PORT}"
+    BE_PORT="$(next_free_port "${BE_MIN}" "${BE_MAX}")"
+    write_env_value BACKEND_PORT "${BE_PORT}"
+    echo "[provision] saved backend port ${old_port} is occupied; retrying on ${BE_PORT}"
+  fi
+else
 if [[ "${REQ_FE_PORT}" =~ ^[0-9]+$ ]] && [[ "${REQ_FE_PORT}" -gt 0 ]]; then
   FE_PORT="${REQ_FE_PORT}"
   if ! port_in_range "${FE_PORT}" "${FE_MIN}" "${FE_MAX}"; then
@@ -246,18 +392,28 @@ else
     BE_PORT="0"
   fi
 fi
+fi
 
+if [[ "${REUSED_ENV_FILE}" != "true" || "${APP_TYPE}" != "school" ]]; then
 if [[ "${FE_PORT}" == "${BE_PORT}" ]]; then
   BE_PORT="$(next_free_port $((BE_PORT+1)) "${BE_MAX}")"
 fi
 
 if port_in_use "${FE_PORT}"; then
-  echo "frontend port already in use: ${FE_PORT}" >&2
-  exit 4
+  if [[ "${APP_TYPE}" == "school" ]]; then
+    old_port="${FE_PORT}"
+    FE_PORT="$(next_free_port "${FE_MIN}" "${FE_MAX}")"
+    echo "[provision] requested frontend port ${old_port} is occupied; using ${FE_PORT} instead"
+  else
+    echo "frontend port already in use: ${FE_PORT}" >&2
+    exit 4
+  fi
 fi
 if [[ "${APP_TYPE}" == "school" ]] && port_in_use "${BE_PORT}"; then
-  echo "backend port already in use: ${BE_PORT}" >&2
-  exit 4
+  old_port="${BE_PORT}"
+  BE_PORT="$(next_free_port "${BE_MIN}" "${BE_MAX}")"
+  echo "[provision] requested backend port ${old_port} is occupied; using ${BE_PORT} instead"
+fi
 fi
 
 ensure_biometric_key_in_env() {
@@ -288,6 +444,11 @@ JWT_REFRESH_SECRET="$(openssl rand -hex 32)"
 ENCRYPTION_KEY="$(openssl rand -hex 32)"
 BIOMETRIC_ENCRYPTION_KEY="${ZAWADI_BIOMETRIC_ENCRYPTION_KEY}"
 BIOMETRIC_KEY_VERSION="1"
+SUPER_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+SUPER_ADMIN_ACTIVATION_TOKEN=""
+if [[ "${APP_TYPE}" == "school" ]]; then
+  SUPER_ADMIN_ACTIVATION_TOKEN="$(openssl rand -hex 32)"
+fi
 
 FRONTEND_URL="http://${DEFAULT_HOST_IP}:${FE_PORT}"
 API_URL="http://${DEFAULT_HOST_IP}:${BE_PORT}/api"
@@ -317,8 +478,26 @@ JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
 ENCRYPTION_KEY=${ENCRYPTION_KEY}
 BIOMETRIC_ENCRYPTION_KEY=${BIOMETRIC_ENCRYPTION_KEY}
 BIOMETRIC_KEY_VERSION=${BIOMETRIC_KEY_VERSION}
-SUPER_ADMIN_EMAIL=admin@trendscore.app
-SUPER_ADMIN_PASSWORD=Admin@123!
+APPLICATION_ID=${APPLICATION_ID}
+SCHOOL_NAME=${SCHOOL_NAME}
+SCHOOL_TYPE=${SCHOOL_PROFILE_TYPE}
+SCHOOL_ACCOMMODATION_TYPE=${SCHOOL_ACCOMMODATION_TYPE}
+SCHOOL_INSTITUTION_TYPE=${SCHOOL_EDUCATION_LEVEL}
+SCHOOL_TRANSPORT_NEEDED=${SCHOOL_TRANSPORT_NEEDED}
+SCHOOL_ADDRESS=${SCHOOL_ADDRESS}
+SCHOOL_COUNTY=${SCHOOL_COUNTY}
+SCHOOL_SUB_COUNTY=${SCHOOL_SUB_COUNTY}
+SCHOOL_WARD=${SCHOOL_WARD}
+SCHOOL_PHONE=${SCHOOL_PHONE}
+SCHOOL_EMAIL=${SCHOOL_EMAIL}
+APPLICATION_PACKAGE_ID=${APPLICATION_PACKAGE_ID}
+APPLICATION_MODULE_SLUGS=${APPLICATION_MODULE_SLUGS}
+SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL}
+SUPER_ADMIN_FIRST_NAME=${SUPER_ADMIN_FIRST_NAME}
+SUPER_ADMIN_LAST_NAME=${SUPER_ADMIN_LAST_NAME}
+SUPER_ADMIN_PHONE=${SUPER_ADMIN_PHONE}
+SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD}
+SUPER_ADMIN_ACTIVATION_TOKEN=${SUPER_ADMIN_ACTIVATION_TOKEN}
 CREATE_EXTRA_DEMO_USERS=false
 DEMO_USER_PASSWORD=Demo@123!
 FRONTEND_URL=${FRONTEND_URL}
@@ -347,6 +526,13 @@ else
   FE_PORT="$(env_value FRONTEND_PORT "${FE_PORT}")"
   BE_PORT="$(env_value BACKEND_PORT "${BE_PORT}")"
   DB_NAME="$(env_value DB_NAME "${DB_NAME}")"
+  if [[ "${APP_TYPE}" == "school" ]]; then
+    SUPER_ADMIN_ACTIVATION_TOKEN="$(env_value SUPER_ADMIN_ACTIVATION_TOKEN)"
+    if [[ -z "${SUPER_ADMIN_ACTIVATION_TOKEN}" ]]; then
+      echo "existing school environment has no activation token; operator recovery is required" >&2
+      exit 2
+    fi
+  fi
 fi
 
 if [[ "${APP_TYPE}" == "school" ]]; then
@@ -383,7 +569,7 @@ pushd "${APPS_DIR}" >/dev/null
 
 echo "[provision] creating/updating stack ${PROJECT_NAME}"
 if [[ "${APP_TYPE}" == "school" ]]; then
-  "${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" up -d db backend frontend
+  start_school_stack_with_port_retry
 
   echo "[provision] applying prisma schema"
   "${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" run -T --rm backend npx prisma db push --skip-generate < /dev/null
@@ -407,9 +593,29 @@ if [[ "${APP_TYPE}" == "school" ]]; then
   ' < /dev/null
 
   echo "[provision] ensuring active school row exists"
-  "${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" exec -T db \
-    psql -U "${DB_USER}" -d "${DB_NAME}" -c \
-    "insert into schools (id,name,active,status,archived,\"updatedAt\") values ('${SCHOOL_SLUG}','${SCHOOL_NAME}',true,'ACTIVE',false,now()) on conflict (id) do update set name=excluded.name, active=true, status='ACTIVE', archived=false, \"updatedAt\"=now();"
+  SCHOOL_ID=$("${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" exec -T db \
+    psql -U "${DB_USER}" -d "${DB_NAME}" -q -A -t \
+    -v ON_ERROR_STOP=1 \
+    -v school_id="${SCHOOL_SLUG}" \
+    -v school_name="${SCHOOL_NAME}" \
+    -v application_id="${APPLICATION_ID}" <<'SQL'
+insert into schools (id,name,active,status,archived,"updatedAt","provisioningApplicationId")
+values (:'school_id',:'school_name',true,'ACTIVE',false,now(),:'application_id')
+on conflict (name) do update set
+  active=true,
+  status='ACTIVE',
+  archived=false,
+  "updatedAt"=now(),
+  "provisioningApplicationId"=coalesce(schools."provisioningApplicationId", excluded."provisioningApplicationId")
+where schools."provisioningApplicationId" is null
+   or schools."provisioningApplicationId" = excluded."provisioningApplicationId"
+returning id;
+SQL
+  )
+  if [[ -z "${SCHOOL_ID}" ]]; then
+    echo "[provision] school record upsert did not return an id" >&2
+    exit 1
+  fi
 
   echo "[provision] restarting app containers"
   "${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" -p "${PROJECT_NAME}" -f "${STACK_COMPOSE_FILE}" up -d --force-recreate backend frontend
@@ -520,7 +726,7 @@ elif [[ "${APP_TYPE}" == "wordpress" ]]; then
   check_url "http://${DEFAULT_HOST_IP}:${FE_PORT}/wp-login.php" "wordpress health"
 fi
 
-RESULT_JSON=$(jq -n \
+RESULT_JSON=$(jq -cn \
   --arg projectName "${PROJECT_NAME}" \
   --arg envFile "${ENV_FILE}" \
   --arg schoolName "${SCHOOL_NAME}" \
@@ -533,7 +739,9 @@ RESULT_JSON=$(jq -n \
   --argjson backendPort "$(if [[ "${APP_TYPE}" == "school" ]]; then echo "${BE_PORT}"; else echo "null"; fi)" \
   --arg dbName "${DB_NAME}" \
   --arg requestedBy "${REQUESTED_BY}" \
+  --arg schoolId "$(if [[ "${APP_TYPE}" == "school" ]]; then echo "${SCHOOL_ID}"; else echo ""; fi)" \
+  --arg activationToken "${SUPER_ADMIN_ACTIVATION_TOKEN:-}" \
   --argjson reusedEnvFile "$( [[ "${REUSED_ENV_FILE}" == "true" ]] && echo true || echo false )" \
-  '{ok:true, projectName:$projectName, envFile:$envFile, schoolName:$schoolName, domain:$domain, institutionType:$institutionType, appType:$appType, appVersion:$appVersion, appImage:$appImage, frontendPort:$frontendPort, backendPort:$backendPort, dbName:$dbName, requestedBy:$requestedBy, reusedEnvFile:$reusedEnvFile}')
+  '{ok:true, projectName:$projectName, schoolId:$schoolId, activationToken:$activationToken, envFile:$envFile, schoolName:$schoolName, domain:$domain, institutionType:$institutionType, appType:$appType, appVersion:$appVersion, appImage:$appImage, frontendPort:$frontendPort, backendPort:$backendPort, dbName:$dbName, requestedBy:$requestedBy, reusedEnvFile:$reusedEnvFile}')
 
 echo "${RESULT_JSON}"

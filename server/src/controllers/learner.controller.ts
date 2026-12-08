@@ -14,14 +14,48 @@ import { SmsService } from '../services/sms.service';
 import { EmailService } from '../services/email.service';
 import { parentService } from '../services/parent.service';
 import { parentAccessService } from '../services/parent-access.service';
+import { assertLearnerRecordAccess, assertTeacherClassAccess, getStudentLearnerIds, getTeacherLearnerScope } from '../services/learner-record-access.service';
 import { ensureStudentAccountForLearner } from '../services/studentAccount.service';
 import { auditService } from '../services/audit.service';
+import { buildPromotionReadiness } from '../services/promotionReadiness.service';
 import { v2 as cloudinary } from 'cloudinary';
 import { PRODUCT_STORAGE_PREFIX } from '../config/productIdentity';
 
 import logger from '../utils/logger';
 const SKIP_PARENT_PORTAL_NOTIFICATIONS = process.env.SKIP_PARENT_PORTAL_NOTIFICATIONS === 'true' || process.env.NODE_ENV === 'test';
 const SECONDARY_GRADE_CODES = ['GRADE10', 'GRADE11', 'GRADE12', 'GRADE_10', 'GRADE_11', 'GRADE_12', 'FORM_1', 'FORM_2', 'FORM_3'] as const;
+
+const learnerSummarySelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  admissionNumber: true,
+  grade: true,
+  stream: true,
+  status: true,
+};
+
+const getLearnerReadSelect = (role: string): Record<string, any> | null => {
+  if (role === 'ACCOUNTANT' || role === 'LIBRARIAN') return learnerSummarySelect;
+  if (role === 'NURSE') {
+    return {
+      ...learnerSummarySelect,
+      dateOfBirth: true,
+      gender: true,
+      medicalConditions: true,
+      allergies: true,
+      emergencyContact: true,
+      emergencyPhone: true,
+      bloodGroup: true,
+      specialNeeds: true,
+      guardianName: true,
+      guardianPhone: true,
+      primaryContactName: true,
+      primaryContactPhone: true,
+    };
+  }
+  return null;
+};
 
 const applyInstitutionGradeScope = (
   institutionType: 'PRIMARY_CBC' | 'SECONDARY' | 'TERTIARY',
@@ -111,6 +145,9 @@ export class LearnerController {
     if (currentUserRole === 'PARENT') {
       whereClause.id = { in: await parentAccessService.getAccessibleLearnerIds(currentUserId) };
     }
+    if (currentUserRole === 'TEACHER') {
+      whereClause.AND = [await getTeacherLearnerScope(currentUserId)];
+    }
     if (grade && String(grade).toLowerCase() !== 'all') {
       whereClause.grade = { equals: String(grade).trim(), mode: 'insensitive' };
     }
@@ -128,26 +165,28 @@ export class LearnerController {
       ];
     }
     if (status === 'DROPPED_OUT') delete whereClause.archived;
+    const roleSelect = getLearnerReadSelect(currentUserRole);
+    const learnerSelect = roleSelect || {
+      id: true, firstName: true, lastName: true, middleName: true,
+      admissionNumber: true, grade: true, stream: true, dateOfBirth: true,
+      gender: true, parentId: true, status: true,
+      primaryContactPhone: true, primaryContactName: true,
+      primaryContactType: true, primaryContactEmail: true,
+      guardianPhone: true, guardianName: true,
+      isTransportStudent: true,
+      createdBy: true,
+      enrollments: {
+        where: { active: true },
+        select: { class: { select: { teacherId: true } } }
+      },
+      parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
+    };
 
     try {
       const [learners, total] = await Promise.all([
         prisma.learner.findMany({
           where: whereClause,
-          select: {
-            id: true, firstName: true, lastName: true, middleName: true,
-            admissionNumber: true, grade: true, stream: true, dateOfBirth: true,
-            gender: true, parentId: true, status: true,
-            primaryContactPhone: true, primaryContactName: true,
-            primaryContactType: true, primaryContactEmail: true,
-            guardianPhone: true, guardianName: true,
-            isTransportStudent: true,
-            createdBy: true,
-            enrollments: {
-              where: { active: true },
-              select: { class: { select: { teacherId: true } } }
-            },
-            parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
-          },
+          select: learnerSelect,
           orderBy: [{ createdAt: 'desc' }, { grade: 'asc' }, { stream: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
           skip, take: Number(limit),
         }),
@@ -245,12 +284,17 @@ export class LearnerController {
   async getLearnerById(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const institutionType = getInstitutionType(req);
-    const learner = await prisma.learner.findUnique({
-      where: { id },
-      include: { parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } } },
-    });
+    const roleSelect = getLearnerReadSelect(req.user!.role);
+    const learner = await prisma.learner.findFirst({
+      where: { id, institutionType },
+      ...(roleSelect
+        ? { select: roleSelect }
+        : { include: { parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } } } }),
+    } as any);
     if (!learner) throw new ApiError(404, 'Learner not found');
-    if (learner.institutionType !== institutionType) throw new ApiError(404, 'Learner not found');
+    if (req.user!.role === 'TEACHER') {
+      await assertLearnerRecordAccess(req.user, id, ['TEACHER']);
+    }
     if (req.user!.role === 'PARENT' && !(await parentAccessService.canAccessLearner(req.user!.userId, id))) {
       throw new ApiError(403, 'You can only access your own children');
     }
@@ -259,12 +303,17 @@ export class LearnerController {
 
   async getLearnerByAdmissionNumber(req: AuthRequest, res: Response) {
     const institutionType = getInstitutionType(req);
-    const learner = await prisma.learner.findUnique({
-      where: { admissionNumber: req.params.admissionNumber },
-      include: { parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } } },
-    });
+    const roleSelect = getLearnerReadSelect(req.user!.role);
+    const learner = await prisma.learner.findFirst({
+      where: { admissionNumber: req.params.admissionNumber, institutionType },
+      ...(roleSelect
+        ? { select: roleSelect }
+        : { include: { parent: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } } } }),
+    } as any);
     if (!learner) throw new ApiError(404, 'Learner not found');
-    if (learner.institutionType !== institutionType) throw new ApiError(404, 'Learner not found');
+    if (req.user!.role === 'TEACHER') {
+      await assertLearnerRecordAccess(req.user, (learner as any).id, ['TEACHER']);
+    }
     res.json({ success: true, data: learner });
   }
 
@@ -316,6 +365,9 @@ export class LearnerController {
       select: { id: true },
     });
     if (!matchingClass) throw new ApiError(400, 'Create the matching active class before adding learners.');
+    if (req.user!.role === 'TEACHER') {
+      await assertTeacherClassAccess(req.user, matchingClass.id);
+    }
     const existing = await prisma.learner.findUnique({ where: { admissionNumber } });
     if (existing) {
       throw new ApiError(
@@ -794,17 +846,24 @@ export class LearnerController {
     const { grade } = req.params;
     const { stream, status = 'ACTIVE' } = req.query;
     const institutionType = getInstitutionType(req);
-    const learners = await prisma.learner.findMany({
-      where: {
+    const whereClause: any = {
         grade: String(grade),
         status: String(status).toUpperCase() as LearnerStatus,
         stream: stream ? (stream as string) : undefined,
         archived: false,
         institutionType,
-      },
-      include: { parent: { select: { id: true, firstName: true, lastName: true, phone: true } } },
+    };
+    if (req.user!.role === 'TEACHER') {
+      whereClause.AND = [await getTeacherLearnerScope(req.user!.userId)];
+    }
+    const roleSelect = getLearnerReadSelect(req.user!.role);
+    const learners = await prisma.learner.findMany({
+      where: whereClause,
+      ...(roleSelect
+        ? { select: roleSelect }
+        : { include: { parent: { select: { id: true, firstName: true, lastName: true, phone: true } } } }),
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-    });
+    } as any);
     res.json({ success: true, data: learners, count: learners.length });
   }
 
@@ -820,8 +879,16 @@ export class LearnerController {
 
   async getUpcomingBirthdays(_req: AuthRequest, res: Response) {
     const institutionType = getInstitutionType(_req);
+    const whereClause: any = { status: 'ACTIVE', archived: false, institutionType };
+    if (_req.user!.role === 'TEACHER') {
+      whereClause.AND = [await getTeacherLearnerScope(_req.user!.userId)];
+    } else if (_req.user!.role === 'PARENT') {
+      whereClause.id = { in: await parentAccessService.getAccessibleLearnerIds(_req.user!.userId) };
+    } else if (_req.user!.role === 'STUDENT') {
+      whereClause.id = { in: await getStudentLearnerIds(_req.user!.userId) };
+    }
     const activeLearners = await prisma.learner.findMany({
-      where: { status: 'ACTIVE', archived: false, institutionType },
+      where: whereClause,
       select: { id: true, firstName: true, lastName: true, dateOfBirth: true, grade: true, stream: true, admissionNumber: true },
     });
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -970,6 +1037,65 @@ export class LearnerController {
     res.json({ success: true, data: preview });
   }
 
+  /** Live readiness guidance for the Promotion page. Read-only. */
+  async getPromotionReadiness(req: AuthRequest, res: Response) {
+    const academicYear = Number(req.query.targetAcademicYear || new Date().getFullYear() + 1);
+    const targetTerm = String(req.query.targetTerm || 'TERM_1').toUpperCase();
+    if (!Number.isInteger(academicYear) || academicYear < 2000 || academicYear > 2150) {
+      throw new ApiError(400, 'Choose a valid destination academic year.');
+    }
+    if (!['TERM_1', 'TERM_2', 'TERM_3'].includes(targetTerm)) {
+      throw new ApiError(400, 'Choose a valid destination term.');
+    }
+    const readiness = await buildPromotionReadiness({
+      institutionType: getInstitutionType(req) as 'PRIMARY_CBC' | 'SECONDARY',
+      targetAcademicYear: academicYear,
+      targetTerm: targetTerm as 'TERM_1' | 'TERM_2' | 'TERM_3',
+    });
+    res.json({ success: true, data: readiness });
+  }
+
+  /** Deactivate enrollments that still belong to non-active learners. */
+  async cleanupStaleEnrollments(req: AuthRequest, res: Response) {
+    const stale = await prisma.classEnrollment.findMany({
+      where: { active: true, archived: false, learner: { status: { not: 'ACTIVE' } } },
+      select: { id: true, learnerId: true, classId: true },
+    });
+    const userId = req.user!.userId;
+    const reason = String(req.body?.reason || 'Promotion readiness cleanup');
+
+    await prisma.$transaction(async (tx) => {
+      if (stale.length) {
+        await tx.classEnrollment.updateMany({
+          where: { id: { in: stale.map((row) => row.id) } },
+          data: { active: false },
+        });
+        for (const row of stale) {
+          await tx.changeHistory.create({
+            data: {
+              entityType: 'ClassEnrollment',
+              entityId: row.id,
+              action: 'STALE_ENROLLMENT_CLEANUP',
+              field: 'active',
+              oldValue: 'true',
+              newValue: 'false',
+              changedBy: userId,
+              reason: `${reason} (learner ${row.learnerId}, class ${row.classId})`,
+            },
+          });
+        }
+      }
+    });
+
+    res.json({
+      success: true,
+      message: stale.length
+        ? `Cleared ${stale.length} stale active enrollment${stale.length === 1 ? '' : 's'}.`
+        : 'No stale active enrollments were found.',
+      data: { cleared: stale.length, enrollmentIds: stale.map((row) => row.id) },
+    });
+  }
+
   async promoteLearners(req: AuthRequest, res: Response) {
     const result = await prisma.$transaction(async (tx) => {
       const preview = await this.buildPromotionPreview(tx, req, req.body);
@@ -986,6 +1112,20 @@ export class LearnerController {
           where: { id: { in: learnerIds } },
           data: { status: 'GRADUATED', exitDate: new Date(), exitReason: 'Graduated', updatedBy: userId },
         });
+        for (const placement of preview.placements as any[]) {
+          await tx.changeHistory.create({
+            data: {
+              entityType: 'Learner',
+              entityId: placement.id,
+              action: 'BULK_GRADUATE_LEARNER',
+              field: 'status',
+              oldValue: 'ACTIVE',
+              newValue: 'GRADUATED',
+              changedBy: userId,
+              reason: `${placement.name} (${placement.admissionNumber || 'no admission number'}) graduated for ${preview.destination.academicYear} ${preview.destination.term}`,
+            },
+          });
+        }
       } else {
         const placementsByClass = new Map<string, string[]>();
         for (const placement of preview.placements as any[]) {
@@ -1008,6 +1148,20 @@ export class LearnerController {
           });
         }
         await tx.learner.updateMany({ where: { id: { in: learnerIds } }, data: { grade: targetGrade, updatedBy: userId } });
+        for (const placement of preview.placements as any[]) {
+          await tx.changeHistory.create({
+            data: {
+              entityType: 'Learner',
+              entityId: placement.id,
+              action: 'BULK_PROMOTE_LEARNER',
+              field: 'grade',
+              oldValue: placement.sourceGrade,
+              newValue: targetGrade,
+              changedBy: userId,
+              reason: `${placement.name} (${placement.admissionNumber || 'no admission number'}) → ${placement.targetClassName || targetGrade}, ${preview.destination.academicYear} ${preview.destination.term}`,
+            },
+          });
+        }
       }
       return { rejected: false as const, preview };
     });
@@ -1030,6 +1184,7 @@ export class LearnerController {
         destination: result.preview.destination,
         promotedCount: result.preview.destination.grade === 'GRADUATED' ? 0 : result.preview.readyCount,
         graduatedCount: result.preview.destination.grade === 'GRADUATED' ? result.preview.readyCount : 0,
+        learnerIds: result.preview.placements.map((placement: any) => placement.id),
         placements: result.preview.placements,
       },
     });

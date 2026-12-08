@@ -805,7 +805,7 @@ const PageRouter = ({
             if (effectiveRole !== 'TEACHER') return <ComingSoon title="Digital Diary" description="The Diary experience is being prepared for this role." />;
             return <DigitalDiaryTeacherPage user={user} onNavigate={handleNavigate} />;
           case 'learning-assignments': return <AssignmentsPage onNavigate={handleNavigate} />;
-          case 'learning-assignment-create': return <AssignmentBuilder onNavigate={handleNavigate} />;
+          case 'learning-assignment-create': return <AssignmentBuilder initialClassId={pageParams?.classId} initialCategory={pageParams?.category} onNavigate={handleNavigate} />;
           case 'learning-assignment-edit': return <AssignmentBuilder assignmentId={pageParams?.assignmentId || pageParams?.id} onNavigate={handleNavigate} />;
           case 'learning-assignment-detail':
             if (effectiveRole === 'STUDENT') {
@@ -892,7 +892,7 @@ const PageRouter = ({
           case 'comm-notices':
             return user?.role === 'PARENT'
               ? <UnifiedInboxPage user={user} onNavigate={handleNavigate} />
-              : <NoticesPage initialTab={pageParams.activeTab} />;
+              : <NoticesPage initialTab={pageParams.activeTab} onNavigate={handleNavigate} />;
           case 'comm-messages': return <UnifiedInboxPage user={user} onNavigate={handleNavigate} />;
           case 'comm-broadcasts': return <BroadcastMessagesPage onNavigate={handleNavigate} />;
           case 'comm-history':
@@ -965,7 +965,7 @@ const PageRouter = ({
           case 'settings-branding':
             return <SchoolSettings brandingSettings={brandingSettings} setBrandingSettings={handlers.setBrandingSettings} />;
           case 'settings-backup': return <SystemMaintenancePage />;
-          case 'settings-communication': return <ErrorBoundary><CommunicationSettings /></ErrorBoundary>;
+          case 'settings-communication': return <ErrorBoundary><CommunicationSettings whatsappOnly={String(effectiveRole || '').toUpperCase() === 'HEAD_TEACHER'} /></ErrorBoundary>;
           case 'settings-payment': return <PaymentSettings />;
           case 'settings-profile': return <ErrorBoundary><SelfProfilePage user={user} onNavigate={handleNavigate} onLogout={handlers?.onLogout} backTarget="settings" /></ErrorBoundary>;
           case 'settings-system-logs': return <ErrorBoundary><SystemLogsPage /></ErrorBoundary>;

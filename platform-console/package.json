@@ -6,12 +6,13 @@
   "scripts": {
     "start": "node --experimental-sqlite server.js",
     "dev": "node --experimental-sqlite server.js",
-    "test": "node --experimental-sqlite --test tests/verify.test.js tests/login.test.js tests/pricing.test.js tests/billing.test.js tests/agents.test.js tests/agents-api.test.js tests/leads.test.js tests/migrations.test.js tests/sequences.test.js tests/events.test.js tests/audit-chain.test.js tests/money.test.js tests/job-runner.test.js tests/feature-flags.test.js tests/term-calendar.test.js tests/service-layer.test.js tests/roles.test.js tests/notifications-smoke.test.js tests/invoice-rebuild.test.js"
+    "test": "node --experimental-sqlite --test tests/verify.test.js tests/login.test.js tests/pricing.test.js tests/billing.test.js tests/agents.test.js tests/agents-api.test.js tests/leads.test.js tests/applications.test.js tests/migrations.test.js tests/sequences.test.js tests/events.test.js tests/audit-chain.test.js tests/money.test.js tests/job-runner.test.js tests/feature-flags.test.js tests/term-calendar.test.js tests/service-layer.test.js tests/roles.test.js tests/notifications-smoke.test.js tests/invoice-rebuild.test.js"
   },
   "dependencies": {
     "cookie-parser": "^1.4.6",
     "dockerode": "^4.0.2",
     "express": "^4.18.2",
+    "ioredis": "^5.10.0",
     "jsonwebtoken": "^9.0.2",
     "systeminformation": "^5.27.11"
   }

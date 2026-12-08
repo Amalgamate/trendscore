@@ -4,7 +4,6 @@
 **Version:** 1.0  
 **Status:** DRAFT — Pending Architecture Review  
 **Date:** August 2026  
-**Parent Document:** `00_MASTER_ARCHITECTURE_SPECIFICATION.md`
 
 ---
 
@@ -225,7 +224,7 @@ MOBILESASA_API_KEY
 RESEND_API_KEY
 MPESA_*
 ZKTECO_*                        ← Phase 4
-WABA_*                          ← Phase 3 (WhatsApp Business)
+WHATSAPP_AUTH_DIR               ← Baileys session directory (persist this volume)
 ```
 
 ---

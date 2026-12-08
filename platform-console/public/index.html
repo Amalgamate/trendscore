@@ -9,7 +9,7 @@
 <title>Trends CORE ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="./styles.css?v=20261101-ringtone-picker"/>
+<link rel="stylesheet" href="./styles.css?v=20261114-installation-progress-v2"/>
 <link rel="stylesheet" href="./login.css"/>
 <link rel="stylesheet" href="./kanban-crm.css"/>
 </head>
@@ -97,6 +97,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       </span>
       Leads &amp; CRM
+    </a>
+    <a class="nav-item" data-section="applications" href="#">
+      <span class="nav-icon" aria-hidden="true">▤</span>
+      School Applications
     </a>
     <a class="nav-item" data-section="agents" href="#">
       <span class="nav-icon">
@@ -765,6 +769,54 @@
         </div>
       </div>
 
+      <!-- ── SCHOOL APPLICATIONS section ── -->
+      <div id="section-applications" class="section-hidden">
+        <div class="page-header">
+          <div>
+            <div class="page-title">School Applications</div>
+            <div class="page-sub">Review applications before approving installation and account activation</div>
+          </div>
+          <div class="page-actions application-actions">
+            <div class="application-filterbar" role="search" aria-label="Filter school applications">
+              <label class="application-search">
+                <span class="sr-only">Search applications</span>
+                <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><circle cx="8.8" cy="8.8" r="5.8" stroke="currentColor" stroke-width="1.7"/><path d="m13.2 13.2 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                <input id="application-search" type="search" autocomplete="off" placeholder="Search school or reference" />
+              </label>
+              <label class="application-status-control">
+                <span>Status</span>
+                <select id="application-status-filter" class="form-select application-status-select" aria-label="Filter applications by status">
+                  <option value="">All statuses</option>
+                  <option value="submitted">Submitted</option>
+                  <option value="under_review">Under review</option>
+                  <option value="approved">Approved</option>
+                  <option value="provisioning">Installing</option>
+                  <option value="ready">Installed</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </label>
+            </div>
+            <button id="refresh-applications" class="btn application-refresh" type="button">
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M16.2 7.4A6.6 6.6 0 0 0 4.8 5.1L3.5 6.5M3.8 3.8v2.9h2.9M3.8 12.6a6.6 6.6 0 0 0 11.4 2.3l1.3-1.4m-.3 2.7v-2.9h-2.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Refresh</span>
+            </button>
+            <button id="copy-application-link" class="btn primary application-copy-link" type="button">
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M8 6.2 9.2 5a3.5 3.5 0 0 1 5 5l-2 2a3.5 3.5 0 0 1-5 0M12 13.8 10.8 15a3.5 3.5 0 0 1-5-5l2-2a3.5 3.5 0 0 1 5 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span id="copy-application-link-label">Copy application link</span>
+            </button>
+          </div>
+        </div>
+        <div id="applications-error" class="billing-register-note" role="alert" hidden></div>
+        <div class="panel">
+          <div class="table-wrap">
+            <table style="min-width:1050px">
+              <thead><tr><th>Reference</th><th>School</th><th>Type</th><th>Package</th><th>Status</th><th>Agent</th><th>Submitted</th><th></th></tr></thead>
+              <tbody id="applications-table"><tr><td colspan="8">Applications load when you open this section.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <!-- ── LEADS & CRM section ── -->
       <div id="section-leads" class="section-hidden">
         <div class="page-header">
@@ -936,6 +988,28 @@
 </div><!-- /shell -->
 
 <!-- CREATE SCHOOL MODAL -->
+<div class="overlay" id="school-management-overlay" aria-modal="true" role="dialog" aria-labelledby="school-management-title">
+  <div class="modal school-management-modal">
+    <div class="modal-header"><div><div class="modal-title" id="school-management-title">School</div><div class="panel-sub" id="school-management-domain"></div></div><button class="modal-close" id="school-management-close" type="button" aria-label="Close">×</button></div>
+    <div class="modal-body">
+      <div id="school-management-status" class="school-management-status"></div>
+      <h3 class="school-management-section-title">School services</h3>
+      <div id="school-management-containers" class="school-management-containers"></div>
+      <h3 class="school-management-section-title">Actions</h3>
+      <div class="school-management-actions" data-super-admin-only>
+        <button class="btn" type="button" data-school-operation="health">Health check</button>
+        <button class="btn" type="button" data-school-operation="logs">View logs</button>
+        <button class="btn" type="button" data-school-operation="restart">Restart containers</button>
+        <button class="btn warn-ctrl" type="button" data-school-operation="pause">Suspend school</button>
+        <button class="btn" type="button" data-school-operation="resume">Resume school</button>
+      </div>
+      <p class="school-management-note">School records are protected. Permanent decommissioning requires a verified backup and an explicit archive review.</p>
+      <div id="school-management-feedback" class="school-management-feedback" role="status" aria-live="polite" hidden></div>
+    </div>
+    <div class="modal-footer"><button class="btn" id="school-management-done" type="button">Done</button></div>
+  </div>
+</div>
+
 <div class="overlay" id="instance-type-overlay" aria-modal="true" role="dialog" aria-labelledby="instance-type-title">
   <div class="modal instance-type-modal">
     <div class="modal-header"><div><div class="modal-title" id="instance-type-title">What would you like to provision?</div><div class="panel-sub">Choose a product type to open its setup form.</div></div><button class="modal-close" id="instance-type-close" type="button" aria-label="Close">×</button></div>
@@ -1725,8 +1799,85 @@
   </div>
 </div>
 
+<div class="overlay" id="application-review-overlay" aria-modal="true" role="dialog" aria-labelledby="application-review-title" style="display:none">
+  <div class="modal application-review-modal">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="application-review-title">Review school application</div>
+        <div class="modal-subtitle" id="application-review-reference"></div>
+      </div>
+      <button class="modal-close" id="application-review-close" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="application-review-error" class="billing-register-note" role="alert" hidden></div>
+      <div id="application-provision-status" class="application-provision-status" role="status" aria-live="polite" hidden>
+        <div class="application-provision-heading">
+          <span id="application-provision-spinner" class="application-provision-spinner" aria-hidden="true"></span>
+          <div class="application-provision-copy">
+            <strong id="application-provision-step">Preparing the school workspace</strong>
+            <small id="application-provision-message">Checking the school address before installation starts.</small>
+          </div>
+          <span id="application-provision-percent" class="application-provision-percent">0%</span>
+        </div>
+        <div id="application-provision-bar" class="application-provision-bar" role="progressbar" aria-label="School installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="application-provision-fill"></span>
+        </div>
+        <ol id="application-provision-steps" class="application-provision-steps" aria-label="Installation steps">
+          <li data-progress-step="prepare">Prepare</li>
+          <li data-progress-step="services">Services</li>
+          <li data-progress-step="records">Records</li>
+          <li data-progress-step="secure">Secure URL</li>
+          <li data-progress-step="verify">Verify</li>
+        </ol>
+        <div class="application-provision-timing">
+          <span id="application-provision-elapsed">Elapsed 0:00</span>
+          <span id="application-provision-eta">Usually a few minutes</span>
+        </div>
+      </div>
+      <dl id="application-review-details" class="application-review-details"></dl>
+      <div class="form-row">
+        <label class="form-label" for="application-review-package">Package confirmed by staff</label>
+        <select id="application-review-package" class="form-select">
+          <option value="">No package — Secondary</option>
+          <option value="starter">Starter</option>
+          <option value="standard">Standard</option>
+          <option value="professional">Professional</option>
+        </select>
+      </div>
+      <p id="application-package-includes" class="field-help"></p>
+      <div class="form-row">
+        <label class="form-label" for="application-review-agent">Assigned agent (optional)</label>
+        <select id="application-review-agent" class="form-select"><option value="">Unassigned</option></select>
+      </div>
+      <label id="application-transport-confirm-row" class="application-transport-confirm" hidden>
+        <input id="application-transport-confirm" type="checkbox"/>
+        Confirm Transport as an enabled module (requested by applicant)
+      </label>
+      <div class="form-row">
+        <label class="form-label" for="application-review-notes">Review notes</label>
+        <textarea id="application-review-notes" class="form-input" rows="3" maxlength="2000"></textarea>
+      </div>
+      <div class="form-row">
+        <label class="form-label" for="application-rejection-reason">Rejection reason</label>
+        <textarea id="application-rejection-reason" class="form-input" rows="2" maxlength="1000" placeholder="Required only when rejecting"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-label">Application history</div>
+        <ol id="application-review-events" class="application-review-events"></ol>
+      </div>
+    </div>
+    <div class="modal-footer application-review-actions">
+      <button id="application-reject" class="btn danger-btn" type="button">Reject</button>
+      <button id="application-retry-activation" class="btn" type="button" hidden>Retry activation email</button>
+      <button id="application-save-review" class="btn" type="button">Save review</button>
+      <button id="application-approve" class="btn primary" type="button">Approve</button>
+      <button id="application-provision" class="btn teal" type="button" data-super-admin-only hidden>Start installation</button>
+    </div>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
 <script src="./app.js?v=20261101-ringtone-picker"></script>
+<script src="./applications.js?v=20261114-installation-progress-v2"></script>
 <script src="./login.js"></script>
 </body>
 </html>

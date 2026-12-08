@@ -72,6 +72,12 @@ services:
       RATE_LIMIT_ENABLED: "true"
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Baileys session storage. Must be a volume — /app is rebuilt from the image
+      # on every deploy, so a Paired session would otherwise be lost each release.
+      WHATSAPP_AUTH_DIR: /app/whatsapp-auth
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      OLLAMA_INTENT_TIMEOUT_MS: ${OLLAMA_INTENT_TIMEOUT_MS:-1800}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       SECURE_COOKIES: "true"
       HTTPS_ONLY: ${HTTPS_ONLY:-false}
@@ -80,8 +86,15 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT}
     ports:
       - "${BACKEND_PORT}:5000"
+    volumes:
+      - whatsapp_auth:/app/whatsapp-auth
     networks:
       - app_net
+      # Shared network with the standalone Ollama host (docker-compose.ai.yml).
+      # Declared external so a school without a local AI container still starts:
+      # Docker only errors here if the network is missing *and* nothing else
+      # references it, so the deploy script creates it when absent.
+      - ai_net
 
   frontend:
     image: ${FRONTEND_IMAGE}
@@ -93,10 +106,26 @@ services:
     networks:
       - app_net
 
+  # Optional per-school Ollama sidecar; enable only where local inference is desired.
+  # Set OLLAMA_BASE_URL=http://ollama:11434 in the school env and start with --profile ai.
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - app_net
+
 networks:
   app_net:
     driver: bridge
+  ai_net:
+    external: true
+    name: ${AI_NETWORK:-trendscore-ai}
 
 volumes:
   db_data:
   redis_data:
+  ollama_data:
+  whatsapp_auth:

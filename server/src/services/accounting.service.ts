@@ -767,6 +767,45 @@ export class AccountingService {
         });
     }
 
+    async getBankStatements(accountId?: string) {
+        return prisma.bankStatement.findMany({
+            where: { accountId: accountId || undefined },
+            include: { lines: true },
+            orderBy: { createdAt: 'desc' },
+        });
+    }
+
+    /**
+     * Candidate journal items for a bank statement line.
+     *
+     * Kept for the accounting UI's quick-match panel. The reconciliation module
+     * has its own scored matcher; this is the simple ±7-day / exact-amount
+     * lookup that backs GET /accounting/bank-statements/:lineId/suggest-matches.
+     */
+    async suggestMatches(lineId: string) {
+        const line = await prisma.bankStatementLine.findUnique({ where: { id: lineId } });
+        if (!line) throw new Error('Statement line not found');
+
+        const startDate = new Date(line.date);
+        startDate.setDate(startDate.getDate() - 7);
+        const endDate = new Date(line.date);
+        endDate.setDate(endDate.getDate() + 7);
+
+        const amount = Math.abs(Number(line.amount));
+
+        return prisma.journalItem.findMany({
+            where: {
+                bankStatementLine: { is: null },
+                OR: [{ debit: amount }, { credit: amount }],
+                entry: {
+                    date: { gte: startDate, lte: endDate },
+                    status: 'POSTED',
+                },
+            },
+            include: { entry: true, account: true },
+        });
+    }
+
     async getFinancialReport(startDate: Date, endDate: Date) {
         const end = new Date(endDate);
         end.setHours(23, 59, 59, 999);

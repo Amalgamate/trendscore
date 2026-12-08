@@ -13,6 +13,7 @@ export type UserRole =
   | 'SUPER_ADMIN'
   | 'ADMIN'
   | 'HEAD_TEACHER'
+  | 'DEPUTY_HEAD_TEACHER'
   | 'HEAD_OF_CURRICULUM'
   | 'TEACHER'
   | 'PARENT'
@@ -23,7 +24,10 @@ export type UserRole =
   | 'NURSE'
   | 'SECURITY'
   | 'DRIVER'
-  | 'COOK';
+  | 'COOK'
+  | 'CLEANER'
+  | 'GROUNDSKEEPER'
+  | 'IT_SUPPORT';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONTEXT
@@ -140,6 +144,17 @@ export interface AIRequest {
   confirmationId?: string;
   /** Optional: model tier override */
   modelTier?: ModelTier;
+  /**
+   * Optional: earlier turns of this conversation, oldest first.
+   * Without this the model answers every message in isolation and repeats itself.
+   */
+  history?: AIConversationTurn[];
+}
+
+/** One prior exchange, flattened for prompting. */
+export interface AIConversationTurn {
+  userMessage: string;
+  assistantMessage: string;
 }
 
 export interface AIToolCall {
