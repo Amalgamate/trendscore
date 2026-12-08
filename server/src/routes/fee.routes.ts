@@ -192,11 +192,13 @@ const feeConfigurationSchema = feeConfigurationBaseSchema.superRefine((data, ctx
   }
 });
 
-// PATCH edits only the draft values. Learner identity and approval state are
-// lifecycle-controlled and cannot be changed through the update endpoint.
+// PATCH edits the draft values. Learner identity cannot change through the
+// update endpoint. `status` is intentionally allowed but narrowed to
+// DRAFT -> PENDING_APPROVAL: a configuration prepared as a draft is submitted
+// for approval by saving it, and the controller only honours that one
+// transition. Anything else leaves the stored status untouched.
 const updateFeeConfigurationSchema = feeConfigurationBaseSchema.partial().omit({
   learnerId: true,
-  status: true,
 });
 
 // ─── Global Middleware ─────────────────────────────────────────────────────
