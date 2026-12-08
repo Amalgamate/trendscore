@@ -185,7 +185,12 @@ describe('AdmissionMatchService (Daraja Connector — Step 3)', () => {
             expect(result.learnerId).toBe('learner-1');
         });
 
-        it('should post to ledger and detect overpayment after successful application', async () => {
+        // Ledger posting and overpayment detection now happen inside
+        // applyPaymentToInvoice (payment-resolver), in the same transaction as
+        // the invoice mutation. admission-match no longer posts to the ledger
+        // itself, so the guarantee under test is that it forwards what the
+        // resolver needs — invoice id, receipt, and the M-Pesa transaction date.
+        it('should delegate ledger posting to the payment resolver', async () => {
             (mockPrisma.learner.findFirst as any).mockResolvedValue({
                 id: 'learner-1',
                 firstName: 'John',
@@ -197,42 +202,27 @@ describe('AdmissionMatchService (Daraja Connector — Step 3)', () => {
                 invoiceId: 'inv-1',
                 invoiceNumber: 'INV-001',
             });
-            (mockPrisma.feePayment.findFirst as any).mockResolvedValue({
-                id: 'pay-1',
-                amount: 5000,
-                paymentDate: new Date(),
+
+            const transactionDate = new Date('2026-11-20T09:30:00Z');
+
+            await admissionMatchService.matchAndApply({
+                ...baseParams,
+                transactionDate,
             });
 
+            expect(mockApplyPaymentToInvoice).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    amount: 5000,
+                    receipt: 'REC123',
+                    transactionDate,
+                })
+            );
+
+            // admission-match must not post to the ledger a second time —
+            // doing so would double-count the payment.
             const { accountingService } = require('../../src/services/accounting.service');
-            const { overpaymentCreditService } = require('../../src/services/overpayment-credit.service');
-
-            await admissionMatchService.matchAndApply(baseParams);
-
-            // Verify ledger posting was called
-            expect(accountingService.postFeePaymentToLedger).toHaveBeenCalled();
-            // Verify M-Pesa charge was recorded
-            expect(accountingService.postMpesaCharge).toHaveBeenCalledWith(5000, 'MPESA-REC123');
-            // Verify overpayment detection was called
-            expect(overpaymentCreditService.detectAndPostOverpayment).toHaveBeenCalledWith('inv-1', 'pay-1');
-        });
-
-        it('should not throw if ledger posting fails (non-blocking)', async () => {
-            (mockPrisma.learner.findFirst as any).mockResolvedValue({
-                id: 'learner-1',
-                firstName: 'John',
-                lastName: 'Doe',
-                admissionNumber: 'ADM001',
-            });
-            mockApplyPaymentToInvoice.mockResolvedValue({
-                success: true,
-                invoiceId: 'inv-1',
-                invoiceNumber: 'INV-001',
-            });
-            (mockPrisma.feePayment.findFirst as any).mockResolvedValue(null); // payment not found
-
-            // Should not throw — just logs error
-            const result = await admissionMatchService.matchAndApply(baseParams);
-            expect(result.outcome).toBe('applied');
+            expect(accountingService.postFeePaymentToLedger).not.toHaveBeenCalled();
+            expect(accountingService.postMpesaCharge).not.toHaveBeenCalled();
         });
     });
 });

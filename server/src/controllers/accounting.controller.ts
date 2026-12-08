@@ -2,7 +2,6 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { accountingService } from '../services/accounting.service';
 import { reconciliationService } from '../services/reconciliation.service';
-import { ApiError } from '../utils/error.util';
 
 export class AccountingController {
     /**
@@ -128,6 +127,13 @@ export class AccountingController {
         }
     }
 
+    /**
+     * Bank statements & reconciliation.
+     *
+     * These delegate to reconciliationService (the authoritative engine since
+     * the bank-reconciliation overhaul). The legacy CSV import endpoint stays
+     * retired — 410 — so old clients get a pointer instead of a silent no-op.
+     */
     async getBankStatements(req: AuthRequest, res: Response) {
         try {
             const statements = await accountingService.getBankStatements();

@@ -30,7 +30,11 @@ jest.mock('../src/services/email.service', () => ({
 jest.mock('../src/services/accounting.service', () => ({
   accountingService: {
     postFeeInvoiceToLedger: jest.fn(async () => undefined),
-    postFeePaymentToLedger: jest.fn(async () => undefined)
+    postFeePaymentToLedger: jest.fn(async () => undefined),
+    // Invoice generation calls this before opening its transaction to make sure
+    // the chart of accounts exists. Unmocked it is `undefined`, which throws and
+    // turns every invoice-creating request into a 500.
+    ensureDefaultAccountingSetup: jest.fn(async () => undefined)
   }
 }));
 

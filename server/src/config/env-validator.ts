@@ -112,8 +112,8 @@ const REQUIREMENTS: EnvRequirement[] = [
     {
         key: 'ENCRYPTION_KEY',
         required: true,
-        description: 'Key for sensitive data encryption (32 chars hex)',
-        validation: (val) => val.length >= 32 || 'ENCRYPTION_KEY must be at least 32 characters long'
+        description: 'AES-256 key for sensitive data encryption (64 hexadecimal characters)',
+        validation: (val) => /^[0-9a-fA-F]{64}$/.test(val) || 'ENCRYPTION_KEY must be exactly 64 hexadecimal characters (32 bytes)'
     },
     {
         key: 'BIOMETRIC_ENCRYPTION_KEY',

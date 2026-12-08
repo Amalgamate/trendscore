@@ -13,11 +13,11 @@ const mockPrisma = {
 jest.mock('../../src/config/database', () => ({ __esModule: true, default: mockPrisma }));
 jest.mock('../../src/services/mpesa.service', () => ({ mpesaService: { initiatePayout: jest.fn(), queryStatus: jest.fn() } }));
 jest.mock('../../src/services/message.service', () => ({ __esModule: true, default: { createAndDispatchMessage: jest.fn() } }));
-jest.mock('../../src/services/payment-resolver.service', () => ({ applyToSpecificInvoice: jest.fn(), applyAmountToInvoiceFields: jest.fn(), resolveInvoiceStatus: jest.fn() }));
+jest.mock('../../src/services/payment-resolver.service', () => ({ applyToSpecificInvoice: jest.fn(), applyAmountToInvoiceFields: jest.fn(), resolveInvoiceStatus: jest.fn(), invalidateParentDashboardCache: jest.fn() }));
 jest.mock('../../src/services/admission-match.service', () => ({ admissionMatchService: { matchAndApply: jest.fn() } }));
 jest.mock('../../src/config/productIdentity', () => ({ PRODUCT_DISPLAY_NAME: 'TrendSCORE' }));
 jest.mock('../../src/services/lms-marketplace.service', () => ({ LMSMarketplaceService: { completeByCheckoutRequestId: jest.fn() } }));
-jest.mock('../../src/services/accounting.service', () => ({ accountingService: { postFeePaymentToLedger: jest.fn(), postMpesaCharge: jest.fn() } }));
+jest.mock('../../src/services/accounting.service', () => ({ accountingService: { postFeePaymentToLedger: jest.fn(), postMpesaCharge: jest.fn(), ensureDefaultAccountingSetup: jest.fn() } }));
 jest.mock('../../src/services/overpayment-credit.service', () => ({ overpaymentCreditService: { detectAndPostOverpayment: jest.fn() } }));
 jest.mock('../../src/services/finance-access.service', () => ({ assertCanAccessInvoicePayment: jest.fn() }));
 jest.mock('../../src/utils/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
@@ -83,10 +83,14 @@ describe('Daraja STK callback validation', () => {
     (mockPrisma.feePayment.create as any).mockRejectedValue({ code: 'P2002' });
     (mockPrisma.feePayment.findUnique as any).mockResolvedValue({
       id: 'payment-1', amount: 500, receiptNumber: 'MPESA-ABC123', paymentDate: new Date(),
+      invoiceId: 'invoice-1', archived: false,
     });
     (mockPrisma.feeInvoice.findUnique as any).mockResolvedValue({ id: 'invoice-1', invoiceNumber: 'INV-1' });
     (mockPrisma.user.findFirst as any).mockResolvedValue({ id: 'system-user' });
     (mockPrisma.school.findFirst as any).mockResolvedValue({ name: 'Test School' });
+    // The duplicate path re-reads the transaction to confirm the existing
+    // payment still belongs to it before resuming the ledger legs.
+    (mockPrisma.mpesaTransaction.update as any).mockResolvedValue({});
 
     const res = response();
     await handleCallback({ body: { Body: { stkCallback: {

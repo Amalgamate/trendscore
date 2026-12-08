@@ -386,6 +386,17 @@ read_env_value() {
   grep -E "^${key}=" "${file}" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r' || true
 }
 
+validate_encryption_key_in_env() {
+  local env_file="$1"
+  [[ -f "${env_file}" ]] || fail "Environment file not found while validating encryption key: ${env_file}"
+
+  local key
+  key="$(read_env_value "${env_file}" ENCRYPTION_KEY)"
+  if [[ ! "${key}" =~ ^[0-9A-Fa-f]{64}$ ]]; then
+    fail "ENCRYPTION_KEY in ${env_file} must be exactly 64 hexadecimal characters (32 bytes); restore the original key. Refusing to replace it because it protects stored credentials."
+  fi
+}
+
 ensure_biometric_key_in_env() {
   local env_file="$1"
   [[ -f "${env_file}" ]] || fail "Environment file not found while configuring biometric encryption: ${env_file}"
@@ -416,11 +427,13 @@ compose_with_pinned_images() {
   shift 3
 
   if [[ "${kind}" == "main" ]]; then
+    validate_encryption_key_in_env "${MAIN_DIR}/.env"
     ensure_biometric_key_in_env "${MAIN_DIR}/.env"
     pin_runtime_images_in_env "${MAIN_DIR}/.env"
     cd "${MAIN_DIR}"
     docker_cmd compose "$@"
   else
+    validate_encryption_key_in_env "${stack_env}"
     ensure_biometric_key_in_env "${stack_env}"
     pin_runtime_images_in_env "${stack_env}"
     cd "${APPS_DIR}"
@@ -1026,6 +1039,33 @@ SQL
 
       # 7. Apply any pending migrations
       npx prisma migrate deploy
+
+      # 8. Seed the KICD national curriculum catalogue.
+      #
+      # Reference data (Grade → Learning Area → Strand → Sub-strand → Outcome),
+      # identical for every school. The seed upserts by natural key so re-running
+      # it on every deploy is a no-op once populated; it only writes when the
+      # catalogue is empty or a design has changed.
+      #
+      # Deliberately NON-FATAL: the curriculum catalogue powers formative
+      # assessment's strand picker, but a seed hiccup must not roll back an
+      # otherwise healthy release. Failure is logged loudly and the deploy
+      # continues — the feature degrades to "no curriculum loaded" in the UI.
+      if [[ "${SKIP_KICD_SEED:-0}" == "1" ]]; then
+        echo "KICD catalogue seed skipped (SKIP_KICD_SEED=1)"
+      else
+        echo "Seeding KICD curriculum catalogue..."
+        # NOTE: capture the exit status before piping. `if cmd | tail` would test
+        # tail's status, not cmd's, and report a failed seed as success.
+        if npx ts-node prisma/seed-kicd-curriculum.ts > /tmp/kicd-seed.log 2>&1; then
+          tail -8 /tmp/kicd-seed.log
+          echo "KICD catalogue seed finished"
+        else
+          tail -20 /tmp/kicd-seed.log
+          echo "WARNING: KICD catalogue seed FAILED — formative assessment will show no curriculum."
+          echo "         Re-run manually: npx ts-node prisma/seed-kicd-curriculum.ts"
+        fi
+      fi
 REMOTE
 }
 
@@ -1274,6 +1314,18 @@ log "  Instances   : ${TARGET_COUNT}"
 log "  Dry run     : ${DRY_RUN}"
 jq -r '.[] | "  - \(.id) (\(.kind), tier=\(.tier))"' <<< "${TARGETS_BUFFER}"
 log "════════════════════════════════════════════════════════════"
+
+# Validate every selected school before any backup, migration, or restart so a
+# malformed key cannot cause a partial all-schools rollout.
+while IFS= read -r row; do
+  kind="$(printf '%s' "${row}" | jq -r '.kind')"
+  if [[ "${kind}" == "main" ]]; then
+    validate_encryption_key_in_env "${MAIN_DIR}/.env"
+  else
+    env_file="$(printf '%s' "${row}" | jq -r '.env_file // empty')"
+    validate_encryption_key_in_env "${env_file}"
+  fi
+done < <(jq -c '.[]' <<< "${TARGETS_BUFFER}")
 
 FAILED=0
 SUCCEEDED=0

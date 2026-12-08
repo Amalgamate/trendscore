@@ -33,7 +33,7 @@ router.get('/next-admission-number',
 );
 
 router.get('/birthdays/upcoming', 
-  requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'HEAD_OF_CURRICULUM', 'TEACHER', 'PARENT', 'STUDENT']),
+  requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'DEPUTY_HEAD_TEACHER', 'HEAD_OF_CURRICULUM', 'TEACHER', 'RECEPTIONIST', 'PARENT', 'STUDENT']),
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
   asyncHandler(learnerController.getUpcomingBirthdays.bind(learnerController))
 );

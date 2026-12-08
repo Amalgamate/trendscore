@@ -6,12 +6,18 @@ dotenv.config();
 const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
-const SALT_LENGTH = 64;
-const TAG_LENGTH = 16;
 
 if (!ENCRYPTION_KEY) {
     console.error("CRITICAL ERROR: ENCRYPTION_KEY is not defined in environment variables.");
 }
+
+const getEncryptionKey = (): Buffer => {
+    if (!ENCRYPTION_KEY) throw new Error('ENCRYPTION_KEY is not configured');
+    if (!/^[0-9a-fA-F]{64}$/.test(ENCRYPTION_KEY)) {
+        throw new Error('ENCRYPTION_KEY must be exactly 64 hexadecimal characters (32 bytes)');
+    }
+    return Buffer.from(ENCRYPTION_KEY, 'hex');
+};
 
 /**
  * Encrypts a text string.
@@ -20,7 +26,6 @@ if (!ENCRYPTION_KEY) {
  */
 export const encrypt = (text: string): string => {
     if (!text) return text;
-    if (!ENCRYPTION_KEY) throw new Error("Encryption key not configured");
 
     // Create a random initialization vector
     const iv = crypto.randomBytes(IV_LENGTH);
@@ -29,7 +34,7 @@ export const encrypt = (text: string): string => {
     // We use the hex key directly as a buffer if it's 64 chars (32 bytes) hex string
     // Or scrypt/pbkdf2 if it's a password. 
     // The guide generated a 32-byte hex string (64 chars). We should use it as the key directly.
-    const key = Buffer.from(ENCRYPTION_KEY, 'hex');
+    const key = getEncryptionKey();
 
     const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
 
@@ -48,7 +53,7 @@ export const encrypt = (text: string): string => {
  */
 export const decrypt = (text: string): string => {
     if (!text) return text;
-    if (!ENCRYPTION_KEY) throw new Error("Encryption key not configured");
+    const key = getEncryptionKey();
 
     const parts = text.split(':');
     if (parts.length !== 3) {
@@ -63,8 +68,6 @@ export const decrypt = (text: string): string => {
     const iv = Buffer.from(parts[0], 'hex');
     const authTag = Buffer.from(parts[1], 'hex');
     const encryptedText = parts[2];
-
-    const key = Buffer.from(ENCRYPTION_KEY, 'hex');
 
     const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
     decipher.setAuthTag(authTag);

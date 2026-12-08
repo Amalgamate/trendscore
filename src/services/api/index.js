@@ -20,6 +20,7 @@ import { feeAPI } from './fee.api';
 import { notificationAPI } from './notification.api';
 import { reportAPI } from './report.api';
 import { healthAPI } from './health.api';
+import { curriculumAPI } from './curriculum.api';
 import { cbcAPI } from './cbc.api';
 import { workflowAPI } from './workflow.api';
 import { gradingAPI } from './grading.api';
@@ -174,6 +175,7 @@ const api = {
   reports: reportAPI,
   health: healthAPI,
   cbc: cbcAPI,
+  curriculum: curriculumAPI,
   workflow: workflowAPI,
   grading: gradingAPI,
   admin: adminAPI,

@@ -261,7 +261,7 @@ router.get(
 
 /**
  * @route   POST /api/accounting/bank-statements/import
- * @desc    Import bank statement (CSV/OFX)
+ * @desc    Retired legacy import — returns 410 pointing at /api/reconciliation/import
  * @access  ADMIN, SUPER_ADMIN, ACCOUNTANT
  */
 router.post(
@@ -275,7 +275,7 @@ router.post(
 
 /**
  * @route   POST /api/accounting/bank-statements/reconcile
- * @desc    Reconcile bank entry
+ * @desc    Reconcile a bank statement line against a journal item
  * @access  ADMIN, SUPER_ADMIN, ACCOUNTANT
  */
 router.post(

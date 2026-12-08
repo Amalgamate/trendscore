@@ -1,7 +1,18 @@
 /**
- * Strands Configuration for Learning Areas
- * Defines strands for each learning area across all grade levels
- * Based on CBC (Competency-Based Curriculum) framework
+ * Strands Configuration for Learning Areas — LEGACY FALLBACK
+ *
+ * @deprecated Use the KICD national catalogue instead:
+ *   - `useCurriculumCascade` (formative assessment / any dependent selectors)
+ *   - `useCatalogueStrands`    (strand lists/counts for a grade)
+ *   - GET /api/curriculum/tree?grade=...
+ *
+ * This hand-written table predates the catalogue and is materially inaccurate:
+ * it invents strand names that no KICD design uses (e.g. "Number Recognition",
+ * "Basic Counting", "Technological Design") and is missing the strand structure
+ * of every design published after it was written.
+ *
+ * It is kept only as a last-resort fallback for learning areas a school has
+ * created itself, which by definition have no KICD design. Do not add to it.
  */
 
 export const STRANDS_BY_AREA = {

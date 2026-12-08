@@ -31,6 +31,7 @@
     "seed:planner-demo": "tsx prisma/seed-planner-demo.ts",
     "seed:evaluation-personas": "tsx prisma/seed-evaluation-personas.ts",
     "seed:careers": "ts-node prisma/seed-careers.ts",
+    "seed:kicd": "ts-node prisma/seed-kicd-curriculum.ts",
     "backfill:fee-journal": "ts-node scripts/backfill-fee-payments-to-journal.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

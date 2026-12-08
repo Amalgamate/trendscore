@@ -893,10 +893,49 @@ export class LearnerController {
     });
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const nextWeek = new Date(today); nextWeek.setDate(today.getDate() + 7);
-    const upcoming = activeLearners
-      .filter(l => { if (!l.dateOfBirth) return false; const d = new Date(l.dateOfBirth); const thisYear = new Date(today.getFullYear(), d.getMonth(), d.getDate()); return thisYear >= today && thisYear <= nextWeek; })
-      .map(l => ({ ...l, name: `${l.firstName} ${l.lastName}`, daysUntil: Math.ceil((new Date(today.getFullYear(), new Date(l.dateOfBirth!).getMonth(), new Date(l.dateOfBirth!).getDate()).getTime() - today.getTime()) / 86400000) }))
-      .sort((a, b) => a.daysUntil - b.daysUntil);
+    const DAY_MS = 86400000;
+    const upcoming: Array<{
+      id: string;
+      name: string;
+      firstName: string;
+      lastName: string;
+      grade: string;
+      stream: string | null;
+      admissionNumber: string;
+      birthMonth: number;
+      birthDay: number;
+      daysUntil: number;
+    }> = [];
+
+    for (const learner of activeLearners) {
+      if (!learner.dateOfBirth) continue;
+      // Date-of-birth values are stored as UTC midnight dates, so read them in UTC.
+      const dob = new Date(learner.dateOfBirth);
+      const month = dob.getUTCMonth();
+      const day = dob.getUTCDate();
+
+      // Next occurrence: this year's birthday, or next year's once it has passed.
+      // This is what makes late-December learners show up for early-January birthdays.
+      let next = new Date(today.getFullYear(), month, day);
+      if (next < today) next = new Date(today.getFullYear() + 1, month, day);
+      if (next > nextWeek) continue;
+
+      upcoming.push({
+        id: learner.id,
+        name: `${learner.firstName} ${learner.lastName}`,
+        firstName: learner.firstName,
+        lastName: learner.lastName,
+        grade: learner.grade as string,
+        stream: learner.stream ?? null,
+        admissionNumber: learner.admissionNumber,
+        // Day and month only: the full date of birth (and so the age) is not exposed here.
+        birthMonth: month + 1,
+        birthDay: day,
+        daysUntil: Math.round((next.getTime() - today.getTime()) / DAY_MS),
+      });
+    }
+
+    upcoming.sort((a, b) => a.daysUntil - b.daysUntil);
     res.json({ success: true, data: upcoming });
   }
 
