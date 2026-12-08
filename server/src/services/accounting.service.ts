@@ -55,10 +55,17 @@ export class AccountingService {
 
         if (!missingAccounts.length && !missingJournals.length) return;
 
-        await prisma.$transaction([
-            missingAccounts.length ? prisma.account.createMany({ data: missingAccounts }) : Promise.resolve(),
-            missingJournals.length ? prisma.journal.createMany({ data: missingJournals }) : Promise.resolve()
-        ].filter(Boolean) as any);
+        // Only real PrismaPromise values may go into $transaction([...]).
+        // Using `Promise.resolve()` as the "nothing to do" placeholder throws
+        // "All elements of the array need to be Prisma Client promises" — and it
+        // only fires when exactly one of the two sets is missing, which is why
+        // bulk invoicing failed intermittently with a 500 instead of no-op'ing.
+        const operations: any[] = [];
+        if (missingAccounts.length) operations.push(prisma.account.createMany({ data: missingAccounts }));
+        if (missingJournals.length) operations.push(prisma.journal.createMany({ data: missingJournals }));
+        if (!operations.length) return;
+
+        await prisma.$transaction(operations);
     }
 
     async getAccounts(includeBalances = false) {

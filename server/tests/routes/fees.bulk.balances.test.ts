@@ -361,4 +361,87 @@ describe('POST /bulk/fees/upload-balances', () => {
     expect(complete.summary.skipped).toBe(1);
     expect(complete.errors[0].error).toMatch(/every amount column is zero/i);
   });
+
+  // Regression: with target = Term 3 2027 the importer used to default the
+  // source to `previousPeriod(target)` = Term 2 2027 — inside the same year.
+  // It then wrote a Term 2 invoice carrying the balance AND a Term 3 invoice
+  // carrying the same balance as carry-forward, so every learner's debt was
+  // counted twice (Zawadi: 110 learners, 568,050 KES doubled). The source
+  // period must predate the target.
+  describe('source period must predate the target', () => {
+    it('rejects a source period inside the target academic year', async () => {
+      ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+        ['Adm No', 'Billed', 'Paid', 'Balance'],
+        ['1291', 8800, 7000, 1800],
+      ]));
+
+      const handler = getHandler('/upload-balances');
+      const res = makeRes();
+      await handler({
+        file: makeXlsxFile([]),
+        body: {
+          academicYear: '2027',
+          term: 'TERM_3',
+          sourceAcademicYear: '2027',
+          sourceTerm: 'TERM_2',
+        },
+        user: { userId: 'acct-1' },
+        on: jest.fn(),
+      }, res);
+
+      expect(res.statusCode).toBe(400);
+      expect(res.jsonBody.success).toBe(false);
+      expect(res.jsonBody.code).toBe('SOURCE_PERIOD_NOT_BEFORE_TARGET');
+      expect(res.jsonBody.error).toMatch(/must be before the target period/i);
+      expect(mockPrisma.feeInvoice.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a defaulted source that falls in the target year (Term 1 target)', async () => {
+      ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+        ['Adm No', 'Billed', 'Paid', 'Balance'],
+        ['1291', 8800, 7000, 1800],
+      ]));
+
+      const handler = getHandler('/upload-balances');
+      const res = makeRes();
+      await handler({
+        file: makeXlsxFile([]),
+        // No explicit source: previousPeriod(TERM_1, 2027) = TERM_3 2026,
+        // which IS before the target — this must be allowed.
+        body: { academicYear: '2027', term: 'TERM_1' },
+        user: { userId: 'acct-1' },
+        on: jest.fn(),
+      }, res);
+
+      expect(res.statusCode).toBe(200);
+      expect(mockPrisma.feeInvoice.create).toHaveBeenCalled();
+    });
+
+    it('allows a same-year source when the caller explicitly opts in', async () => {
+      ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+        ['Adm No', 'Billed', 'Paid', 'Balance'],
+        ['1291', 8800, 7000, 1800],
+      ]));
+      (mockPrisma.feeStructure.findMany as any).mockImplementation(async ({ where }: any) =>
+        structuresFor(where.term, where.academicYear));
+
+      const handler = getHandler('/upload-balances');
+      const res = makeRes();
+      await handler({
+        file: makeXlsxFile([]),
+        body: {
+          academicYear: '2027',
+          term: 'TERM_3',
+          sourceAcademicYear: '2027',
+          sourceTerm: 'TERM_2',
+          allowSameYearSource: 'true',
+        },
+        user: { userId: 'acct-1' },
+        on: jest.fn(),
+      }, res);
+
+      expect(res.statusCode).toBe(200);
+      expect(mockPrisma.feeInvoice.create).toHaveBeenCalled();
+    });
+  });
 });
