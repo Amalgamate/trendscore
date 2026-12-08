@@ -151,7 +151,7 @@ describe('Learner fee configuration lifecycle controls', () => {
     expect(tx.learnerFeeConfiguration.updateMany).not.toHaveBeenCalled();
   });
 
-  it('notifies both school approver roles when a request is submitted', async () => {
+  it('notifies every role that can actually approve, including SUPER_ADMIN', async () => {
     const res = response();
     await controller.create(request({
       learnerId: 'learner-1',
@@ -162,10 +162,51 @@ describe('Learner fee configuration lifecycle controls', () => {
       adjustments: [],
     }, 'requester-1', 'ACCOUNTANT'), res as any);
 
+    // Regression: the audience was hard-coded to ['ADMIN','HEAD_TEACHER'], which
+    // omits SUPER_ADMIN even though SUPER_ADMIN holds APPROVE_FEE_ADJUSTMENT.
+    // A SUPER_ADMIN granting a scholarship then received no notification at all.
     expect(NotificationService.notifyRoles).toHaveBeenCalledWith(
-      ['ADMIN', 'HEAD_TEACHER'],
-      expect.objectContaining({ title: 'Fee configuration approval needed' }),
+      expect.arrayContaining(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']),
+      expect.objectContaining({
+        title: 'Fee configuration approval needed',
+        metadata: expect.objectContaining({
+          kind: 'FEE_CONFIGURATION_APPROVAL',
+          configurationId: 'config-1',
+          submittedById: 'requester-1',
+        }),
+      }),
     );
+  });
+
+  it('lets a draft be submitted for approval by saving it', async () => {
+    const draft = { ...mockConfiguration, status: 'DRAFT' };
+    mockPrisma.learnerFeeConfiguration.findUnique.mockResolvedValue(draft);
+    mockPrisma.learnerFeeConfiguration.update.mockResolvedValue({
+      ...draft,
+      status: 'PENDING_APPROVAL',
+      learner: { firstName: 'Amina', lastName: 'Learner', admissionNumber: 'ADM-1', grade: 'Grade 1' },
+    });
+
+    await controller.update(request({ name: 'Scholarship', status: 'PENDING_APPROVAL' }, 'requester-1'), response() as any);
+
+    // Regression: `status: existing.status` pinned the row to DRAFT forever, so a
+    // scholarship prepared as a draft never entered the approval queue and no
+    // approver was ever notified.
+    expect(mockPrisma.learnerFeeConfiguration.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'PENDING_APPROVAL' }) }),
+    );
+    expect(NotificationService.notifyRoles).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-notify approvers when an already-pending configuration is edited', async () => {
+    mockPrisma.learnerFeeConfiguration.update.mockResolvedValue({
+      ...mockConfiguration,
+      learner: { firstName: 'Amina', lastName: 'Learner', admissionNumber: 'ADM-1', grade: 'Grade 1' },
+    });
+
+    await controller.update(request({ name: 'Scholarship renamed' }, 'requester-1'), response() as any);
+
+    expect(NotificationService.notifyRoles).not.toHaveBeenCalled();
   });
 
   it('rolls back configuration approval if an invoice revision cannot be applied', async () => {

@@ -196,6 +196,14 @@ export const PERMISSIONS = {
   APPROVE_REFUND: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
   APPROVE_FEE_ADJUSTMENT: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
 
+  // Who receives the "fee configuration approval needed" bell notification.
+  // Kept in step with APPROVE_FEE_ADJUSTMENT so the audience can never drift
+  // away from the people who are actually allowed to action the request — it
+  // did: the notification listed only ADMIN + HEAD_TEACHER while SUPER_ADMIN
+  // held the permission, so a SUPER_ADMIN submitted a scholarship and never
+  // saw their own approval prompt.
+  FEE_CONFIGURATION_APPROVERS: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
+
   // Mark-paid maker-checker: ACCOUNTANT can submit, only ADMIN/SUPER_ADMIN
   // can approve. This prevents creating receipts without money or oversight.
   MARK_INVOICE_PAID: ['SUPER_ADMIN', 'ADMIN', 'ACCOUNTANT'],

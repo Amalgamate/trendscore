@@ -351,6 +351,9 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
           form.scholarshipType === 'PARTIAL_AMOUNT' ? Number(form.scholarshipAmount || 0) : null,
         adjustments: buildAdjustments(),
       };
+      // The form always carries status: 'PENDING_APPROVAL'. On create the server
+      // honours it; on update it only allows DRAFT -> PENDING_APPROVAL, so a
+      // config already pending is never re-announced to approvers on every save.
       if (editingId) await api.fees.updateLearnerFeeConfiguration(editingId, payload);
       else           await api.fees.createLearnerFeeConfiguration(payload);
       resetForm();

@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/permissions.middleware';
 import { calculateLearnerInvoice } from '../services/learnerFeeConfiguration.service';
 import { accountingService } from '../services/accounting.service';
 import { NotificationService, NotificationType } from '../services/notification.service';
+import { PERMISSIONS } from '../config/permissions';
 
 export class LearnerFeeConfigurationController {
   private periodRank(term: any, academicYear: number) {
@@ -156,8 +157,14 @@ export class LearnerFeeConfigurationController {
     // click handler and the NotificationCenter router.
     const deepLink = `/app/learner-profile?learnerId=${configuration.learnerId}&tab=financials`;
 
+    // Audience == the roles that hold APPROVE_FEE_ADJUSTMENT. This used to be a
+    // hard-coded ['ADMIN','HEAD_TEACHER'] which omitted SUPER_ADMIN, so the most
+    // senior account in the school — and the one most likely to be the person
+    // granting a scholarship — received nothing and saw no approval prompt.
+    const approverRoles = [...PERMISSIONS.FEE_CONFIGURATION_APPROVERS];
+
     try {
-      await NotificationService.notifyRoles(['ADMIN', 'HEAD_TEACHER'], {
+      await NotificationService.notifyRoles(approverRoles, {
         title: 'Fee configuration approval needed',
         message: `${learnerName} has a fee configuration waiting for approval.`,
         type: NotificationType.WARNING,
@@ -171,6 +178,9 @@ export class LearnerFeeConfigurationController {
           admissionNumber: learner.admissionNumber || null,
           grade: learner.grade || null,
           submittedAt: configuration.createdAt,
+          // Maker-checker is enforced in approve(), so tell the reader up front
+          // that they will be refused rather than letting them click and fail.
+          submittedById: configuration.createdById || null,
         },
       });
     } catch (error) {
@@ -239,6 +249,17 @@ export class LearnerFeeConfigurationController {
       ? String(req.body.scholarshipType).toUpperCase()
       : String((existing as any).scholarshipType || 'NONE').toUpperCase();
     const fullExemption = scholarshipType === 'FULL' ? true : (req.body.fullExemption ?? (existing as any).fullExemption ?? false);
+
+    // A draft can be submitted for approval by editing it, so honour an explicit
+    // PENDING_APPROVAL. This previously pinned `status: existing.status`, which
+    // meant saving a DRAFT with status=PENDING_APPROVAL silently stayed DRAFT and
+    // no approver was ever notified. Approved/revoked rows are already rejected
+    // above, so the only legal transitions here are DRAFT -> PENDING_APPROVAL
+    // and PENDING_APPROVAL -> PENDING_APPROVAL.
+    const nextStatus = existing.status === 'DRAFT' && req.body.status === 'PENDING_APPROVAL'
+      ? 'PENDING_APPROVAL'
+      : existing.status;
+
     const data = await prisma.learnerFeeConfiguration.update({
       where: { id: req.params.id },
       data: {
@@ -246,7 +267,7 @@ export class LearnerFeeConfigurationController {
         scholarshipType,
         scholarshipAmount: req.body.scholarshipAmount !== undefined ? req.body.scholarshipAmount : (existing as any).scholarshipAmount,
         fullExemption,
-        status: existing.status,
+        status: nextStatus,
       },
       include: { learner: true },
     });
@@ -255,7 +276,11 @@ export class LearnerFeeConfigurationController {
       req.user!.userId,
       `Fee setup amended: ${data.name}`
     );
-    await this.notifyPendingApproval(data);
+    // Only announce the hand-over, not every subsequent edit of a config that is
+    // already pending — re-notifying on each save would bury the bell in noise.
+    if (nextStatus === 'PENDING_APPROVAL' && existing.status !== 'PENDING_APPROVAL') {
+      await this.notifyPendingApproval(data);
+    }
     res.json({ success: true, data, revisedInvoices });
   }
 
