@@ -3,7 +3,6 @@ import { Bell, Zap, ChevronDown, ClipboardList, BarChart3, Calendar, Gift, User 
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useRolePreview } from '../../../contexts/RolePreviewContext';
 import api from '../../../services/api';
-import { getReminderDelay, shouldScheduleReminder } from './notificationReminder';
 import { clockInTeacher, clockOutTeacher, getCurrentUserClockInStatus, syncCurrentUserClockInStatus } from '../../../utils/teacherClockIn';
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
@@ -18,12 +17,10 @@ import '../../../styles/notifications.css';
 
 const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate, showOnboarding, onOpenOnboarding, onboardingProgress, showHelp, onOpenHelp }) => {
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showUnreadReminder, setShowUnreadReminder] = useState(false);
   const [birthdays, setBirthdays] = useState([]);
   const [latestNotices, setLatestNotices] = useState([]);
   const [, setLoadingBirthdays] = useState(false);
   const [readNotificationKeys, setReadNotificationKeys] = useState(() => new Set());
-  const [reminderCycle, setReminderCycle] = useState(0);
   const [bellBuzzing, setBellBuzzing] = useState(false);
   const [clockInState, setClockInState] = useState(() => getCurrentUserClockInStatus(user));
   const [activeTermLabel, setActiveTermLabel] = useState('');
@@ -44,7 +41,6 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
 
   const notificationRef = useRef(null);
   const dropdownRef = useRef(null);
-  const sessionStartedAtRef = useRef(Date.now());
   const { role } = usePermissions();
 
   useEffect(() => {
@@ -61,8 +57,6 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
   const readStorageKey = user?.id
     ? `header_read_notifications_${user.id}`
     : null;
-  const reminderStorageKey = `header_last_notification_reminder_${user?.id || user?.email || 'unknown'}`;
-  const snoozeStorageKey = `header_notification_reminder_snooze_until_${user?.id || user?.email || 'unknown'}`;
 
   const portalLabel = (roleValue) => {
     const roleStr = String(roleValue || '').toUpperCase();
@@ -189,7 +183,6 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
       return next;
     });
     markAllSystemAsRead();
-    setShowUnreadReminder(false);
   };
 
   const markLocalNotificationAsRead = (key) => {
@@ -199,15 +192,6 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
       next.add(key);
       return next;
     });
-  };
-
-  const snoozeReminder = () => {
-    const snoozeUntil = Date.now() + (30 * 60 * 1000);
-    try {
-      localStorage.setItem(snoozeStorageKey, String(snoozeUntil));
-    } catch { }
-    setShowUnreadReminder(false);
-    setReminderCycle((prev) => prev + 1);
   };
 
   const handleNotificationClick = (type, params = {}, key) => {
@@ -303,53 +287,10 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
     } catch { }
   }, [readNotificationKeys, readStorageKey]);
 
-  useEffect(() => {
-    if (!shouldScheduleReminder({ unreadCount: totalUnreadCount })) {
-      setShowUnreadReminder(false);
-      return;
-    }
-
-    const now = Date.now();
-    const snoozeUntil = Number(localStorage.getItem(snoozeStorageKey) || 0);
-    if (snoozeUntil > now) {
-      const snoozeTimer = setTimeout(() => {
-        setShowUnreadReminder(true);
-        try {
-          localStorage.removeItem(snoozeStorageKey);
-          localStorage.setItem(reminderStorageKey, String(Date.now()));
-        } catch { }
-        setReminderCycle((prev) => prev + 1);
-      }, snoozeUntil - now);
-
-      return () => clearTimeout(snoozeTimer);
-    }
-
-    if (snoozeUntil) {
-      try {
-        localStorage.removeItem(snoozeStorageKey);
-      } catch { }
-    }
-
-    const lastReminderAt = Number(localStorage.getItem(reminderStorageKey) || 0) || null;
-    const delay = getReminderDelay({
-      unreadCount: totalUnreadCount,
-      sessionStartedAt: sessionStartedAtRef.current,
-      lastReminderAt,
-      now
-    });
-
-    if (delay === null) return;
-
-    const timer = setTimeout(() => {
-      setShowUnreadReminder(true);
-      try {
-        localStorage.setItem(reminderStorageKey, String(Date.now()));
-      } catch { }
-      setReminderCycle((prev) => prev + 1);
-    }, delay);
-
-    return () => clearTimeout(timer);
-  }, [totalUnreadCount, reminderStorageKey, snoozeStorageKey, reminderCycle]);
+  // Unread reminders are scheduled centrally by UserNotificationProvider and
+  // rendered by <UnreadReminderToast/>, which mounts inside every authenticated
+  // shell (desktop, mobile, parent portal). Header used to run its own copy of
+  // this timer, which meant mobile users never got a reminder at all.
 
   // Close notifications when clicking outside
   useEffect(() => {
@@ -671,36 +612,9 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
         </div>
       </div>
 
-      {/* Unread Reminder Toast (Styled) */}
-      {showUnreadReminder && totalUnreadCount > 0 && (
-        <div className="fixed top-24 right-8 z-[140] w-80 bg-white/95 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-2xl p-5 animate-in slide-in-from-right-10 duration-500">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 rounded-full bg-brand-purple/10 text-brand-purple shadow-inner">
-              <Bell size={20} className="animate-wiggle" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-semibold text-gray-900 uppercase tracking-tight">Gentle Reminder</p>
-              <p className="text-xs text-gray-500 mt-1 font-medium leading-relaxed">
-                You have <span className="text-brand-purple font-semibold">{totalUnreadCount}</span> unread notification{totalUnreadCount === 1 ? '' : 's'}. Review them when convenient.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => setShowUnreadReminder(false)} className="h-8 text-[9px] font-semibold uppercase flex-1 border-gray-200">
-                  Later
-                </Button>
-                <Button variant="outline" size="sm" onClick={snoozeReminder} className="h-8 text-[9px] font-semibold uppercase flex-1 border-gray-200">
-                  Snooze
-                </Button>
-                <Button size="sm" onClick={() => { setShowUnreadReminder(false); setShowNotifications(true); }} className="h-8 text-[9px] font-semibold uppercase flex-1 bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 shadow-none">
-                  Bell
-                </Button>
-                <Button size="sm" onClick={() => { setShowUnreadReminder(false); onNavigate?.('notification-center'); }} className="h-8 text-[9px] font-semibold uppercase flex-1 bg-brand-purple hover:bg-brand-purple/90 shadow-lg">
-                  View All
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Unread reminders render via <UnreadReminderToast/> in
+          UserNotificationProvider so every shell (desktop / mobile / parent)
+          gets the same behaviour exactly once. */}
       </div>
     </header>
 

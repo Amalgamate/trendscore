@@ -6,6 +6,7 @@ import { useAuth } from '../../../../hooks/useAuth';
 import { useNotifications } from '../../hooks/useNotifications';
 import ProfilePhotoModal from '../../shared/ProfilePhotoModal';
 import ParentWhatsAppAssistantCard from './ParentWhatsAppAssistantCard';
+import NotificationPreferencesCard from '../../layout/NotificationPreferencesCard';
 
 const emptyProfile = {
   firstName: '',
@@ -325,6 +326,10 @@ const SelfProfilePage = ({ user: initialUser, onNavigate, onLogout, backTarget =
               <ParentWhatsAppAssistantCard />
             </div>
           )}
+
+          <div className="lg:col-span-2">
+            <NotificationPreferencesCard />
+          </div>
         </div>
       </div>
       <ProfilePhotoModal
