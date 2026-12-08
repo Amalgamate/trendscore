@@ -336,6 +336,30 @@ router.post(
           ? { term: sourceTermValue, academicYear: sourceYearInt }
           : previousPeriod(targetTerm, yearInt);
 
+      // Refuse a source period inside the target year. A school migrating off
+      // another system reports its closing balance from LAST year, so the source
+      // must predate the target. When it did not, the importer wrote two invoices
+      // for the same academic year — a source row carrying the balance and a
+      // target row carrying the same balance again as carry-forward — and the
+      // learner's debt was counted twice (Zawadi: 110 learners, 568,050 KES
+      // double-counted). Callers that genuinely want a same-year pair can pass
+      // `allowSameYearSource=true`, but nothing in the UI does.
+      const allowSameYearSource =
+        String(req.body.allowSameYearSource ?? 'false').toLowerCase() === 'true';
+      if (!allowSameYearSource && resolvedSource.academicYear >= yearInt) {
+        return res.status(400).json({
+          success: false,
+          error:
+            `Source period ${termLabel(resolvedSource.term, resolvedSource.academicYear)} must be ` +
+            `before the target period ${termLabel(targetTerm, yearInt)}. Balances imported from a ` +
+            'previous system should come from an earlier year — importing within the same year ' +
+            'records the same debt twice.',
+          code: 'SOURCE_PERIOD_NOT_BEFORE_TARGET',
+          resolvedSource,
+          targetPeriod: { term: targetTerm, academicYear: yearInt },
+        });
+      }
+
       const parsed = await parseWorkbookDetailed(req.file.buffer);
 
       res.setHeader('Content-Type', 'application/x-ndjson');

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { X, Upload, FileSpreadsheet, Loader2, RefreshCw, CreditCard, Download, Info, Gift, Bus, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL } from '../../../services/api/index';
 import { downloadFeeTemplate, downloadBalanceTemplate, downloadWaiverTemplate, downloadTransportTemplate } from '../../../utils/feeTemplateGenerator';
@@ -7,14 +7,6 @@ import { getAuthItem } from '../../../utils/authStorage';
 
 const TERM_LABELS = { TERM_1: 'Term 1', TERM_2: 'Term 2', TERM_3: 'Term 3' };
 const TERM_ORDER = ['TERM_1', 'TERM_2', 'TERM_3'];
-
-/** The period immediately before the given one — Term 1 rolls back to Term 3 of the previous year. */
-const previousPeriod = (term, academicYear) => {
-  const index = TERM_ORDER.indexOf(term);
-  const year = Number(academicYear);
-  if (index <= 0) return { term: 'TERM_3', academicYear: year - 1 };
-  return { term: TERM_ORDER[index - 1], academicYear: year };
-};
 
 const formatKes = (value) =>
   `KES ${Number(value || 0).toLocaleString('en-KE', { maximumFractionDigits: 0 })}`;
@@ -32,7 +24,33 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
   const [previewLoading, setPreviewLoading] = useState(false);
   const abortControllerRef = useRef(null);
 
-  const sourcePeriod = useMemo(() => previousPeriod(term, academicYear), [term, academicYear]);
+  // The period the reported figures came FROM. Defaults to the close of the
+  // previous academic year — a school migrating off another system hands us its
+  // closing balances, which belong to last year, not to an earlier term of the
+  // year we are opening. Deriving this as `previousPeriod(target)` silently
+  // produced Term 2 2027 as the "history" when the target was Term 3 2027, so
+  // the same balance was recorded twice inside one year.
+  const [sourceYear, setSourceYear] = useState(Number(academicYear) - 1);
+  const [sourceTerm, setSourceTerm] = useState('TERM_3');
+
+  const sourcePeriod = useMemo(
+    () => ({ term: sourceTerm, academicYear: Number(sourceYear) }),
+    [sourceTerm, sourceYear],
+  );
+
+  // Keep the source year in step when the target year changes, unless the user
+  // has deliberately picked something else.
+  useEffect(() => {
+    setSourceYear(Number(academicYear) - 1);
+  }, [academicYear]);
+
+  const sourceNotBeforeTarget = useMemo(
+    () =>
+      Number(sourcePeriod.academicYear) > Number(academicYear) ||
+      (Number(sourcePeriod.academicYear) === Number(academicYear) &&
+        TERM_ORDER.indexOf(sourcePeriod.term) >= TERM_ORDER.indexOf(term)),
+    [sourcePeriod, academicYear, term],
+  );
 
   const yearOptions = useMemo(() => {
     const current = new Date().getFullYear();
@@ -115,6 +133,15 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
   const handleUpload = async () => {
     if (!file) {
       setError('Please select a file first.');
+      return;
+    }
+
+    if (importMode === 'balances' && sourceNotBeforeTarget) {
+      setError(
+        `The balances are dated ${TERM_LABELS[sourcePeriod.term]} ${sourcePeriod.academicYear}, ` +
+          `which is not before ${TERM_LABELS[term]} ${academicYear}. Importing within the same ` +
+          'period records the same debt twice — choose the closing period from the previous year.',
+      );
       return;
     }
 
@@ -310,14 +337,36 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                     <p className="text-[11px] font-medium text-blue-900 uppercase tracking-tight">Period Mapping</p>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
-                    <span className="px-2 py-1 bg-white rounded border border-blue-200">
-                      {TERM_LABELS[sourcePeriod.term]} {sourcePeriod.academicYear}
-                    </span>
+                    <select
+                      value={sourceTerm}
+                      onChange={(e) => setSourceTerm(e.target.value)}
+                      className="px-2 py-1 bg-white rounded border border-blue-200 font-semibold"
+                    >
+                      <option value="TERM_1">Term 1</option>
+                      <option value="TERM_2">Term 2</option>
+                      <option value="TERM_3">Term 3</option>
+                    </select>
+                    <select
+                      value={sourceYear}
+                      onChange={(e) => setSourceYear(Number(e.target.value))}
+                      className="px-2 py-1 bg-white rounded border border-blue-200 font-semibold"
+                    >
+                      {yearOptions.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
                     <ArrowRight size={14} className="text-blue-500" />
                     <span className="px-2 py-1 bg-blue-600 text-white rounded">
                       {TERM_LABELS[term]} {academicYear}
                     </span>
                   </div>
+                  {sourceNotBeforeTarget && (
+                    <p className="mt-2 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
+                      The source period must come before {TERM_LABELS[term]} {academicYear}. Balances
+                      from a previous system belong to an earlier year — importing inside the same
+                      year records the same debt twice.
+                    </p>
+                  )}
                   <p className="mt-2 text-[11px] text-blue-800 leading-snug">
                     The spreadsheet's Billed / Paid / Balance are recorded as{' '}
                     <span className="font-semibold">{TERM_LABELS[sourcePeriod.term]} {sourcePeriod.academicYear}</span> history,
@@ -593,7 +642,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                 )}
                 <button
                   onClick={handleUpload}
-                  disabled={!file || loading}
+                  disabled={!file || loading || (importMode === 'balances' && sourceNotBeforeTarget)}
                   className={`flex-[2] py-2 px-4 rounded-lg text-sm font-medium text-white disabled:opacity-50 flex items-center justify-center gap-2 transition-all ${
                     loading ? 'bg-indigo-600' : 'bg-blue-600 hover:bg-blue-700 shadow-sm'
                   }`}

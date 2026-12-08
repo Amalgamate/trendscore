@@ -75,6 +75,57 @@ describe('AccountingService', () => {
         });
     });
 
+    describe('ensureDefaultAccountingSetup', () => {
+        // Regression: this used `Promise.resolve()` as the "nothing to do"
+        // placeholder inside $transaction([...]). Prisma rejects the whole array
+        // with "All elements of the array need to be Prisma Client promises",
+        // but only when exactly one of the two sets is missing — so bulk
+        // invoicing failed intermittently with a 500 instead of no-op'ing.
+        it('should pass only real operations when only accounts are missing', async () => {
+            (prisma.account.findMany as any).mockResolvedValue([]);
+            (prisma.journal.findMany as any).mockResolvedValue(
+                ['INV', 'BILL', 'CSH1', 'BNK1', 'MISC'].map((code) => ({ code }))
+            );
+            (prisma.account.createMany as any).mockReturnValue({ __prisma: 'account.createMany' });
+
+            await service.ensureDefaultAccountingSetup();
+
+            expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+            const passed = (prisma.$transaction as any).mock.calls[0][0];
+            expect(Array.isArray(passed)).toBe(true);
+            expect(passed).toHaveLength(1);
+            expect(passed[0]).toEqual({ __prisma: 'account.createMany' });
+        });
+
+        it('should pass only real operations when only journals are missing', async () => {
+            (prisma.account.findMany as any).mockResolvedValue(
+                service['defaultAccounts'].map((a: any) => ({ code: a.code }))
+            );
+            (prisma.journal.findMany as any).mockResolvedValue([]);
+            (prisma.journal.createMany as any).mockReturnValue({ __prisma: 'journal.createMany' });
+
+            await service.ensureDefaultAccountingSetup();
+
+            expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+            const passed = (prisma.$transaction as any).mock.calls[0][0];
+            expect(passed).toHaveLength(1);
+            expect(passed[0]).toEqual({ __prisma: 'journal.createMany' });
+        });
+
+        it('should not open a transaction when nothing is missing', async () => {
+            (prisma.account.findMany as any).mockResolvedValue(
+                service['defaultAccounts'].map((a: any) => ({ code: a.code }))
+            );
+            (prisma.journal.findMany as any).mockResolvedValue(
+                service['defaultJournals'].map((j: any) => ({ code: j.code }))
+            );
+
+            await service.ensureDefaultAccountingSetup();
+
+            expect(prisma.$transaction).not.toHaveBeenCalled();
+        });
+    });
+
     describe('getAccounts (Balance Calculation)', () => {
         it('should calculate recursive balances for parent accounts', async () => {
             const mockAccounts = [
