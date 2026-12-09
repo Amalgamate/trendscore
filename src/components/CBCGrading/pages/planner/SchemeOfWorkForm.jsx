@@ -304,6 +304,95 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
     window.print();
   };
 
+  /* ── Import from the KICD catalogue ──────────────────────────────────────
+     The catalogue already holds every strand, sub-strand and outcome for this
+     subject and grade. Typing them out by hand is both slow and a source of
+     drift, so this pulls them straight in — with real term dates — and leaves
+     the teacher only the pedagogical columns (activities, resources,
+     assessment) to fill.
+  ─────────────────────────────────────────────────────────────────────────── */
+  const [catalogueBusy, setCatalogueBusy] = useState(false);
+  const [catalogueNote, setCatalogueNote] = useState('');
+
+  const handleImportCatalogue = async () => {
+    if (!isEditable) return;
+    if (!schemeData.learningArea || !schemeData.grade || !schemeData.term) {
+      setCatalogueNote('Set the learning area, grade, and term first.');
+      return;
+    }
+
+    // Importing over hand-written content would be destructive, so confirm.
+    const hasContent = schemeData.weeks.some(
+      (w) => (w.strand || w.subStrand || w.outcomes || '').trim()
+    );
+    if (hasContent && !window.confirm(
+      'This replaces the strand, sub-strand, and outcome columns on every week. '
+      + 'Activities, resources, and assessment are kept. Continue?'
+    )) return;
+
+    setCatalogueBusy(true);
+    setCatalogueNote('');
+    try {
+      const res = await api.schemesOfWork.getCatalogueWeeks({
+        learningArea: schemeData.learningArea,
+        grade: schemeData.grade,
+        term: schemeData.term,
+        academicYear: schemeData.academicYear,
+      });
+
+      const payload = res?.data || res;
+      const rows = payload?.weeks || [];
+
+      if (!payload?.catalogueMatch) {
+        setCatalogueNote(
+          `No KICD catalogue entry for ${schemeData.learningArea} at ${String(schemeData.grade).replace(/_/g, ' ')}.`
+        );
+        return;
+      }
+      if (!rows.length) {
+        setCatalogueNote('The catalogue has no sub-strands recorded for this subject and grade yet.');
+        return;
+      }
+
+      setSchemeData((prev) => {
+        // Keep any row the teacher has already written beyond the catalogue's
+        // length, so an import never silently discards extra weeks.
+        const carryOver = prev.weeks.slice(rows.length);
+        const merged = rows.map((row, index) => {
+          const existing = prev.weeks[index] || {};
+          return {
+            ...existing,
+            weekNumber: row.weekNumber,
+            weekStartDate: row.weekStartDate,
+            weekEndDate: row.weekEndDate,
+            curriculumSubStrandId: row.curriculumSubStrandId,
+            curriculumOutcomeIds: row.curriculumOutcomeIds || [],
+            strand: row.strand || '',
+            subStrand: row.subStrand || '',
+            outcomes: row.outcomes || '',
+            // Pedagogical columns are the teacher's; never overwrite them.
+            activities: existing.activities || '',
+            inquiryQuestions: existing.inquiryQuestions || '',
+            coreCompetencies: existing.coreCompetencies || '',
+            values: existing.values || '',
+            pertinentIssues: existing.pertinentIssues || '',
+            resources: existing.resources || '',
+            assessment: existing.assessment || '',
+            remarks: existing.remarks || '',
+          };
+        });
+        const kept = carryOver.map((w, i) => ({ ...w, weekNumber: rows.length + i + 1 }));
+        return { ...prev, weeks: [...merged, ...kept] };
+      });
+
+      setCatalogueNote(`Imported ${rows.length} weeks from the KICD catalogue.`);
+    } catch (err) {
+      setCatalogueNote(err?.message || 'Could not reach the curriculum catalogue.');
+    } finally {
+      setCatalogueBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center items-center h-64">
@@ -437,6 +526,45 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
         </Card>
       </div>
 
+      {/* --- Decision history ---
+          The progress bar above shows where the scheme is; this shows how it
+          got there. Without it there is no answer to "who rejected this and
+          why" once a second submission overwrites reviewComment. */}
+      {Array.isArray(schemeData.approvals) && schemeData.approvals.length > 0 && (
+        <div className="px-6 print:hidden">
+          <Card className="p-4 border border-gray-200">
+            <h3 className="text-sm font-semibold text-gray-700 mb-3">Decision history</h3>
+            <ul className="space-y-2">
+              {schemeData.approvals.map((entry) => {
+                const tone =
+                  entry.toStatus === 'APPROVED' ? 'text-green-700 bg-green-50 border-green-200'
+                    : entry.toStatus === 'REJECTED' ? 'text-red-700 bg-red-50 border-red-200'
+                      : 'text-gray-700 bg-gray-50 border-gray-200';
+                return (
+                  <li key={entry.id} className="flex items-start gap-3 text-sm">
+                    <span className={`shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tone}`}>
+                      {entry.toStatus}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium text-gray-700">
+                        {entry.actorRole ? `${entry.actorRole.replace(/_/g, ' ')}` : 'System'}
+                        {entry.fromStatus ? ` moved it from ${entry.fromStatus}` : ''}
+                      </span>
+                      {entry.comment && (
+                        <span className="mt-0.5 block text-gray-600">{entry.comment}</span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs text-gray-400">
+                      {new Date(entry.createdAt).toLocaleDateString()}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </div>
+      )}
+
       {/* --- Print Header --- */}
       <div className="hidden print:block text-center border-b-2 border-gray-800 pb-4 mb-8">
         <h1 className="text-2xl font-medium uppercase tracking-wider mb-2">Scheme of Work</h1>
@@ -527,6 +655,41 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
 
           </div>
         </Card>
+
+        {isEditable && (
+          <Card className="p-6 mb-8 print:hidden border border-gray-200">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                  <Sparkles size={18} className="text-brand-teal" />
+                  Import from KICD Catalogue
+                </h3>
+                <p className="text-sm text-gray-500">
+                  Fills strand, sub-strand, outcomes, and term dates for this subject and grade.
+                  Your activities, resources, and assessment notes are kept.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleImportCatalogue}
+                disabled={catalogueBusy || !schemeData.learningArea || !schemeData.grade}
+                title={
+                  !schemeData.learningArea || !schemeData.grade
+                    ? 'Choose a learning area and grade first'
+                    : ''
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-[4px] bg-white border border-brand-teal text-brand-teal hover:bg-teal-50 transition font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Sparkles size={16} />
+                {catalogueBusy ? 'Loading catalogue...' : 'Fill from catalogue'}
+              </button>
+            </div>
+
+            {catalogueNote && (
+              <p className="mt-3 text-sm font-medium text-gray-600">{catalogueNote}</p>
+            )}
+          </Card>
+        )}
 
         {isEditable && (
           <Card className="p-6 mb-8 print:hidden border border-gray-200">

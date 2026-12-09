@@ -2,9 +2,28 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/permissions.middleware';
 import prisma from '../config/database';
 import { ApiError } from '../utils/error.util';
-import { EventType } from '@prisma/client';
+import { EventType, Term } from '@prisma/client';
 import { broadcastKeyDatesChanged } from '../services/keyDates.service';
 import { assertClassIdsExist, buildEventVisibilityWhere, resolveAudienceFields } from '../services/eventVisibility.service';
+
+/**
+ * Coerce an incoming term to the enum, or null.
+ *
+ * Event.term is a real enum now, so a stray "Term 1" from an old client would
+ * throw a Prisma validation error. Rejecting it loudly is worse than dropping
+ * it: the event is still valid, only its term grouping is unknown, and the
+ * annual summary already has an OTHER bucket for exactly that.
+ */
+const toTerm = (value: unknown): Term | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const normalised = String(value).trim().toUpperCase().replace(/[\s-]/g, '_');
+    // "T1"/"1" are the shorthand old clients and spreadsheet imports still send;
+    // "TERM_1" is the enum member. Accept both, reject everything else.
+    const shorthand = /^T?([123])$/.exec(normalised);
+    const candidate = shorthand ? `TERM_${shorthand[1]}` : normalised;
+    return (Object.values(Term) as string[]).includes(candidate) ? (candidate as Term) : null;
+};
+
 
 export class PlannerController {
     /**
@@ -36,7 +55,10 @@ export class PlannerController {
         }
 
         if (term) {
-            where.term = term as string;
+            const parsed = toTerm(term);
+            // An unrecognised filter must not silently return everything.
+            if (!parsed) throw new ApiError(400, `Invalid term. Must be one of: ${Object.values(Term).join(', ')}`);
+            where.term = parsed;
         }
 
         const visibility = await buildEventVisibilityWhere(req.user as any);
@@ -96,7 +118,7 @@ export class PlannerController {
                 audience: targeting.audience,
                 classIds: targeting.classIds,
                 academicYear: academicYear ? parseInt(academicYear.toString(), 10) : null,
-                term: term || null,
+                term: toTerm(term),
             },
         });
 
@@ -133,7 +155,7 @@ export class PlannerController {
                 audience: targeting.audience,
                 classIds: targeting.classIds,
                 academicYear: academicYear !== undefined ? (academicYear ? parseInt(academicYear.toString(), 10) : null) : undefined,
-                term: term !== undefined ? term : undefined,
+                term: term !== undefined ? toTerm(term) : undefined,
             },
         });
 
@@ -187,7 +209,7 @@ export class PlannerController {
                     location,
                     meetingLink,
                     academicYear: academicYear ? parseInt(academicYear.toString(), 10) : null,
-                    term: term || null,
+                    term: toTerm(term),
                     creatorId: userId,
                 };
 
@@ -196,13 +218,16 @@ export class PlannerController {
                 if (id) {
                     existingEvent = await tx.event.findUnique({ where: { id } });
                 } else if (academicYear && term && ['TERM_OPENING', 'TERM_CLOSING', 'MIDTERM_BREAK', 'EXAM_WEEK'].includes(type)) {
-                    existingEvent = await tx.event.findFirst({
-                        where: {
-                            academicYear: parseInt(academicYear.toString(), 10),
-                            term: term as string,
-                            type: type as EventType,
-                        }
-                    });
+                    const matchTerm = toTerm(term);
+                    if (matchTerm) {
+                        existingEvent = await tx.event.findFirst({
+                            where: {
+                                academicYear: parseInt(academicYear.toString(), 10),
+                                term: matchTerm,
+                                type: type as EventType,
+                            }
+                        });
+                    }
                 }
 
                 const targeting = resolveAudienceFields({ audience, classIds, isParentVisible }, existingEvent || undefined);
@@ -259,6 +284,8 @@ export class PlannerController {
             orderBy: { startDate: 'asc' },
         });
 
+        // term is an enum now, so the only way an event lands in OTHER is a
+        // NULL term — an event that belongs to the year but not a term.
         const grouped: Record<string, any[]> = {
             TERM_1: [],
             TERM_2: [],
@@ -267,12 +294,8 @@ export class PlannerController {
         };
 
         events.forEach(event => {
-            const t = event.term;
-            if (t === 'TERM_1' || t === 'TERM_2' || t === 'TERM_3') {
-                grouped[t].push(event);
-            } else {
-                grouped.OTHER.push(event);
-            }
+            const bucket = event.term && grouped[event.term] ? event.term : 'OTHER';
+            grouped[bucket].push(event);
         });
 
         res.json({ success: true, data: grouped });

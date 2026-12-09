@@ -100,6 +100,10 @@ jobs:
 
       - name: Run assessment SMS delivery regression tests
         working-directory: server
+        env:
+          # jest.config.js caps workers at 512MB each; --runInBand puts the whole
+          # suite in one process, which then needs more than the default heap.
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx jest src/__tests__/assessmentSmsDelivery.service.spec.ts --runInBand --coverage=false
 
       - name: Lint assessment communications UI contract
