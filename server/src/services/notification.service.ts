@@ -85,10 +85,52 @@ const getRequesterName = (request: {
 
 export class NotificationService {
   /**
+   * Hard ceiling on the serialised size of `metadata`.
+   *
+   * Notifications are persisted once per recipient and never pruned, so anything
+   * large in metadata multiplies. This is not hypothetical: clock-in/out events
+   * copied a base64 profile photo into metadata, and 537 rows grew the table to
+   * 1.75 GB — ~528 KB per row for a 70-character message.
+   *
+   * Oversized metadata is dropped rather than truncated, because a half-written
+   * JSON object is worse than none. Callers that genuinely need to ship a large
+   * blob must store it as a file and pass a URL.
+   */
+  static readonly MAX_METADATA_BYTES = 16 * 1024;
+
+  /**
+   * Returns metadata unchanged if it fits the budget, otherwise undefined.
+   * Logs loudly so a regression is visible rather than silently swallowed.
+   */
+  private static guardMetadata(
+    metadata: Record<string, any> | undefined,
+    title: string
+  ): Record<string, any> | undefined {
+    if (!metadata) return metadata;
+    let size: number;
+    try {
+      size = Buffer.byteLength(JSON.stringify(metadata), 'utf8');
+    } catch {
+      console.warn(`[NotificationService] metadata for "${title}" is not serialisable — dropped`);
+      return undefined;
+    }
+    if (size > NotificationService.MAX_METADATA_BYTES) {
+      console.warn(
+        `[NotificationService] metadata for "${title}" is ${(size / 1024).toFixed(0)} KB, ` +
+        `over the ${NotificationService.MAX_METADATA_BYTES / 1024} KB limit — dropped. ` +
+        `Store large payloads as a file and pass a URL instead.`
+      );
+      return undefined;
+    }
+    return metadata;
+  }
+
+  /**
    * Create a notification and emit real-time event
    */
   static async createNotification(params: CreateNotificationParams) {
     const { userId, title, message, type = NotificationType.INFO, showAsPopup = false, metadata } = params;
+    const safeMetadata = NotificationService.guardMetadata(metadata, title);
 
     // Rewrite the link to be role-aware (e.g., parent portal routes for PARENT users)
     const link = await rewriteLinkForUser(userId, params.link);
@@ -103,7 +145,7 @@ export class NotificationService {
           type,
           link,
           showAsPopup,
-          metadata: metadata ?? undefined,
+          metadata: safeMetadata ?? undefined,
         }
       });
 
