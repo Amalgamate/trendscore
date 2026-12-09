@@ -1008,7 +1008,7 @@ export class DashboardController {
                         ],
                     },
                 };
-            const cacheKey = `dashboard:admin:v4:${req.school?.id}:${institutionType}:${filter}`;
+            const cacheKey = `dashboard:admin:v5:${req.school?.id}:${institutionType}:${filter}`;
 
             // ── Serve from cache unless caller explicitly bypassed it ──────────
             if (!fresh) {
@@ -1606,6 +1606,11 @@ export class DashboardController {
             const presentTeacherCount = new Set((teacherClockInsToday as any[]).map(record => record.userId)).size;
             const presentSubordinateStaffCount = new Set((subordinateClockInsToday as any[]).map(record => record.userId)).size;
 
+            // ── Stage 4: Planner rollup ───────────────────────────────────────
+            // The dashboard's year strip and scheme tiles read from here, so the
+            // planner's most useful number is not stranded in its own module.
+            const planner = await this.getPlannerSummary(activeAcademicYear, activeTerm, now);
+
             const payload = {
                 context: {
                     academicYear: activeAcademicYear,
@@ -1704,6 +1709,7 @@ export class DashboardController {
                 teacherAttendanceByDept,
                 recentActivity: { admissions: latestAdmissions, assessments: latestAssessments },
                 topPerformingClasses,
+                planner,
                 upcomingEvents: upcomingEventsData.map((evt: any) => ({
                     title: evt.title, date: evt.startDate, category: evt.type,
                     responsible: evt.creator?.role?.replace('_', ' ') || 'Staff',
@@ -2789,6 +2795,160 @@ export class DashboardController {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /**
+     * Everything the dashboard's "year at a glance" block needs, in one place:
+     * term dates, position inside the year, scheme approval counts, overdue
+     * weeks, and event clashes.
+     *
+     * Deliberately tolerant: any planner table that is missing or empty
+     * degrades to zeros rather than failing the whole dashboard.
+     */
+    private async getPlannerSummary(academicYear: number, activeTerm: string, now: Date) {
+        const MS_DAY = 24 * 60 * 60 * 1000;
+
+        const [terms, schemes, events] = await Promise.all([
+            prisma.termConfig.findMany({
+                where: { academicYear, archived: false },
+                orderBy: { term: 'asc' },
+                select: { term: true, startDate: true, endDate: true, isActive: true, isClosed: true },
+            }).catch(() => [] as any[]),
+            prisma.schemeOfWork.findMany({
+                where: { academicYear, archived: false },
+                select: {
+                    id: true,
+                    status: true,
+                    weeks: {
+                        select: { weekNumber: true, weekStartDate: true, weekEndDate: true, taughtAt: true, curriculumSubStrandId: true },
+                        orderBy: { weekNumber: 'asc' },
+                    },
+                },
+            }).catch(() => [] as any[]),
+            prisma.event.findMany({
+                where: { academicYear },
+                orderBy: { startDate: 'asc' },
+                select: { id: true, title: true, startDate: true, endDate: true, type: true, term: true },
+            }).catch(() => [] as any[]),
+        ]);
+
+        // ── Terms ──────────────────────────────────────────────────────────
+        const termRows = (['TERM_1', 'TERM_2', 'TERM_3'] as const).map((term) => {
+            const cfg = terms.find((t: any) => t.term === term);
+            const start = cfg?.startDate ? new Date(cfg.startDate) : null;
+            const end = cfg?.endDate ? new Date(cfg.endDate) : null;
+            const totalDays = start && end
+                ? Math.max(0, Math.round((end.getTime() - start.getTime()) / MS_DAY) + 1)
+                : 0;
+            const daysLeft = end
+                ? Math.max(0, Math.round((end.getTime() - now.getTime()) / MS_DAY))
+                : 0;
+            const eventCount = events.filter((e: any) => e.term === term).length;
+
+            return {
+                term,
+                label: `Term ${term.slice(-1)}`,
+                startDate: start,
+                endDate: end,
+                totalDays,
+                daysLeft: end && now >= (start ?? now) ? daysLeft : 0,
+                // Progress through the term, clamped; 0 when undated.
+                progressPercent: start && end && end > start
+                    ? Math.max(0, Math.min(100, Math.round(((now.getTime() - start.getTime()) / (end.getTime() - start.getTime())) * 100)))
+                    : 0,
+                state: !start || !end ? 'undated' : (now > end ? 'closed' : (now >= start ? 'current' : 'upcoming')),
+                eventCount,
+            };
+        });
+
+        const current = termRows.find(t => t.state === 'current');
+        const currentTerm = current ?? termRows.find(t => t.term === activeTerm) ?? termRows[0];
+
+        // Week-of-term, so the header can say "week 6 of 13".
+        let currentWeek: number | null = null;
+        let totalWeeks = 0;
+        if (current?.startDate && current?.endDate) {
+            totalWeeks = Math.max(1, Math.round(current.totalDays / 7));
+            const elapsed = Math.floor((now.getTime() - new Date(current.startDate).getTime()) / (7 * MS_DAY)) + 1;
+            currentWeek = Math.max(1, Math.min(totalWeeks, elapsed));
+        }
+
+        // ── Schemes ────────────────────────────────────────────────────────
+        const statusCount = (status: string) => schemes.filter((s: any) => s.status === status).length;
+        let linkedWeeks = 0;
+        let totalSchemeWeeks = 0;
+        let overdueWeeks = 0;
+        let taughtWeeks = 0;
+
+        schemes.forEach((s: any) => {
+            s.weeks.forEach((w: any) => {
+                totalSchemeWeeks += 1;
+                if (w.curriculumSubStrandId) linkedWeeks += 1;
+                if (w.taughtAt) taughtWeeks += 1;
+                else if (w.weekEndDate && new Date(w.weekEndDate).getTime() < now.getTime()) overdueWeeks += 1;
+            });
+        });
+
+        // ── Event clashes ──────────────────────────────────────────────────
+        // Two dated events overlapping inside the same term. Computed here so
+        // the rule lives with the data instead of inside a React component.
+        const dated = events.filter((e: any) => e.startDate && e.endDate);
+        const clashes: Array<{ a: string; b: string; date: Date }> = [];
+        for (let i = 0; i < dated.length; i += 1) {
+            for (let j = i + 1; j < dated.length; j += 1) {
+                const a = dated[i];
+                const b = dated[j];
+                const aStart = new Date(a.startDate).getTime();
+                const aEnd = new Date(a.endDate).getTime();
+                const bStart = new Date(b.startDate).getTime();
+                const bEnd = new Date(b.endDate).getTime();
+                if (aStart <= bEnd && bStart <= aEnd) {
+                    // Same-type blocks (e.g. two HOLIDAY rows) are not a clash.
+                    if (a.type === b.type) continue;
+                    clashes.push({ a: a.title, b: b.title, date: new Date(Math.max(aStart, bStart)) });
+                }
+            }
+        }
+
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const upcoming = events
+            .filter((e: any) => new Date(e.startDate).getTime() >= todayStart)
+            .slice(0, 5)
+            .map((e: any) => ({ id: e.id, title: e.title, date: e.startDate, type: e.type }));
+
+        return {
+            academicYear,
+            activeTerm,
+            currentTerm: {
+                term: currentTerm?.term ?? activeTerm,
+                label: currentTerm?.label ?? 'Current term',
+                startDate: currentTerm?.startDate ?? null,
+                endDate: currentTerm?.endDate ?? null,
+                daysLeft: currentTerm?.daysLeft ?? 0,
+                progressPercent: currentTerm?.progressPercent ?? 0,
+                state: currentTerm?.state ?? 'undated',
+            },
+            currentWeek,
+            totalWeeks,
+            terms: termRows,
+            schemes: {
+                total: schemes.length,
+                approved: statusCount('APPROVED'),
+                submitted: statusCount('SUBMITTED'),
+                draft: statusCount('DRAFT'),
+                rejected: statusCount('REJECTED'),
+                linkedWeeks,
+                totalWeeks: totalSchemeWeeks,
+                taughtWeeks,
+                overdueWeeks,
+                coveragePercent: totalSchemeWeeks > 0 ? Math.round((linkedWeeks / totalSchemeWeeks) * 100) : 0,
+            },
+            clashes: {
+                count: clashes.length,
+                items: clashes.slice(0, 5),
+            },
+            upcomingEvents: upcoming,
+        };
+    }
 
     private getDateFilter(filter: string) {
         const date = new Date(); date.setHours(0, 0, 0, 0);

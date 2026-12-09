@@ -22,6 +22,30 @@ router.get(
 );
 
 /**
+ * @route   GET /api/schemes/catalogue
+ * @desc    Build week rows from the KICD catalogue for a learning area
+ * @access  Authenticated
+ * NOTE: must stay above /:id or Express matches "catalogue" as an id.
+ */
+router.get(
+  '/catalogue',
+  rateLimit({ windowMs: 60_000, maxRequests: 100 }),
+  controller.catalogueWeeks
+);
+
+/**
+ * @route   GET /api/schemes/progress
+ * @desc    Planned-vs-taught rollup across schemes
+ * @access  Authenticated (teachers see only their own)
+ * NOTE: must stay above /:id.
+ */
+router.get(
+  '/progress',
+  rateLimit({ windowMs: 60_000, maxRequests: 100 }),
+  controller.progress
+);
+
+/**
  * @route   GET /api/schemes/:id
  * @desc    Get specific scheme of work
  * @access  Authenticated

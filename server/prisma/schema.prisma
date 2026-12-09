@@ -2590,7 +2590,10 @@ model Event {
   type            EventType @default(GENERAL)
   isParentVisible Boolean   @default(true) // controls parent portal visibility
   academicYear    Int? // e.g. 2025
-  term            String? // TERM_1 | TERM_2 | TERM_3
+  // Was a free-text string, which let typo'd values ("Term 1", "term1") fall
+  // silently into OTHER in getAnnualSummary. Surveyed all 17 school databases
+  // before typing this: only TERM_1/2/3 and NULL exist in production.
+  term            Term?
   // Who the event is for. Empty = everyone (still subject to isParentVisible for parents/students).
   // Values: STAFF | TEACHERS | PARENTS | STUDENTS | DRIVERS
   audience        String[]  @default([])
@@ -3177,6 +3180,10 @@ model SchemeOfWork {
   term          Term
   academicYear  Int
   classId       String?
+  // Empty string means "the whole grade", never NULL, so the compound unique
+  // below still works (Postgres treats NULLs as distinct). A teacher with two
+  // streams of one subject gets classKey = the class id per stream.
+  classKey      String             @default("")
   title         String?
   status        SoWStatus          @default(DRAFT)
   reviewedBy    String?
@@ -3186,32 +3193,59 @@ model SchemeOfWork {
   updatedAt     DateTime           @updatedAt
   archived      Boolean            @default(false)
   weeks         SchemeOfWorkWeek[]
+  approvals     SchemeOfWorkApproval[]
   teacher       User               @relation("TeacherSchemes", fields: [teacherId], references: [id])
 
-  @@unique([teacherId, grade, learningArea, term, academicYear])
-  @@unique([teacherId, grade, learningArea, term, academicYear], map: "schemes_of_work_teacherId_grade_learningArea_term_academic_key")
+  @@unique([teacherId, grade, learningArea, term, academicYear, classKey], map: "schemes_of_work_identity_key")
   @@index([grade, term, academicYear])
   @@index([teacherId])
   @@index([status])
   @@map("schemes_of_work")
 }
 
+/// One row per status transition. SchemeOfWork.status is the current state;
+/// this table is the audit trail of how it got there and who decided.
+/// Mirrors PathwayApproval's shape so the two read the same in the UI.
+model SchemeOfWorkApproval {
+  id         String   @id @default(uuid())
+  schemeId   String
+  toStatus   String
+  fromStatus String?
+  actorId    String?
+  actorRole  String?
+  comment    String?
+  createdAt  DateTime @default(now())
+  scheme     SchemeOfWork @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId, createdAt])
+  @@index([toStatus])
+  @@map("scheme_of_work_approvals")
+}
+
 model SchemeOfWorkWeek {
-  id               String       @id @default(uuid())
-  schemeId         String
-  weekNumber       Int
-  strand           String?
-  subStrand        String?
-  outcomes         String?
-  inquiryQuestions String?
-  activities       String?
-  coreCompetencies String?
-  values           String?
-  pertinentIssues  String?
-  resources        String?
-  assessment       String?
-  remarks          String?
-  scheme           SchemeOfWork @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  id                    String       @id @default(uuid())
+  schemeId              String
+  weekNumber            Int
+  // Dates make overdue work detectable; strand/subStrand text stays as display
+  // copy while the curriculum ids below are the source of truth.
+  weekStartDate         DateTime?
+  weekEndDate           DateTime?
+  curriculumSubStrandId String?
+  curriculumOutcomeIds  String[]
+  taughtAt              DateTime?
+  curriculumSubStrand   CurriculumSubStrand? @relation(fields: [curriculumSubStrandId], references: [id], onDelete: SetNull)
+  strand                String?
+  subStrand             String?
+  outcomes              String?
+  inquiryQuestions      String?
+  activities            String?
+  coreCompetencies      String?
+  values                String?
+  pertinentIssues       String?
+  resources             String?
+  assessment            String?
+  remarks               String?
+  scheme                SchemeOfWork @relation(fields: [schemeId], references: [id], onDelete: Cascade)
 
   @@unique([schemeId, weekNumber])
   @@index([schemeId])
@@ -6339,9 +6373,10 @@ model CurriculumSubStrand {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  strand         CurriculumStrand @relation(fields: [strandId], references: [id], onDelete: Cascade)
-  outcomes       CurriculumOutcome[]
-  formativeAssessments FormativeAssessment[]
+  strand                CurriculumStrand @relation(fields: [strandId], references: [id], onDelete: Cascade)
+  outcomes              CurriculumOutcome[]
+  formativeAssessments  FormativeAssessment[]
+  schemeOfWeeks         SchemeOfWorkWeek[]
 
   @@unique([strandId, number])
   @@index([strandId, sortOrder])

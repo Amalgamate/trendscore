@@ -443,34 +443,6 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
     return months;
   }, [events, academicYear]);
 
-  // Calculate day-of-year activity densities (GitHub-style heatmap representation)
-  const heatmapData = useMemo(() => {
-    // Generate dates mapping for grid of current academic year
-    const days = [];
-    const startDate = new Date(academicYear, 0, 1);
-    const endDate = new Date(academicYear, 11, 31);
-    
-    // Group events counts by YYYY-MM-DD
-    const dateCounts = {};
-    events.forEach(e => {
-      const key = dateKey(e.startDate);
-      dateCounts[key] = (dateCounts[key] || 0) + 1;
-    });
-
-    let current = new Date(startDate);
-    while (current <= endDate) {
-      const key = dateKey(current);
-      days.push({
-        dateStr: key,
-        day: current.getDate(),
-        month: current.getMonth(),
-        count: dateCounts[key] || 0,
-      });
-      current.setDate(current.getDate() + 1);
-    }
-    return days;
-  }, [events, academicYear]);
-
   // Filtered upcoming events lists
   const upcomingEvents = useMemo(() => {
     const now = new Date();
@@ -562,8 +534,8 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
                       <p className="text-[10px] text-blue-200 uppercase font-extrabold tracking-wider mt-0.5">Terms Dated</p>
                     </div>
                     <div>
-                      <p className="text-2xl font-black text-white">{compliance.percentage}%</p>
-                      <p className="text-[10px] text-blue-200 uppercase font-extrabold tracking-wider mt-0.5">Readiness</p>
+                      <p className="text-2xl font-black text-white">{compliance.list.filter(i => !i.status).length}</p>
+                      <p className="text-[10px] text-blue-200 uppercase font-extrabold tracking-wider mt-0.5">Outstanding</p>
                     </div>
                   </div>
                 </div>
@@ -585,13 +557,15 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
 
                   <div className="mt-6">
                     <div className="flex justify-between text-xs font-bold text-blue-200 uppercase mb-2">
-                      <span>Planning Readiness</span>
-                      <span className="text-white">{compliance.percentage}%</span>
+                      <span>Setup outstanding</span>
+                      <span className="text-white">
+                        {compliance.list.filter(i => !i.status).length} of {compliance.list.length}
+                      </span>
                     </div>
                     <div className="w-full bg-white/20 rounded-full h-2 overflow-hidden">
                       <div 
                         className="bg-white h-full rounded-full transition-all duration-500" 
-                style={{ width: `${compliance.percentage}%` }}
+                        style={{ width: `${compliance.percentage}%` }}
                       />
                     </div>
                   </div>
@@ -725,50 +699,40 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
                     </div>
                   </div>
 
-                  {/* GitHub style density heatmap section */}
-                  <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm overflow-hidden">
-                    <div className="flex justify-between items-center mb-6">
-                      <div>
-                        <h3 className="text-base font-extrabold text-slate-900">Activity Heatmap</h3>
-                        <p className="text-slate-400 text-xs mt-0.5">Visualize scheduling densities across months</p>
-                      </div>
-                      
-                      <div className="flex gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider items-center">
-                        <span>Less</span>
-                        <span className="h-3 w-3 bg-slate-100 rounded-sm" />
-                        <span className="h-3 w-3 bg-blue-100 rounded-sm" />
-                        <span className="h-3 w-3 bg-blue-300 rounded-sm" />
-                        <span className="h-3 w-3 bg-blue-600 rounded-sm" />
-                        <span>More</span>
-                      </div>
+                  {/* Events by month — 12 bars, peak-relative heights. A 365-cell
+                      heatmap was here before; ~35 of those cells were ever coloured,
+                      so it read as noise. Twelve bars answer "when is this year busy?" */}
+                  <div className="bg-white border border-slate-200 rounded-[4px] p-6">
+                    <div className="mb-5">
+                      <h3 className="text-base font-extrabold text-slate-900">Events by month</h3>
+                      <p className="text-slate-400 text-xs mt-0.5">
+                        {stats.total} event{stats.total === 1 ? '' : 's'} across {academicYear}
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-4">
-                      {Array.from({ length: 12 }).map((_, monthIdx) => {
-                        const name = new Date(academicYear, monthIdx, 1).toLocaleString('default', { month: 'short' });
-                        const daysInMonth = heatmapData.filter(d => d.month === monthIdx);
-                        
-                        return (
-                          <div key={monthIdx} className="space-y-2">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block text-center">{name}</span>
-                            <div className="grid grid-cols-5 gap-1.5 justify-center">
-                              {daysInMonth.map((d, dIdx) => {
-                                let bg = 'bg-slate-100 hover:bg-slate-200';
-                                if (d.count >= 5) bg = 'bg-blue-600 hover:bg-blue-700';
-                                else if (d.count >= 3) bg = 'bg-blue-300 hover:bg-blue-400';
-                                else if (d.count >= 1) bg = 'bg-blue-100 hover:bg-blue-200';
-                                return (
-                                  <div 
-                                    key={dIdx} 
-                                    className={`h-3 w-3 rounded-sm transition-colors cursor-pointer ${bg}`}
-                                    title={`${d.dateStr}: ${d.count} Event(s)`}
-                                  />
-                                );
-                              })}
+                    <div className="flex items-end gap-1.5 h-32">
+                      {(() => {
+                        const peak = Math.max(1, ...monthsData.map(x => x.events.length));
+                        return monthsData.map((m, idx) => {
+                          const count = m.events.length;
+                          const height = count === 0 ? 2 : Math.max(6, Math.round((count / peak) * 100));
+                          return (
+                            <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 justify-end h-full">
+                              <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                                {count || ''}
+                              </span>
+                              <div
+                                className={`w-full rounded-[2px] ${count === 0 ? 'bg-slate-100' : 'bg-brand-purple'}`}
+                                style={{ height: `${height}%` }}
+                                title={`${m.fullName}: ${count} event(s)`}
+                              />
+                              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                                {m.name.slice(0, 3)}
+                              </span>
                             </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
 
@@ -813,36 +777,13 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
                       <p className="text-xs text-slate-400 mt-0.5">Required setups for active planners</p>
                     </div>
 
-                    <div className="flex items-center gap-6 my-6">
-                      {/* SVG circle progress ring */}
-                      <div className="relative h-20 w-20 shrink-0">
-                        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                          <path
-                            className="text-slate-100"
-                            strokeWidth="3.5"
-                            stroke="currentColor"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                          <path
-                            className="text-blue-600 transition-all duration-500"
-                            strokeDasharray={`${compliance.percentage}, 100`}
-                            strokeWidth="3.5"
-                            strokeLinecap="round"
-                            stroke="currentColor"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                        </svg>
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <span className="text-sm font-black text-slate-900">{compliance.percentage}%</span>
-                        </div>
-                      </div>
-
-                      <div className="text-xs text-slate-500 leading-relaxed">
-                        <span className="font-bold text-slate-800 text-sm block">Planning readiness</span>
-                        {conflicts.length ? `${conflicts.length} possible event overlap${conflicts.length === 1 ? '' : 's'} need review.` : 'No overlapping events found for shared audiences.'}
-                      </div>
+                    <div className="flex items-baseline gap-2 my-5">
+                      <span className="text-2xl font-black text-slate-900 tabular-nums">
+                        {compliance.list.filter(i => !i.status).length}
+                      </span>
+                      <span className="text-xs font-bold text-slate-500">
+                        outstanding of {compliance.list.length}
+                      </span>
                     </div>
 
                     <div className="space-y-2 border-t pt-4">
@@ -856,6 +797,10 @@ export default function AnnualPlannerPage({ initialTab = 'dashboard', onNavigate
                           <span className={item.status ? 'text-slate-700' : 'text-slate-400'}>{item.label}</span>
                         </div>
                       ))}
+                    </div>
+
+                    <div className="text-xs text-slate-500 leading-relaxed border-t pt-3 mt-3">
+                      {conflicts.length ? `${conflicts.length} possible event overlap${conflicts.length === 1 ? '' : 's'} need review.` : 'No overlapping events found for shared audiences.'}
                     </div>
                   </div>
 

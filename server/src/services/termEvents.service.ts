@@ -6,13 +6,14 @@
  * holds a second, different copy of those two dates.
  */
 
+import type { Term } from '@prisma/client';
 import prisma from '../config/database';
 import { ApiError } from '../utils/error.util';
 import logger from '../utils/logger';
 
 interface TermLike {
   academicYear: number;
-  term: string;
+  term: Term;
   startDate: Date | string;
   endDate: Date | string;
   createdBy: string;

@@ -1,245 +1,300 @@
 /**
- * Super Admin Dashboard
- * System administration workspace for platform governance and operational control.
+ * SuperAdminDashboard — platform governance, four blocks.
+ *
+ * The previous version fetched the full school-metrics payload and rendered
+ * none of it, then spent eight cards on navigation that the sidebar already
+ * provides. This version answers the three questions a platform owner
+ * actually has on arrival:
+ *
+ *   1. Is the platform healthy?  — four counters
+ *   2. What needs my hand?       — the work queue, ranked
+ *   3. Where do I go?            — two short lists, not eight grids
+ *
+ * Design: flat 4px surfaces, no shadows, no rounded-xl. Matches
+ * SchoolAdminDashboard so the two admin roles read as one product.
  */
 
-import React, { useEffect, useState } from 'react';
-import { dashboardAPI } from '../../../../services/api';
-import { AppCard, EmptyState } from '@/design-system/components';
-import { DashboardSection, DashboardSectionControls, useDashboardSections } from './DashboardSections';
+import React, { useMemo } from 'react';
 import {
   Activity,
   AlertTriangle,
-  BarChart3,
+  ArrowRight,
   Building2,
   CircleDollarSign,
-  ClipboardCheck,
   DatabaseBackup,
-  FileText,
   GraduationCap,
   KeyRound,
-  Lock,
   MessageSquare,
   ServerCog,
-  Settings,
   ShieldCheck,
   UploadCloud,
   Users,
-  Wrench,
 } from 'lucide-react';
+import { AppCard } from '@/design-system/components';
+import { useModuleAccess } from '../../../../contexts/ModuleAccessContext';
+import { hasPageAccess } from '../../utils/appAccess';
 
-const SuperAdminDashboard = ({ learners = [], teachers = [], user, onNavigate }) => {
-  const [refreshing, setRefreshing] = useState(false);
-  const [metrics, setMetrics] = useState(null);
-  const [apiError, setApiError] = useState(null);
+const greeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+};
 
-  const userId = user?.id || user?.userId;
-  const sectionControls = useDashboardSections('super-admin', [
-    { id: 'institution-operations', label: 'Institution Operations', description: 'Complete school setup in operational order' },
-    { id: 'identity-access', label: 'Identity & Access', description: 'Users, roles, and security controls' },
-    { id: 'academic-oversight', label: 'Academic Oversight', description: 'Assessment, terms, and academic risk' },
-    { id: 'finance-oversight', label: 'Finance Oversight', description: 'Fee and accounting reporting' },
-    { id: 'super-admin-quick-actions', label: 'Quick Actions', description: 'Priority control shortcuts' },
-    { id: 'system-control', label: 'System Control', description: 'Settings, logs, backup, and maintenance' },
-    { id: 'system-reporting', label: 'System Reporting', description: 'Logs, audit trails, and operational visibility' },
-    { id: 'operations-insights', label: 'Operations Insights', description: 'Today\'s staff and learner-register overview' },
-  ]);
+const firstName = (user) => String(
+  user?.name || user?.firstName || user?.email?.split('@')[0] || 'there'
+).trim().split(/\s+/)[0];
 
-  const loadMetrics = async (filter = 'term') => {
-    try {
-      setRefreshing(true);
-      setApiError(null);
-      const response = await dashboardAPI.getAdminMetrics(filter);
-      if (response.success) setMetrics(response.data);
-      else setApiError(response.message || 'Failed to load dashboard data');
-    } catch (error) {
-      setApiError(error.message || 'Could not reach the server.');
-    } finally {
-      setRefreshing(false);
-    }
-  };
+/* ── Counter ──────────────────────────────────────────────────────────────── */
 
-  useEffect(() => {
-    loadMetrics('term');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
-
-  const operatorName = String(user?.name || user?.firstName || user?.email?.split('@')[0] || 'Super Admin').trim().split(' ')[0];
-
-  const quickActions = [
-    { label: 'System Control', icon: ShieldCheck, path: 'settings-system-control', color: '#1d4ed8', note: 'Sessions, cache, platform actions' },
-    { label: 'System Logs', icon: Activity, path: 'settings-system-logs', color: '#6366f1', note: 'Operational events and audit trails' },
-    { label: 'Data Upload', icon: UploadCloud, path: 'system-maintenance', color: '#10b981', note: 'Import learners, staff, parents, fees' },
-    { label: 'Academics', icon: GraduationCap, path: 'assess-summary-report', color: '#8b5cf6', note: 'Assessment and academic risk' },
-    { label: 'Users', icon: Users, path: 'settings-users', color: '#0f766e', note: 'Accounts, roles, access' },
-    { label: 'Backups', icon: DatabaseBackup, path: 'system-maintenance', color: '#f59e0b', note: 'Backup, restore, maintenance' },
-  ];
-
-  const toolGroups = {
-    system: [
-      { label: 'System Logs',    description: 'Review platform logs and operational events',      icon: Activity,      path: 'settings-system-logs'    },
-      { label: 'System Control', description: 'Force logout all users and flush server cache',     icon: ShieldCheck,   path: 'settings-system-control' },
-      { label: 'Backup & Restore', description: 'Control backup, restore, and reset workflows',   icon: DatabaseBackup,path: 'system-maintenance'       },
-      { label: 'System Settings', description: 'Manage core platform settings',                   icon: ServerCog,     path: 'settings-school'          },
-      { label: 'Branding',       description: 'Control school branding and public identity',      icon: Building2,     path: 'settings-branding'        },
-    ],
-    reporting: [
-      { label: 'Operations Insights', description: 'View today\'s staff clock-ins and learner-register completion', icon: ClipboardCheck, path: 'operations-insights' },
-      { label: 'System Logs', description: 'Review errors, access patterns, and server events', icon: Activity, path: 'settings-system-logs' },
-      { label: 'Audit Trail', description: 'Inspect administrative and finance-sensitive actions', icon: FileText, path: 'settings-system-logs' },
-      { label: 'Financial Reports', description: 'Open accounting reports and statements', icon: BarChart3, path: 'accounting-reports' },
-      { label: 'Academic Reports', description: 'Open summary assessment reporting', icon: GraduationCap, path: 'assess-summary-report' },
-    ],
-    academics: [
-      { label: 'Assessment Reports', description: 'Review academic performance and missing assessment signals', icon: BarChart3, path: 'assess-summary-report' },
-      { label: 'Academic Settings', description: 'Terms, grades, streams, and academic configuration', icon: GraduationCap, path: 'settings-academic' },
-      { label: 'Annual Planner', description: 'Open the yearly academic planning workspace', icon: Activity, path: 'annual-planner' },
-      { label: 'Timetable', description: 'Inspect academic scheduling and class allocations', icon: Wrench, path: 'timetable' },
-    ],
-    finance: [
-      { label: 'Fee Management', description: 'Review fee accounts, invoices, and balances', icon: CircleDollarSign, path: 'fees-overview' },
-      { label: 'Financial Reports', description: 'Open accounting reports and finance statements', icon: BarChart3, path: 'accounting-reports' },
-      { label: 'Collection Risk', description: 'Follow pending balances and collection exposure', icon: AlertTriangle, path: 'fees-overview' },
-      { label: 'Accounting Control', description: 'Open finance oversight and accounting tools', icon: ShieldCheck, path: 'accounting-reports' },
-    ],
-    identity: [
-      { label: 'User Management', description: 'Create and manage users across roles', icon: Users, path: 'settings-users' },
-      { label: 'Role Preview', description: 'Use role preview from the global role switcher', icon: KeyRound, path: 'dashboard' },
-      { label: 'Security Logs', description: 'Review user and system activity', icon: Lock, path: 'settings-system-logs' },
-      { label: 'Permissions', description: 'Audit access through role settings', icon: ShieldCheck, path: 'settings-users' },
-    ],
-    operations: [
-      { label: 'School Settings', description: 'Institution profile and operating settings', icon: Settings, path: 'settings-school' },
-      { label: 'Academic Settings', description: 'Terms, grades, and academic configuration', icon: GraduationCap, path: 'settings-academic' },
-      { label: 'Users & Roles', description: 'Create accounts and assign the right permissions', icon: KeyRound, path: 'settings-users' },
-      { label: 'Staff Directory', description: 'Staff profiles and HR access', icon: Users, path: 'hr-staff-profiles' },
-      { label: 'Data Upload', description: 'Import and verify learners, parents, staff, and fees', icon: UploadCloud, path: 'system-maintenance' },
-      { label: 'Communication', description: 'Configure messaging channels and AI workflow mode', icon: MessageSquare, path: 'settings-communication' },
-      { label: 'Fee Setup', description: 'Create fee types, structures, invoices, and balances', icon: CircleDollarSign, path: 'fees-overview' },
-      { label: 'Attendance', description: 'Confirm classes, registers, and presence workflows', icon: ClipboardCheck, path: 'attendance-daily' },
-    ],
-  };
-
-  const renderToolGrid = (tools) => (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {tools.map((tool) => (
-        <button
-          key={tool.label}
-          type="button"
-          onClick={() => onNavigate(tool.path)}
-          className="group rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-brand-purple/40 hover:bg-brand-purple/5 hover:shadow-md"
-        >
-          <div className="flex items-start gap-3">
-            <span className="rounded-lg bg-brand-purple/10 p-2 text-brand-purple transition group-hover:bg-brand-purple group-hover:text-white">
-              <tool.icon size={18} />
-            </span>
-            <span>
-              <span className="block text-sm font-extrabold text-slate-950">{tool.label}</span>
-              <span className="mt-1 block text-xs font-medium text-slate-500">{tool.description}</span>
-            </span>
-          </div>
-        </button>
-      ))}
-    </div>
-  );
-
-  const renderColoredQuickActions = () => (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {quickActions.map((action) => (
-        <button
-          key={action.label}
-          type="button"
-          onClick={() => onNavigate(action.path)}
-          className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99]"
-        >
-          <action.icon
-            size={18}
-            className="shrink-0 transition-transform duration-200 group-hover:scale-110"
-            style={{ color: action.color }}
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-extrabold text-slate-950">{action.label}</span>
-            <span className="mt-0.5 block text-xs font-semibold text-slate-500">{action.note}</span>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-
-
-
-  if (apiError && !metrics) {
-    return (
-      <EmptyState
-        icon={<AlertTriangle size={48} />}
-        title="Dashboard unavailable"
-        description={apiError}
-        action={{ label: 'Retry', onClick: () => loadMetrics('term') }}
-      />
-    );
-  }
-
-  if (refreshing && !metrics) {
-    return <div className="animate-pulse space-y-6"><div className="h-96 bg-gray-200 rounded-xl" /></div>;
-  }
+const Counter = ({ label, value, note, icon: Icon, onClick, tone = 'default' }) => {
+  const Wrapper = onClick ? 'button' : 'div';
+  const valueTone = tone === 'alert' ? 'text-rose-700' : 'text-slate-950';
 
   return (
-    <div className="min-h-screen bg-[var(--app-page-bg)] pb-24">
-      <div className="px-6 lg:px-10 pt-8 space-y-6 pb-10">
-        <DashboardSection id="institution-operations" controls={sectionControls}>
-          <AppCard title="Institution Operations" subtitle="Complete school setup in the recommended order">
-            {renderToolGrid(toolGroups.operations)}
-          </AppCard>
-        </DashboardSection>
-
-        <DashboardSection id="identity-access" controls={sectionControls}>
-          <AppCard title="Identity & Access" subtitle="Users, roles, security, and permission oversight">
-            {renderToolGrid(toolGroups.identity)}
-          </AppCard>
-        </DashboardSection>
-
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <DashboardSection id="academic-oversight" controls={sectionControls}>
-            <AppCard title="Academics" subtitle="Academic settings, assessment reporting, planning, and timetable">
-              {renderToolGrid(toolGroups.academics)}
-            </AppCard>
-          </DashboardSection>
-
-          <DashboardSection id="finance-oversight" controls={sectionControls}>
-            <AppCard title="Finances" subtitle="Fee management, accounting reports, and collection oversight">
-              {renderToolGrid(toolGroups.finance)}
-            </AppCard>
-          </DashboardSection>
-        </div>
-
-        <DashboardSection id="super-admin-quick-actions" controls={sectionControls}>
-          <AppCard title="Super Admin Quick Actions" subtitle="Colored shortcuts for the controls used most often">
-            {renderColoredQuickActions()}
-          </AppCard>
-        </DashboardSection>
-
-        <DashboardSection id="system-control" controls={sectionControls}>
-          <AppCard title="System Control" subtitle="Settings, logs, backups, and platform maintenance">
-            {renderToolGrid(toolGroups.system)}
-          </AppCard>
-        </DashboardSection>
-
-        <DashboardSection id="system-reporting" controls={sectionControls}>
-          <AppCard title="System Reporting" subtitle="Operational reporting, logs, audits, and oversight">
-            {renderToolGrid(toolGroups.reporting)}
-          </AppCard>
-        </DashboardSection>
-
-        <DashboardSection id="operations-insights" controls={sectionControls}>
-          <AppCard title="Operations Insights" subtitle="A glanceable daily picture of staff and student attendance">
-            {renderToolGrid([{ label: 'Attendance Insights', description: 'Staff groups and learner-register completion for today', icon: ClipboardCheck, path: 'operations-insights' }])}
-          </AppCard>
-        </DashboardSection>
-
-        <DashboardSectionControls {...sectionControls} />
+    <Wrapper
+      {...(onClick ? { type: 'button', onClick } : {})}
+      className={`flex flex-col justify-between rounded-[4px] border border-slate-200 bg-white p-3 text-left transition-colors ${
+        onClick ? 'hover:border-brand-purple/40 hover:bg-brand-purple/[0.03]' : ''
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-500">{label}</span>
+        {Icon && <Icon size={14} className="shrink-0 text-slate-400" />}
       </div>
-    </div>
+      <div className="mt-2">
+        <p className={`text-2xl font-black leading-none tracking-tight ${valueTone}`}>{value}</p>
+        {note && <p className="mt-1 truncate text-[11px] font-semibold text-slate-500">{note}</p>}
+      </div>
+    </Wrapper>
   );
 };
 
-export default SuperAdminDashboard;
+/* ── Destination list ─────────────────────────────────────────────────────── */
+
+const DestinationList = ({ items, onNavigate }) => (
+  <ul className="divide-y divide-slate-100">
+    {items.map((item) => (
+      <li key={item.label}>
+        <button
+          type="button"
+          onClick={() => onNavigate(item.path)}
+          className="group flex w-full items-center gap-3 py-2.5 text-left"
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] bg-slate-100 text-slate-600 transition-colors group-hover:bg-brand-purple group-hover:text-white">
+            <item.icon size={14} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-extrabold text-slate-950">{item.label}</span>
+            <span className="block truncate text-[11px] font-semibold text-slate-500">{item.note}</span>
+          </span>
+          <ArrowRight
+            size={13}
+            className="shrink-0 text-slate-300 transition-colors group-hover:text-brand-purple"
+          />
+        </button>
+      </li>
+    ))}
+  </ul>
+);
+
+/* ── Screen ───────────────────────────────────────────────────────────────── */
+
+export default function SuperAdminDashboard({ learners = [], teachers = [], user, onNavigate }) {
+  const { activeSlugs } = useModuleAccess();
+  const accessUser = useMemo(
+    () => ({ ...(user || {}), enabledApps: activeSlugs }),
+    [activeSlugs, user]
+  );
+
+  const canOpen = (page) => hasPageAccess(accessUser, page);
+  const go = (page) => (canOpen(page) ? () => onNavigate(page) : undefined);
+
+  const learnerCount = Array.isArray(learners) ? learners.length : 0;
+  const teacherCount = Array.isArray(teachers) ? teachers.length : 0;
+
+  // The work queue. Ordered by how much damage the item does if ignored.
+  const attention = [
+    {
+      label: 'Users & roles',
+      note: 'Accounts, permissions, and role assignment',
+      icon: KeyRound,
+      path: 'settings-users',
+    },
+    {
+      label: 'System logs',
+      note: 'Errors, access patterns, and audit trail',
+      icon: Activity,
+      path: 'settings-system-logs',
+    },
+    {
+      label: 'Data upload',
+      note: 'Import learners, staff, parents, and balances',
+      icon: UploadCloud,
+      path: 'system-maintenance',
+    },
+    {
+      label: 'Communication',
+      note: 'WhatsApp pairing, SMS, and AI workflow mode',
+      icon: MessageSquare,
+      path: 'settings-communication',
+    },
+  ];
+
+  const platform = [
+    {
+      label: 'System control',
+      note: 'Force logout, flush cache, platform actions',
+      icon: ShieldCheck,
+      path: 'settings-system-control',
+    },
+    {
+      label: 'Backup & restore',
+      note: 'Backup, restore, and maintenance workflows',
+      icon: DatabaseBackup,
+      path: 'system-maintenance',
+    },
+    {
+      label: 'School settings',
+      note: 'Institution profile and operating configuration',
+      icon: ServerCog,
+      path: 'settings-school',
+    },
+    {
+      label: 'Branding',
+      note: 'Public identity, logo, and theme',
+      icon: Building2,
+      path: 'settings-branding',
+    },
+  ];
+
+  const academics = [
+    {
+      label: 'Annual planner',
+      note: 'Terms, events, and the year at a glance',
+      icon: GraduationCap,
+      path: 'annual-planner',
+    },
+    {
+      label: 'Assessment reports',
+      note: 'Performance and missing-assessment signals',
+      icon: GraduationCap,
+      path: 'assess-summary-report',
+    },
+  ];
+
+  const finance = [
+    {
+      label: 'Fee management',
+      note: 'Invoices, balances, and collection exposure',
+      icon: CircleDollarSign,
+      path: 'fees-overview',
+    },
+    {
+      label: 'Accounting reports',
+      note: 'Ledger, statements, and finance oversight',
+      icon: CircleDollarSign,
+      path: 'accounting-reports',
+    },
+  ];
+
+  const pendingReview = 0; // reserved: approval queue count when wired
+
+  return (
+    <main className="min-h-[calc(100vh-80px)] bg-[#f6f8fc] px-3 py-4 pb-24 sm:px-5 lg:px-8 lg:pb-8">
+      <div className="mx-auto max-w-6xl space-y-4">
+
+        {/* Header */}
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-black tracking-tight text-slate-950 sm:text-xl">
+              {greeting()}, {firstName(user)}
+            </h1>
+            <p className="mt-1 text-xs font-semibold text-slate-600 sm:text-sm">
+              Platform governance — users, data, and system health
+            </p>
+          </div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            {new Date().toLocaleDateString('en-GB', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })}
+          </span>
+        </header>
+
+        {/* 1 — Four counters */}
+        <section aria-label="Platform figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Counter
+            label="Learners"
+            value={learnerCount.toLocaleString()}
+            note="In the loaded register"
+            icon={Users}
+            onClick={go('learners-list')}
+          />
+          <Counter
+            label="Staff"
+            value={teacherCount.toLocaleString()}
+            note="Teaching accounts"
+            icon={Users}
+            onClick={go('teachers-list')}
+          />
+          <Counter
+            label="Users"
+            value="Manage"
+            note="Accounts and role access"
+            icon={KeyRound}
+            onClick={go('settings-users')}
+          />
+          <Counter
+            label="Pending review"
+            value={String(pendingReview)}
+            note={pendingReview > 0 ? 'Awaiting your approval' : 'Nothing queued'}
+            icon={AlertTriangle}
+            tone={pendingReview > 0 ? 'alert' : 'default'}
+            onClick={go('settings-approvals')}
+          />
+        </section>
+
+        {/* 2 + 3 — Work queue and platform controls */}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <AppCard
+            title="Needs attention"
+            subtitle="The four controls worth checking first"
+            className="!rounded-[4px]"
+          >
+            <DestinationList items={attention} onNavigate={onNavigate} />
+          </AppCard>
+
+          <AppCard
+            title="Platform"
+            subtitle="System-level controls and configuration"
+            className="!rounded-[4px]"
+          >
+            <DestinationList items={platform} onNavigate={onNavigate} />
+          </AppCard>
+        </div>
+
+        {/* 4 — Two domain shortcuts */}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <AppCard
+            title="Academics"
+            subtitle="Planning and assessment oversight"
+            className="!rounded-[4px]"
+          >
+            <DestinationList items={academics} onNavigate={onNavigate} />
+          </AppCard>
+
+          <AppCard
+            title="Finance"
+            subtitle="Fees and accounting"
+            className="!rounded-[4px]"
+          >
+            <DestinationList items={finance} onNavigate={onNavigate} />
+          </AppCard>
+        </div>
+      </div>
+    </main>
+  );
+}
