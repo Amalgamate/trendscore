@@ -7,6 +7,68 @@
 -- against a database that already carries some of them. No data is touched.
 
 -- ---------------------------------------------------------------------------
+-- Enums
+--
+-- These were declared in schema.prisma but no earlier migration ever created
+-- them. A database built purely from migrations therefore lacks them, which
+-- only shows up when something first tries to use one - creating the table
+-- alone is not enough, the column type has to resolve.
+-- ---------------------------------------------------------------------------
+
+DO $$ BEGIN
+    CREATE TYPE "UnmatchedPaymentStatus" AS ENUM ('PENDING', 'RESOLVED', 'DISMISSED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "FineReason" AS ENUM ('OVERDUE', 'DAMAGED', 'LOST');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "FineStatus" AS ENUM ('UNPAID', 'PAID', 'WAIVED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "ChangelogType" AS ENUM ('FEATURE', 'FIX', 'IMPROVEMENT', 'SECURITY');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "FeePaymentStatus" AS ENUM ('PENDING', 'PARTIAL', 'PAID', 'OVERPAID', 'VOID');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- Enum values the schema relies on but no migration ever added. Production
+-- carries them because they were pushed straight onto the database; a database
+-- built only from migrations would reject the write.
+DO $$ BEGIN
+    ALTER TYPE "Grade" ADD VALUE IF NOT EXISTS 'FORM_1';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    ALTER TYPE "Grade" ADD VALUE IF NOT EXISTS 'FORM_2';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    ALTER TYPE "Grade" ADD VALUE IF NOT EXISTS 'FORM_3';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    ALTER TYPE "Grade" ADD VALUE IF NOT EXISTS 'FORM_4';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    ALTER TYPE "NotificationType" ADD VALUE IF NOT EXISTS 'WAIVER';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- Tables
 -- ---------------------------------------------------------------------------
 
