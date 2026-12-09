@@ -23,11 +23,24 @@ const FormativeAssessment = ({ learners }) => {
 
   const [viewMode, setViewMode] = useState('setup'); // 'setup' | 'assess' | 'review'
 
+  const grades = setup.grades || [];
+  const setSelectedGrade = setup.updateGrade;
+  const selectedGrade = setup.selectedGrade;
+  const setSelectedTerm = setup.updateTerm;
+  const selectedTerm = setup.selectedTerm;
+  const terms = setup.terms;
+  const academicYear = setup.academicYear;
+  const searchLearnerId = selection.selectedLearnerId;
+  const setSearchLearnerId = selection.selectLearner;
+
   // Curriculum-driven selection. `selectedArea` is the school's learning-area
   // name (kept for reporting and for the school timetable); the cascade
   // resolves it onto the matching KICD catalogue entry, and strand/sub-strand/
   // outcome are picked from the official design rather than typed by hand.
   const [selectedArea, setSelectedArea] = useState('');
+  // `selectedGrade` must be declared BEFORE this call — the cascade takes the
+  // grade as an argument, and referencing the binding inside its own temporal
+  // dead zone throws a ReferenceError that blanks the whole page.
   const curriculum = useCurriculumCascade(selectedGrade);
 
   const [assessmentTitle, setAssessmentTitle] = useState('');
@@ -41,16 +54,6 @@ const FormativeAssessment = ({ learners }) => {
   const [saving, setSaving] = useState(false);
   const [sendingWhatsApp, setSendingWhatsApp] = useState({});
   const [generatingAI, setGeneratingAI] = useState({});
-
-  const grades = setup.grades || [];
-  const setSelectedGrade = setup.updateGrade;
-  const selectedGrade = setup.selectedGrade;
-  const setSelectedTerm = setup.updateTerm;
-  const selectedTerm = setup.selectedTerm;
-  const terms = setup.terms;
-  const academicYear = setup.academicYear;
-  const searchLearnerId = selection.selectedLearnerId;
-  const setSearchLearnerId = selection.selectLearner;
 
   const filteredGrades = React.useMemo(() => {
     if (!teacherWorkload.isTeacher) return grades;
@@ -159,7 +162,14 @@ const FormativeAssessment = ({ learners }) => {
             term: selectedTerm,
             academicYear: academicYear,
             learningArea: selectedArea,
-            strand: strand
+            strand: strand,
+            // The save identifies a row by (learner, term, year, area, type,
+            // title), so the load must narrow the same way. Filtering on strand
+            // alone mixed different sub-strands and titles into one rating
+            // per learner, so re-entering one sub-strand overwrote another.
+            subStrand: subStrand || undefined,
+            title: assessmentTitle.trim() || undefined,
+            type: assessmentType
           });
 
           if (response.success && Array.isArray(response.data)) {
@@ -191,7 +201,7 @@ const FormativeAssessment = ({ learners }) => {
       };
       fetchData();
     }
-  }, [viewMode, selectedGrade, selectedTerm, selectedArea, strand, academicYear]);
+  }, [viewMode, selectedGrade, selectedTerm, selectedArea, strand, subStrand, assessmentTitle, assessmentType, academicYear]);
 
   const classLearners = learners?.filter(l =>
     l.grade === selectedGrade && (l.status === 'ACTIVE' || l.status === 'Active')
@@ -599,7 +609,7 @@ const FormativeAssessment = ({ learners }) => {
                          <div className="flex items-center justify-between">
                             <div className="flex items-center gap-4">
                                <div className="w-11 h-11 bg-gray-100 rounded-xl flex items-center justify-center text-xs font-semibold text-gray-600">
-                                  {learner.firstName[0]}{learner.lastName[0]}
+                                  {(learner.firstName || '').charAt(0)}{(learner.lastName || '').charAt(0)}
                                </div>
                                <div>
                                   <h5 className="text-sm font-semibold text-gray-900">{learner.firstName} {learner.lastName}</h5>

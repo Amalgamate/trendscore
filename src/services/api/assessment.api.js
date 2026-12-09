@@ -1,17 +1,35 @@
 import { fetchWithAuth, cachedFetch, cacheDel, cacheDelPrefix, TTL } from './core';
 import axiosInstance from './axiosConfig';
 
+/**
+ * Build a query string, dropping empty values.
+ *
+ * `new URLSearchParams({ strand: undefined })` produces the literal string
+ * "undefined", which the server then hands to `parseInt` -> NaN. Prisma rejects
+ * a NaN filter with a 500, and the calling screen swallows it in an empty
+ * catch — so the filter silently stops filtering instead of just being absent.
+ */
+const buildQuery = (params = {}) => {
+  const clean = {};
+  Object.keys(params).forEach((key) => {
+    const value = params[key];
+    if (value === undefined || value === null || value === '') return;
+    clean[key] = String(value);
+  });
+  return new URLSearchParams(clean).toString();
+};
+
 export const assessmentAPI = {
   createFormative: async (assessmentData) =>
     fetchWithAuth('/assessments/formative', { method: 'POST', body: JSON.stringify(assessmentData) }),
   recordFormativeBulk: async (bulkData) =>
     fetchWithAuth('/assessments/formative/bulk', { method: 'POST', body: JSON.stringify(bulkData) }),
   getFormativeAssessments: async (params = {}) => {
-    const queryString = new URLSearchParams(params).toString();
+    const queryString = buildQuery(params);
     return fetchWithAuth(`/assessments/formative${queryString ? `?${queryString}` : ''}`);
   },
   getFormativeByLearner: async (learnerId, params = {}) => {
-    const queryString = new URLSearchParams(params).toString();
+    const queryString = buildQuery(params);
     return fetchWithAuth(`/assessments/formative/learner/${learnerId}${queryString ? `?${queryString}` : ''}`);
   },
   deleteFormative: async (id) =>
