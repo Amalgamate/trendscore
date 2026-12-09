@@ -1972,6 +1972,15 @@ export class HRService {
             const notifTitle   = isClockin ? '🏫 Staff clocked in' : '🏫 Staff clocked out';
             const notifMessage = `${fullName} (${role}) clocked ${isClockin ? 'in' : 'out'} at ${timeStr}. ${statusTag}`;
 
+            // The notification row is PERSISTED, one per recipient, forever. The
+            // socket payload above carries the staff member's profile picture as
+            // a base64 data URI (multi-MB for a phone photo) and must NOT be
+            // copied into metadata: 537 such rows grew user_notifications to
+            // 1.75 GB, ~528 KB per row, for 70-character messages. The bell UI
+            // never reads profilePicture from metadata — only the live socket
+            // toast does — so drop it here and keep the write small.
+            const { profilePicture: _pic, ...notificationMeta } = payload;
+
             NotificationService.notifyRoles(
                 ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
                 {
@@ -1980,7 +1989,7 @@ export class HRService {
                     type:        params.isLate ? NotificationType.WARNING : NotificationType.INFO,
                     showAsPopup: true,
                     link:        '/app#/app#hr-attendance',
-                    metadata:    { ...payload, source: 'clock_event' }
+                    metadata:    { ...notificationMeta, source: 'clock_event' }
                 }
             ).catch(() => { /* non-critical */ });
 
@@ -2031,6 +2040,10 @@ export class HRService {
                 // Socket not ready — non-fatal
             }
 
+            // Same reasoning as emitClockEvent: never persist the base64 profile
+            // picture into a notification row. See the comment there.
+            const { profilePicture: _pic, ...notificationMeta } = payload;
+
             NotificationService.notifyRoles(
                 ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
                 {
@@ -2039,7 +2052,7 @@ export class HRService {
                     type:        NotificationType.WARNING,
                     showAsPopup: true,
                     link:        '/app#/app#hr-attendance',
-                    metadata:    { ...payload, source: 'presence_exit' }
+                    metadata:    { ...notificationMeta, source: 'presence_exit' }
                 }
             ).catch(() => { /* non-critical */ });
 
