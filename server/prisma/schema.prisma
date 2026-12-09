@@ -160,8 +160,9 @@ model User {
 
   // ── Performance indexes ─────────────────────────────────────────────────────────────────
   @@index([role, archived, status])
-  @@index([archived])
   @@index([status, archived])
+  // Admin user lists filter on archived alone; without this the whole table is scanned.
+  @@index([archived], map: "users_archived_idx")
   @@map("users")
 }
 
@@ -817,7 +818,8 @@ model Learner {
   @@index([grade, stream])
   @@index([status])
   @@index([grade, status, archived])
-  @@index([archived])
+  // Learner lists and class rosters exclude archived rows first; this covers that filter alone.
+  @@index([archived], map: "learners_archived_idx")
   @@map("learners")
 }
 
@@ -1207,8 +1209,8 @@ model FormativeAssessment {
   @@index([learningArea])
   @@index([learningAreaId])
   // Dashboard: count({ status:'DRAFT', archived:false })
-  @@index([status, archived])
-  @@index([archived])
+  @@index([status, archived], map: "formative_assessments_status_archived_idx")
+  @@index([archived], map: "formative_assessments_archived_idx")
   @@map("formative_assessments")
 }
 
@@ -1367,7 +1369,7 @@ model SummativeResult {
   @@index([status])
   @@index([testId, grade, marksObtained])
   // Dashboard groupBy({ testId }) filters archived:false
-  @@index([archived, testId])
+  @@index([archived, testId], map: "summative_results_archived_testId_idx")
   @@map("summative_results")
 }
 
@@ -1644,7 +1646,7 @@ model FeeInvoice {
   @@index([status])
   @@index([dueDate])
   // Composite indexes for dashboard & fee collection hot paths
-  @@index([archived, status])
+  @@index([archived, status], map: "fee_invoices_archived_status_idx")
   @@index([archived, transportBilled])
   @@map("fee_invoices")
 }
