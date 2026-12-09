@@ -202,7 +202,7 @@ async function resolveLearningAreaWithContext(input: LearningAreaContext): Promi
  */
 export const getFormativeAssessments = async (req: AuthRequest, res: Response) => {
   try {
-    const { grade, term, academicYear, learningArea, strand } = req.query;
+    const { grade, term, academicYear, learningArea, strand, subStrand, title, type } = req.query;
 
     const whereClause: any = { archived: false };
 
@@ -216,7 +216,14 @@ export const getFormativeAssessments = async (req: AuthRequest, res: Response) =
       };
     }
     if (term) whereClause.term = term;
-    if (academicYear) whereClause.academicYear = parseInt(academicYear as string);
+    if (academicYear) {
+      // A malformed year (e.g. the literal string "undefined" arriving from a
+      // query builder) parses to NaN, and Prisma rejects a NaN filter with a
+      // 500 that the calling screen swallows. Ignore an unparseable year
+      // rather than failing the whole request.
+      const parsedYear = parseInt(academicYear as string, 10);
+      if (Number.isFinite(parsedYear)) whereClause.academicYear = parsedYear;
+    }
     if (learningArea) {
       const resolvedArea = await resolveLearningAreaWithContext({
         learningArea: String(learningArea),
@@ -228,6 +235,15 @@ export const getFormativeAssessments = async (req: AuthRequest, res: Response) =
         : [{ learningArea: String(learningArea) }];
     }
     if (strand) whereClause.strand = strand;
+    // A formative row is identified by (learner, term, year, learning area,
+    // type, title). Filtering on `strand` alone pulls in assessments for OTHER
+    // sub-strands and other titles that happen to share the strand, and the
+    // screen then merges them all into one per-learner rating — so a teacher
+    // re-entering a different sub-strand saw the previous one's score and
+    // overwrote it. Filter on the same fields the save uses.
+    if (subStrand) whereClause.subStrand = subStrand;
+    if (title) whereClause.title = title;
+    if (type) whereClause.type = type;
 
     const assessments = await prisma.formativeAssessment.findMany({
       where: whereClause,
@@ -728,12 +744,21 @@ export const recordFormativeResultsBulk = async (req: AuthRequest, res: Response
             weight: a.weight != null ? Number(a.weight) : undefined,
             ...(a.learningAreaId ? { learningAreaId: String(a.learningAreaId) } : {}),
             // Re-entering an assessment with a different sub-strand/outcome set
-            // is a legitimate correction, so only overwrite when the client
-            // actually supplied curriculum data.
-            ...(a.curriculumSubStrandId ? { curriculumSubStrandId: String(a.curriculumSubStrandId) } : {}),
-            ...(Array.isArray(a.curriculumOutcomeIds) && a.curriculumOutcomeIds.length > 0
-              ? { curriculumOutcomeIds: a.curriculumOutcomeIds }
-              : {}),
+            // is a legitimate correction, so the curriculum link must be
+            // rewritten — including when the teacher CLEARS it.
+            //
+            // These used to be written only when truthy / non-empty, which
+            // meant unticking every outcome and re-saving left the previous
+            // sub-strand and outcome list on the row forever: the teacher could
+            // not correct a mis-linked assessment. The client always sends
+            // both fields (an empty array when nothing is selected), so write
+            // them unconditionally.
+            curriculumSubStrandId: a.curriculumSubStrandId
+              ? String(a.curriculumSubStrandId)
+              : null,
+            curriculumOutcomeIds: Array.isArray(a.curriculumOutcomeIds)
+              ? a.curriculumOutcomeIds
+              : [],
           } : {}, // If not owner, do nothing in update
           create: {
             learnerId: a.learnerId,
