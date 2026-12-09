@@ -8,6 +8,10 @@ build/
 dist/
 **/dist/
 **/build/
+# Scratch outDirs used for local build verification (vite --outDir build-*).
+# The sandbox trash shim cannot always remove these, so keep them out of git.
+build-verify*/
+build-check*/
 .next/
 out/
 public/build/
@@ -159,6 +163,12 @@ platform-console/billing-backups/
 server/.jest-cache/
 apps/*/build/
 apps/*/.dart_tool/
+
+# Local data exports. These contain real learner / invoice identifiers and must
+# never be committed — .ob-<year>-backup.json is a raw opening-balance dump.
+.ob-*.json
+*-backup.json
+SELFCHECKIN.md
 
 # Embedded SDKs / extracted toolchains inside .build-tools — never commit
 .build-tools/flutter/
