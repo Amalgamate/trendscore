@@ -21,7 +21,7 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
   const { showSuccess, showError } = useNotifications();
 
   // Use centralized hooks for assessment state management
-  const setup = useAssessmentSetup({ defaultTerm: 'TERM_1' });
+  const setup = useAssessmentSetup();
 
   // Use grades, terms, and selection from setup/selection hooks
   const grades = useMemo(() => setup.grades || [], [setup.grades]);

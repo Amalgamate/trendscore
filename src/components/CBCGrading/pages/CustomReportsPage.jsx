@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import api from '../../../services/api';
-import { getAcademicYearOptions, getCurrentAcademicYear, getCurrentTerm } from '../utils/academicYear';
+import { getAcademicYearOptions } from '../utils/academicYear';
+import useAcademicPeriod from '../hooks/useAcademicPeriod';
 import { useSchoolData } from '../../../contexts/SchoolDataContext';
 import ExcelJS from 'exceljs';
 import { ArrowLeft, FileSpreadsheet, Printer } from 'lucide-react';
@@ -82,8 +83,14 @@ const CustomReportsPage = ({ onNavigate, user, brandingSettings }) => {
   const { grades, streams, terms } = useSchoolData();
   const [grade, setGrade] = useState('');
   const [stream, setStream] = useState('');
-  const [term, setTerm] = useState(getCurrentTerm());
-  const [academicYear, setAcademicYear] = useState(getCurrentAcademicYear());
+  // Reports default to the school's active term, not to the browser's month —
+  // otherwise a January report run in December quietly targets Term 3.
+  const {
+    term,
+    academicYear,
+    setTerm,
+    setAcademicYear,
+  } = useAcademicPeriod();
   const [rankMode, setRankMode] = useState('TOP');
   const [rankCount, setRankCount] = useState(10);
   const [includeTies, setIncludeTies] = useState(true);

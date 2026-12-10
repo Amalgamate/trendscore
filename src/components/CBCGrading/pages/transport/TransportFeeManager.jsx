@@ -29,7 +29,8 @@ import {
 import api from '../../../../services/api';
 import { useNotifications } from '../../hooks/useNotifications';
 import usePageNavigation from '../../../../hooks/usePageNavigation';
-import { getCurrentAcademicYear, getDynamicAcademicYears } from '../../utils/academicYear';
+import useAcademicPeriod from '../../hooks/useAcademicPeriod';
+import { getDynamicAcademicYears } from '../../utils/academicYear';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -617,8 +618,16 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
   const [query, setQuery]             = useState('');
   const [filterRoute, setFilterRoute] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [selectedTerm, setSelectedTerm] = useState('TERM_1');
-  const [selectedYear, setSelectedYear] = useState(() => getCurrentAcademicYear());
+
+  // The transport roster must open on the school's active term (the same one
+  // the app header shows), not on the browser's calendar year. Billing starts
+  // in the active period, so any other default shows an empty, alarming roster.
+  const {
+    term: selectedTerm,
+    academicYear: selectedYear,
+    setTerm: setSelectedTerm,
+    setAcademicYear: setSelectedYear,
+  } = useAcademicPeriod();
 
   const availableYears = useMemo(() => {
     return getDynamicAcademicYears({

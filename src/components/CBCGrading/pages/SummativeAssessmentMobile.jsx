@@ -21,6 +21,7 @@ import { useTeacherWorkload } from '../hooks/useTeacherWorkload';
 import EmptyState from '../shared/EmptyState';
 import { cn } from '../../../utils/cn';
 import { getCurrentTerm } from '../utils/academicYear';
+import useAcademicPeriod from '../hooks/useAcademicPeriod';
 import { normalizeTestType } from '../utils/testType';
 import MobileBottomNav from '../dashboard/mobile/MobileBottomNav';
 import { ScoreUnlockPrompt } from '../../shared/ScoreUnlockPrompt';
@@ -307,8 +308,7 @@ const SummativeAssessmentMobile = ({
   const [resultsByTest, setResultsByTest] = useState({});
   const [learnersByGrade, setLearnersByGrade] = useState({});
   const [selectedTerm, setSelectedTerm] = useState(getCurrentTerm());
-  const [selectedType, setSelectedType] = useState(defaultType || 'all');
-  const [selectedClass, setSelectedClass] = useState(null);
+  const [selectedType, setSelectedType] = useState(defaultType || 'all');  const [selectedClass, setSelectedClass] = useState(null);
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedTestId, setSelectedTestId] = useState(initialTestId || '');
   // When multiple tests match a prefill, show a picker
@@ -337,6 +337,14 @@ const SummativeAssessmentMobile = ({
     setIsTemporarilyUnlocked(false);
     setShowUnlockPrompt(false);
   }, [selectedTestId]);
+
+  // Open on the school's active term rather than the calendar-derived one. The
+  // dashboard filters tests by term, so a mismatch showed an empty list.
+  const activePeriod = useAcademicPeriod();
+  useEffect(() => {
+    if (!activePeriod.ready) return;
+    setSelectedTerm((previous) => (previous === activePeriod.term ? previous : activePeriod.term));
+  }, [activePeriod.ready, activePeriod.term]);
 
   const canSeeTest = useCallback(
     (test) => {

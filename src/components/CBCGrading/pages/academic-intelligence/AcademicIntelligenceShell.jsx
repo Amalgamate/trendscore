@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bot,
@@ -11,7 +11,8 @@ import {
   Target,
   Users,
 } from 'lucide-react';
-import { getAcademicYearOptions, getCurrentAcademicYear, getCurrentTerm } from '../../utils/academicYear';
+import { getAcademicYearOptions } from '../../utils/academicYear';
+import useAcademicPeriod from '../../hooks/useAcademicPeriod';
 import { useAcademicAnalytics } from './useAcademicAnalytics';
 
 export const ACADEMIC_INTELLIGENCE_NAV = [
@@ -159,9 +160,11 @@ const AcademicIntelligenceShell = ({
   const childLearners = React.isValidElement(children) ? children.props?.learners : [];
   const classOptions = useMemo(() => getClassOptions(childLearners), [childLearners]);
   const pageFilters = useMemo(() => getFiltersForPage(activePage, filters, classOptions), [activePage, classOptions, filters]);
+  // Analysis defaults to the school's active term, not the calendar year.
+  const activePeriod = useAcademicPeriod();
   const [filterValues, setFilterValues] = useState({
-    year: String(getCurrentAcademicYear()),
-    term: getCurrentTerm(),
+    year: String(activePeriod.academicYear),
+    term: activePeriod.term,
     section: 'all',
     grade: 'all',
     classScope: 'all',
@@ -169,7 +172,19 @@ const AcademicIntelligenceShell = ({
     testType: 'all',
   });
 
+  // Adopt the active period when it resolves, unless the analyst changed it.
+  const userChangedPeriod = React.useRef(false);
+  useEffect(() => {
+    if (!activePeriod.ready || userChangedPeriod.current) return;
+    setFilterValues((current) => {
+      const nextYear = String(activePeriod.academicYear);
+      if (current.year === nextYear && current.term === activePeriod.term) return current;
+      return { ...current, year: nextYear, term: activePeriod.term };
+    });
+  }, [activePeriod.ready, activePeriod.academicYear, activePeriod.term]);
+
   const handleFilterChange = (key, value) => {
+    if (key === 'year' || key === 'term') userChangedPeriod.current = true;
     setFilterValues((current) => ({ ...current, [key]: value }));
   };
   const analytics = useAcademicAnalytics({ learners: childLearners, filters: filterValues });

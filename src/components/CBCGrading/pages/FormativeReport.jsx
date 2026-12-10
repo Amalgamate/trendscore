@@ -18,7 +18,7 @@ const FormativeReport = ({ learners, brandingSettings, user }) => {
   const { showSuccess, showError } = useNotifications();
 
   // Use centralized hooks for assessment state management
-  const setup = useAssessmentSetup({ defaultTerm: 'TERM_1' });
+  const setup = useAssessmentSetup();
   const selection = useLearnerSelection(learners || [], { status: ['ACTIVE', 'Active'] });
 
   // UI State

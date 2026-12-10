@@ -1133,7 +1133,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
   const { showSuccess, showError, showInfo, showToast, toastMessage, toastType, hideNotification } = useNotifications();
 
   // Use centralized hooks for assessment state management
-  const setup = useAssessmentSetup({ defaultTerm: getCurrentTerm() });
+  const setup = useAssessmentSetup();
 
   const initialReportType = getSummativeReportType(pageParams?.reportType);
   const [selectedType, setSelectedType] = useState(initialReportType);
@@ -1359,14 +1359,16 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
   // Local state for grade, stream, term selections (instead of relying on setup hook)
   const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedStream, setSelectedStream] = useState('');
-  const [selectedTerm, setSelectedTerm] = useState(getCurrentTerm());
+  const [selectedTerm, setSelectedTerm] = useState(() => setup.selectedTerm || getCurrentTerm());
 
   // Staged filter state - filters only apply when button is clicked
   const [stagedType, setStagedType] = useState(initialReportType);
   const [stagedGrade, setStagedGrade] = useState('');
   const [stagedStream, setStagedStream] = useState('');
-  const [stagedTerm, setStagedTerm] = useState(getCurrentTerm());
-  const [stagedAcademicYear, setStagedAcademicYear] = useState(getCurrentAcademicYear());
+  const [stagedTerm, setStagedTerm] = useState(() => setup.selectedTerm || getCurrentTerm());
+  const [stagedAcademicYear, setStagedAcademicYear] = useState(
+    () => setup.academicYear || getCurrentAcademicYear()
+  );
   const [stagedTestGroups, setStagedTestGroups] = useState([]);
   const [stagedTestIds, setStagedTestIds] = useState([]);
   const [stagedLearnerIds, setStagedLearnerIds] = useState([]);
@@ -1439,6 +1441,19 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
       setSelectedStream('');
     }
   }, [pageParams, reportParamsKey, setup]);
+
+  // Follow the school's active term unless the route pinned one. Without this
+  // the screen opens on the calendar-derived term while the header (and every
+  // invoice) is on the active one.
+  useEffect(() => {
+    if (pageParams?.term || pageParams?.academicYear) return;
+    if (!setup.selectedTerm) return;
+    setSelectedTerm((previous) => (previous === setup.selectedTerm ? previous : setup.selectedTerm));
+    setStagedTerm((previous) => (previous === setup.selectedTerm ? previous : setup.selectedTerm));
+    setStagedAcademicYear((previous) =>
+      previous === setup.academicYear ? previous : setup.academicYear
+    );
+  }, [setup.selectedTerm, setup.academicYear, pageParams?.term, pageParams?.academicYear]);
 
   // Dynamic learner fetching whenever grade or stream changes
   useEffect(() => {

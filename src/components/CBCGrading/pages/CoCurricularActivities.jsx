@@ -8,15 +8,22 @@ import { Plus, Save, User, Trophy, Edit2, Trash2, Award } from 'lucide-react';
 import { useNotifications } from '../hooks/useNotifications';
 import api from '../../../services/api';
 import SmartLearnerSearch from '../shared/SmartLearnerSearch';
-import { getCurrentAcademicYear } from '../utils/academicYear';
+import useAcademicPeriod from '../hooks/useAcademicPeriod';
 
 const CoCurricularActivities = ({ learners }) => {
   const { showSuccess, showError } = useNotifications();
 
+  // Activities are recorded against the school's active term, which is also
+  // what the report card renders.
+  const {
+    term: selectedTerm,
+    academicYear,
+    setTerm: setSelectedTerm,
+    setAcademicYear,
+  } = useAcademicPeriod();
+
   // Form state
   const [selectedLearnerId, setSelectedLearnerId] = useState('');
-  const [selectedTerm, setSelectedTerm] = useState('TERM_1');
-  const [academicYear, setAcademicYear] = useState(getCurrentAcademicYear());
   const [activities, setActivities] = useState([]);
 
   // New activity state

@@ -180,11 +180,11 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
   const { showSuccess, showError } = useNotifications();
 
   // Use centralized hooks for assessment state management
+  // Term/year are left unpinned so the screen follows the school's active term;
+  // grade/stream keep the operator's last-used values.
   const setup = useAssessmentSetup({
-    defaultTerm: localStorage.getItem('cbc_summative_appliedTerm') || 'TERM_1',
     defaultGrade: localStorage.getItem('cbc_summative_appliedGrade') || '',
     defaultStream: localStorage.getItem('cbc_summative_appliedStream') || '',
-    defaultAcademicYear: parseInt(localStorage.getItem('cbc_summative_appliedYear')) || getCurrentAcademicYear()
   });
   const teacherWorkload = useTeacherWorkload();
   const teacherCtx = useTeacherContext();
@@ -289,6 +289,17 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
     resetStagedLearningAreaAndTest();
   }, [normalizedDefaultTestType, resetStagedLearningAreaAndTest]);
 
+  // Adopt the school's active term until the operator applies their own filters.
+  // The staged values drive every lookup on this screen, so a stale persisted
+  // term (or the calendar fallback) made the marks grid open on a period with
+  // no exams. Once `applyFilters` runs, the operator's choice is respected.
+  const operatorPinnedPeriod = useRef(false);
+  useEffect(() => {
+    if (!setup.selectedTerm || operatorPinnedPeriod.current) return;
+    setStagedTerm(setup.selectedTerm);
+    setStagedAcademicYear(setup.academicYear);
+  }, [setup.selectedTerm, setup.academicYear]);
+
   // Persist staged filters and step
   useEffect(() => {
     localStorage.setItem('cbc_summative_stagedGrade', stagedGrade);
@@ -306,6 +317,8 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
   // Handler to apply filters when green button clicked
   const applyFilters = useCallback(() => {
     const testChanged = String(stagedTestId || '') !== String(selectedTestId || '');
+    // From here on the operator owns the period; stop syncing to the active term.
+    operatorPinnedPeriod.current = true;
 
     // Do not leave the previous test's learners visible while the new test is
     // being applied.  Apart from being confusing, that made it possible to

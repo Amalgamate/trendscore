@@ -5,15 +5,17 @@ import {
   Users,
 } from 'lucide-react';
 import { dashboardAPI } from '../../../services/api';
-import { getCurrentAcademicYear, getCurrentTerm } from '../utils/academicYear';
+import useAcademicPeriod from '../hooks/useAcademicPeriod';
 import { getLearnerGrade, getLearnerStream, groupLearners, uniqueCount } from './academic-intelligence/SimpleTablePage';
 import StatCard from '../shared/StatsCard';
 import SummaryReportPage from './reports/SummaryReportPage';
 
 const MobileAssessmentsDashboard = ({ learners = [], onNavigate }) => {
+  // Follow the school's active term; the dashboard aggregates are per period.
+  const activePeriod = useAcademicPeriod();
   const [filters, setFilters] = useState({
-    academicYear: getCurrentAcademicYear(),
-    term: getCurrentTerm(),
+    academicYear: activePeriod.academicYear,
+    term: activePeriod.term,
   });
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -44,6 +46,16 @@ const MobileAssessmentsDashboard = ({ learners = [], onNavigate }) => {
     loadDashboard();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.academicYear, filters.term]);
+
+  // Adopt the active term once it resolves, unless the user already changed it.
+  useEffect(() => {
+    if (!activePeriod.ready) return;
+    setFilters((current) =>
+      current.academicYear === activePeriod.academicYear && current.term === activePeriod.term
+        ? current
+        : { academicYear: activePeriod.academicYear, term: activePeriod.term }
+    );
+  }, [activePeriod.ready, activePeriod.academicYear, activePeriod.term]);
 
   const summary = dashboard?.summary || {};
   const go = (page) => () => onNavigate?.(page);

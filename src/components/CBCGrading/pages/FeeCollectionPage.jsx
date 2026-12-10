@@ -1222,8 +1222,19 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
     setSelectAllMatching(false);
   }, [statusFilter, termFilter, startDate, endDate, gradeFilter, paymentMethodFilter, searchLearnerId]);
 
-  const handleResetInvoices = () => {
+  const handleResetInvoices = async () => {
     setResetConfirmText('');
+    // Default the destructive reset to the school's active term rather than
+    // the calendar year — that is the period the operator is looking at.
+    try {
+      const termResp = await api.config.getActiveTermConfig();
+      const payload = termResp?.data ?? termResp ?? null;
+      if (payload?.term && payload?.academicYear) {
+        setResetScope({ academicYear: Number(payload.academicYear), term: payload.term });
+      }
+    } catch {
+      // Keep the existing scope when the config cannot be read.
+    }
     setShowResetModal(true);
   };
 

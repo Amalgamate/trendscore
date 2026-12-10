@@ -129,5 +129,17 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.js',
+    // Git worktrees carry their own copies of src/. Without this, a test run
+    // from the main checkout also executes the worktrees' tests against the
+    // main checkout's code and reports false failures.
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/dist-*/**',
+      '**/.worktrees/**',
+      '**/.kilo/**',
+      '**/.codex-*/**',
+      '**/.git/**',
+    ],
   },
 });
