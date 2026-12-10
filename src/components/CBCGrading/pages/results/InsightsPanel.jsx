@@ -51,12 +51,12 @@ function InsightCardItem({ insight, defaultExpanded }) {
               </span>
             )}
             {insight.severity === 'critical' && (
-              <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-800">
+              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-800">
                 Urgent
               </span>
             )}
             {insight.type === 'improvement' && insight.milestone && (
-              <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-emerald-200 text-emerald-800">
+              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-emerald-200 text-emerald-800">
                 Milestone
               </span>
             )}

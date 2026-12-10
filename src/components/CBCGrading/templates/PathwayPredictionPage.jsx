@@ -122,7 +122,7 @@ const PathwayPredictionPage = ({ data, brandColor = '#4a0404' }) => {
 
                     {/* Cluster bars - Compact Multi-colored Graph */}
                     <div className="space-y-3 bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                        <p className="text-[8px] font-semibold text-gray-400 uppercase tracking-[0.2em] mb-1">
+                        <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-[0.2em] mb-1">
                             Cluster Analysis
                         </p>
 
@@ -168,7 +168,7 @@ const PathwayPredictionPage = ({ data, brandColor = '#4a0404' }) => {
                             </div>
                         </div>
 
-                        <p className="text-[6px] text-gray-400 font-medium uppercase pt-1 border-t border-gray-100 mt-2">
+                        <p className="text-[9px] text-gray-400 font-medium uppercase pt-1 border-t border-gray-100 mt-2">
                             * Based on cluster averages
                         </p>
                     </div>
@@ -262,11 +262,11 @@ const PathwayPredictionPage = ({ data, brandColor = '#4a0404' }) => {
             <div className="mt-6 grid grid-cols-2 gap-10 pt-5 border-t border-gray-100">
                 <div className="text-center">
                     <div className="border-b border-gray-200 h-8 mb-1" />
-                    <p className="text-[8px] font-semibold text-gray-400 uppercase">Career Guidance Counselor</p>
+                    <p className="text-[9px] font-semibold text-gray-400 uppercase">Career Guidance Counselor</p>
                 </div>
                 <div className="text-center">
                     <div className="border-b border-gray-200 h-8 mb-1" />
-                    <p className="text-[8px] font-semibold text-gray-400 uppercase">Parent / Guardian Signature</p>
+                    <p className="text-[9px] font-semibold text-gray-400 uppercase">Parent / Guardian Signature</p>
                 </div>
             </div>
         </div>

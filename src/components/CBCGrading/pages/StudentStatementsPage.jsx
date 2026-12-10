@@ -642,7 +642,7 @@ const StudentStatementsPage = ({ parentMode = false, initialLearner = null, onNa
                   <img src={schoolInfo?.logoUrl || '/branding/logo.png'} alt="School Logo" className="max-w-full max-h-full object-contain" />
                 </div>
                 <div>
-                  <h1 className="text-3xl font-semibold text-blue-900 uppercase tracking-tight">{schoolInfo?.name}</h1>
+                  <h1 className="text-blue-900 uppercase tracking-tight text-heading font-semibold">{schoolInfo?.name}</h1>
                   {schoolInfo?.motto && <p className="text-blue-600 italic text-sm font-medium mt-1">"{schoolInfo.motto}"</p>}
                   <div className="mt-4 space-y-1 text-xs text-gray-500 font-semibold uppercase tracking-wider">
                     {schoolInfo?.address && <div className="flex items-center gap-2"><MapPin size={14} className="text-blue-500" /> {schoolInfo.address}</div>}

@@ -79,7 +79,7 @@ const LMSManager = ({ currentPage = 'lms-courses' }) => {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-900">Digital Learning Hub</h1>
+                    <h1 className="text-gray-900 text-heading font-semibold">Digital Learning Hub</h1>
                     <p className="text-gray-600">Learning Area courses, lesson materials and learner progress across PP1 – Grade 9</p>
                 </div>
                 {canCreateCourses && (

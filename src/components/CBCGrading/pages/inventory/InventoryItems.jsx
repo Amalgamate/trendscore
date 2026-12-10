@@ -78,26 +78,32 @@ const InventoryItems = () => {
     };
 
     return (
-        <div className="p-6">
-            <div className="flex justify-between items-center mb-6">
+        /* Gutter comes from the app shell (.app-layout-content) — see index.css.
+           No p-6 here, or the page would sit 3rem off the sidebar while the
+           Planner sits 1.5rem off it. */
+        <div>
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-800">Inventory Items</h1>
-                    <p className="text-gray-500 text-sm">Manage stock items, consumables and assets</p>
+                    <h1 className="text-gray-800 text-heading font-semibold">Inventory Items</h1>
+                    <p className="mt-1 text-gray-500 text-sm">Manage stock items, consumables and assets</p>
                 </div>
-                <div className="flex gap-3">
-                    <button onClick={() => setShowModal(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors">
-                        <Plus size={20} />
-                        <span>Add Item</span>
+                <div className="flex gap-2">
+                    <button
+                        onClick={() => setShowModal(true)}
+                        className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-blue-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+                    >
+                        <Plus size={16} />
+                        Add Item
                     </button>
-                    <button className="flex items-center gap-2 border border-blue-200 text-blue-600 px-4 py-2 rounded-lg hover:bg-blue-50 transition-colors">
-                        <Download size={20} />
-                        <span>Export</span>
+                    <button className="inline-flex h-10 items-center gap-2 rounded-[4px] border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-600 transition-colors hover:bg-blue-50">
+                        <Download size={16} />
+                        Export
                     </button>
                 </div>
             </div>
 
-            {/* Stats Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+            {/* Stats Overview — the reference KPI row for the whole app. */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
                 {[
                     { label: 'Total Items', value: items.length, icon: Package, color: 'blue' },
                     { label: 'Low Stock', value: items.filter(i => (i.quantity || 0) <= (i.minimumStock || 5)).length, icon: AlertTriangle, color: 'amber' },
@@ -112,26 +118,26 @@ const InventoryItems = () => {
             </div>
 
             {/* Filter Bar */}
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-wrap gap-4 items-center justify-between">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border border-slate-200 bg-white p-4">
                 <div className="relative flex-1 min-w-[300px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                     <input
                         type="text"
                         placeholder="Search by name, SKU or barcode..."
-                        className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                        className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-[4px] focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <div className="flex gap-3">
-                    <select className="px-4 py-2 border border-gray-200 rounded-lg outline-none bg-white text-gray-600 text-sm">
+                <div className="flex gap-2">
+                    <select className="h-10 rounded-[4px] border border-gray-200 bg-white px-3 text-sm text-gray-600 outline-none">
                         <option>All Categories</option>
                         <option>Stationery</option>
                         <option>Laboratory</option>
                         <option>Electronics</option>
                     </select>
-                    <button className="flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-gray-600 text-sm">
-                        <Filter size={18} />
+                    <button className="inline-flex h-10 items-center gap-2 rounded-[4px] border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-600 transition-colors hover:bg-gray-50">
+                        <Filter size={16} />
                         <span>Filters</span>
                     </button>
                 </div>
@@ -143,7 +149,7 @@ const InventoryItems = () => {
                     <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
                 </div>
             ) : items.length === 0 ? (
-                <div className="bg-white p-12 rounded-xl shadow-sm border border-gray-100 text-center text-gray-500">
+                <div className="border border-slate-200 bg-white p-12 text-center text-gray-500">
                     <Package size={48} className="mx-auto mb-4 opacity-20" />
                     <p>No inventory items found. Add your first item to get started.</p>
                 </div>

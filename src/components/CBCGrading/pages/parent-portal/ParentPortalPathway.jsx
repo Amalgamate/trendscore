@@ -218,7 +218,7 @@ function FamilyPreferencesForm({ childId }) {
           <select
             value={criteria.budgetBand}
             onChange={e => update('budgetBand', e.target.value)}
-            className="w-full rounded-lg border border-gray-200 text-[12px] py-1.5 px-2"
+            className="w-full rounded-lg border border-gray-200 text-xs py-1.5 px-2"
           >
             {BUDGET_BAND_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -229,7 +229,7 @@ function FamilyPreferencesForm({ childId }) {
           <select
             value={criteria.boardingPreference}
             onChange={e => update('boardingPreference', e.target.value)}
-            className="w-full rounded-lg border border-gray-200 text-[12px] py-1.5 px-2"
+            className="w-full rounded-lg border border-gray-200 text-xs py-1.5 px-2"
           >
             {BOARDING_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -242,7 +242,7 @@ function FamilyPreferencesForm({ childId }) {
             value={countiesInput}
             onChange={e => setCountiesInput(e.target.value)}
             placeholder="e.g. Nairobi, Kiambu, Nakuru"
-            className="w-full rounded-lg border border-gray-200 text-[12px] py-1.5 px-2"
+            className="w-full rounded-lg border border-gray-200 text-xs py-1.5 px-2"
           />
           <p className="text-[10px] text-gray-400 mt-0.5">Comma-separated</p>
         </div>
@@ -254,7 +254,7 @@ function FamilyPreferencesForm({ childId }) {
             value={criteria.faithPreference}
             onChange={e => update('faithPreference', e.target.value)}
             placeholder="e.g. Catholic, Muslim, no preference"
-            className="w-full rounded-lg border border-gray-200 text-[12px] py-1.5 px-2"
+            className="w-full rounded-lg border border-gray-200 text-xs py-1.5 px-2"
           />
         </div>
 
@@ -265,7 +265,7 @@ function FamilyPreferencesForm({ childId }) {
             onChange={e => update('notes', e.target.value)}
             rows={2}
             placeholder="Special needs, distance limits, non-negotiables…"
-            className="w-full rounded-lg border border-gray-200 text-[12px] py-1.5 px-2"
+            className="w-full rounded-lg border border-gray-200 text-xs py-1.5 px-2"
           />
         </div>
       </div>
@@ -564,7 +564,7 @@ function ChildPathwayCard({ child, onNavigate }) {
                             onChange={() => { setPreference(opt.value); setPrefSaved(false); setPrefError(null); }}
                             className="h-3.5 w-3.5 text-rose-600 focus:ring-rose-500"
                           />
-                          <span className="text-[12px] font-semibold text-gray-700">{opt.label}</span>
+                          <span className="text-xs font-semibold text-gray-700">{opt.label}</span>
                         </label>
                       ))}
                     </div>

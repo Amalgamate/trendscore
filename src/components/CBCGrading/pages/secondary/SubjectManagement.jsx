@@ -193,7 +193,7 @@ const SubjectManagement = () => {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-gray-900">Subject Catalog</h1>
+            <h1 className="text-gray-900 text-heading font-semibold">Subject Catalog</h1>
             <Pill className="bg-indigo-50 text-indigo-800 border-indigo-200">Secondary</Pill>
           </div>
           <p className="mt-1 text-sm font-medium text-gray-600">

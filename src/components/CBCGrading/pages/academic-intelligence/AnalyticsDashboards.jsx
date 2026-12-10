@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { dashboardAPI } from '../../../../services/api';
+import { MetricCard } from '../../../../design-system/components';
 import {
   filterLearnersByAcademicFilters,
   getLearnerGrade,
@@ -39,29 +40,6 @@ const formatScore = (value) => (value === null || value === undefined ? 'N/A' : 
 const ProgressBar = ({ value = 0, tone = 'bg-violet-600', track = 'bg-slate-100' }) => (
   <div className={`h-2 w-full rounded-full ${track}`}>
     <div className={`h-2 rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
-  </div>
-);
-
-const StatCard = ({ icon: Icon, title, value, helper, cardClass, progress, tone }) => (
-  <div className={`relative min-h-[128px] overflow-hidden p-5 text-white shadow-sm ${cardClass}`}>
-    <div className="relative z-10 flex items-start justify-between gap-4">
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-bold uppercase leading-tight tracking-[0.18em] text-white/70">{title}</p>
-        <p className="mt-3 text-4xl font-black leading-none tracking-tight text-white">{value}</p>
-        <p className="mt-2 truncate text-[11px] font-semibold leading-snug text-white/70">{helper}</p>
-      </div>
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-white/30 bg-white/20 text-white/90">
-        <Icon size={19} strokeWidth={2.4} />
-      </div>
-    </div>
-    {progress !== undefined && (
-      <div className="relative z-10 mt-5">
-        <ProgressBar value={progress} tone={tone} track="bg-white/25" />
-      </div>
-    )}
-    <div className="pointer-events-none absolute -bottom-5 -right-5 text-white/10">
-      <Icon size={96} strokeWidth={1} />
-    </div>
   </div>
 );
 
@@ -278,38 +256,37 @@ const AnalyticsDashboards = ({ learners = [], academicFilters = {}, analytics })
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={Users}
-          title="Learners in Scope"
+      {/* Summary KPIs — solid platform blocks. The two scored cards carry the
+          percentage as their sub-line instead of a bar; the bar was the only
+          progress indicator in the module and read as a different component. */}
+      <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+        <MetricCard
+          tone="navy"
+          icon={<Users size={18} strokeWidth={2.2} />}
+          label="Learners in Scope"
           value={summary.learners ?? fallback.learnerList.length}
-          helper={`${fallback.sections || 0} sections - ${fallback.streams || 0} streams`}
-          cardClass="bg-[#172554]"
+          sub={`${fallback.sections || 0} sections · ${fallback.streams || 0} streams`}
         />
-        <StatCard
-          icon={BarChart3}
-          title="Mean Score"
+        <MetricCard
+          tone="teal"
+          icon={<BarChart3 size={18} strokeWidth={2.2} />}
+          label="Mean Score"
           value={formatScore(mean)}
-          helper={`${scoredRecords} scored records`}
-          cardClass="bg-[#0F766E]"
-          progress={mean || 0}
-          tone="bg-white"
+          sub={`${scoredRecords} scored records`}
         />
-        <StatCard
-          icon={GraduationCap}
-          title="Subject Coverage"
+        <MetricCard
+          tone="forest"
+          icon={<GraduationCap size={18} strokeWidth={2.2} />}
+          label="Subject Coverage"
           value={summary.subjects ?? fallback.summary.subjectCount ?? 0}
-          helper={`${summary.tests ?? 0} tests configured`}
-          cardClass="bg-[#1B5E20]"
+          sub={`${summary.tests ?? 0} tests configured`}
         />
-        <StatCard
-          icon={Target}
-          title="Learners Needing Attention"
+        <MetricCard
+          tone="crimson"
+          icon={<Target size={18} strokeWidth={2.2} />}
+          label="Needing Attention"
           value={summary.atRiskLearners ?? atRiskRows.length}
-          helper={`${summary.pendingEntries ?? 0} missing result entries`}
-          cardClass="bg-[#C2410C]"
-          progress={summary.markEntryCompletionRate || 0}
-          tone="bg-white"
+          sub={`${summary.pendingEntries ?? 0} missing result entries`}
         />
       </div>
 

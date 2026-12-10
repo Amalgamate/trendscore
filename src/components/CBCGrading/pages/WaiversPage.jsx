@@ -84,7 +84,7 @@ const WaiversPage = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-medium text-[#002C60] flex items-center gap-2">
+          <h1 className="text-[#002C60] flex items-center gap-2 text-heading font-semibold">
             <Gift className="text-[#00A09D]" />
             Fee Waiver Management
           </h1>

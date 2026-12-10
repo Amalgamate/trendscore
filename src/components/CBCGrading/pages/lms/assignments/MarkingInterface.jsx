@@ -282,7 +282,7 @@ export default function MarkingInterface({
   // ── Render loading state ───────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-7xl">
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
             <div className="lg:col-span-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-6">
@@ -300,7 +300,7 @@ export default function MarkingInterface({
   // ── Render error state ─────────────────────────────────────────────────────
   if (!assignment || submissions.length === 0) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-7xl">
           <button
             type="button"
@@ -328,7 +328,7 @@ export default function MarkingInterface({
   const rubricTotal = calculateRubricTotal();
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-7xl space-y-4">
         {/* ── Header ── */}
         <div className="flex items-center justify-between">

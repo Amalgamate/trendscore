@@ -248,7 +248,7 @@ export default function AssignmentDetail({ assignmentId, onNavigate, user, pageP
   // ── Render loading state ───────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-6xl space-y-5">
           <SkeletonHeader />
           <SkeletonStats />
@@ -260,7 +260,7 @@ export default function AssignmentDetail({ assignmentId, onNavigate, user, pageP
   // ── Render error state ─────────────────────────────────────────────────────
   if (!assignment) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-6xl">
           <EmptyState
             icon={XCircle}
@@ -275,7 +275,7 @@ export default function AssignmentDetail({ assignmentId, onNavigate, user, pageP
   }
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-6xl space-y-5">
 
         {/* ── Header card ── */}
@@ -317,7 +317,7 @@ export default function AssignmentDetail({ assignmentId, onNavigate, user, pageP
               <BookOpen size={20} />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-bold text-gray-950 dark:text-gray-50">{assignment.title}</h1>
+              <h1 className="text-gray-950 dark:text-gray-50 text-heading font-semibold">{assignment.title}</h1>
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
                 <StatusPill status={assignment.status} />
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 text-xs font-semibold">

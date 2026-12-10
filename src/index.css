@@ -93,6 +93,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Weight cap — the second half of the rule.
+ *
+ * tailwind.config.js already remaps font-bold/extrabold/black to 600, which
+ * covers every utility class. This block catches the tail that Tailwind
+ * cannot reach: inline `style={{ fontWeight: 800 }}` and raw CSS files
+ * (ClassDetailPage.css, TimetablePage.css, …).
+ *
+ * `!important` is required here, not stylistic: an inline style has no
+ * cascade priority of its own, so without it `fontWeight: 900` would beat
+ * any plain stylesheet rule. The `font-weight: 800` selector list is the
+ * cheap way to catch the common cases without matching every element.
+ */
+@layer base {
+  h1, h2, h3, h4, h5, h6,
+  strong, b, th,
+  .font-bold, .font-extrabold, .font-black {
+    font-weight: 600 !important;
+  }
+}
+
+/*
+ * Leading for the arbitrary pixel sizes.
+ *
+ * 2,966 call sites use `text-[10px]`-style utilities (1,730 at 10px alone).
+ * Tailwind gives an arbitrary size no line-height, so those elements fall
+ * back to the inherited value — a 10px label and a 13px table cell end up
+ * with the same leading, and the text looks uneven from page to page. That
+ * is the real difference between the inbox and the dashboard, not the size.
+ *
+ * These selectors set leading per rendered size so an arbitrary size behaves
+ * like the equivalent scale token. Sizes not on the scale are rejected by the
+ * guard test in src/utils/typographyScale.test.js. Preferred path remains
+ * `text-caption` / `text-body` / … — this is a compatibility net, not the
+ * target state.
+ *
+ * `.leading-*` overrides are NOT blocked here on purpose: `leading-none` on a
+ * 30px KPI number is correct. It is wrong on body text, and the way to catch
+ * that is review, not a blanket rule — see docs/design-system/typography.md.
+ */
+@layer utilities {
+  .text-\[9px\]   { line-height: 1.4; }
+  .text-\[9\.5px\] { line-height: 1.45; }
+  .text-\[10px\]  { line-height: 1.45; }
+  .text-\[10\.5px\] { line-height: 1.45; }
+  .text-\[11px\]  { line-height: 1.45; }
+  .text-\[11\.5px\] { line-height: 1.5; }
+  .text-\[12px\]  { line-height: 1.5; }
+  .text-\[13px\]  { line-height: 1.5; }
+  .text-\[14px\]  { line-height: 1.55; }
+  .text-\[16px\]  { line-height: 1.6; }
+  .text-\[18px\]  { line-height: 1.4; }
+  .text-\[20px\]  { line-height: 1.4; }
+  .text-\[22px\]  { line-height: 1.3; }
+  .text-\[24px\]  { line-height: 1.3; }
+  .text-\[30px\]  { line-height: 1.2; }
+}
+
+
 @layer base {
   body {
     @apply antialiased leading-relaxed;
@@ -171,6 +230,21 @@
     padding-right: var(--app-gutter-x);
   }
 
+  /*
+   * THE CONTENT SPACING CONTRACT
+   *
+   * Padding, not margin. The shell (`<main>` → this div) owns the gutter; pages
+   * own nothing. That is deliberate: a page that forgets its margin still gets
+   * breathing space, whereas a page that forgets its padding silently sticks to
+   * the sidebar — which is exactly what the Inbox did.
+   *
+   * Consequence for page authors: do NOT add `p-6` / `px-4 sm:px-6` to a page
+   * root. It doubles the gutter. Panels inside the page are free to use padding.
+   *
+   *   --app-content-top-gap  2rem  above the page (clears the header rule)
+   *   --app-gutter-x         1.5rem left/right, all breakpoints
+   *   --app-gutter-y         1.5rem below the page
+   */
   .app-layout-content {
     width: 100%;
     max-width: var(--app-content-max-width);
@@ -185,17 +259,43 @@
     padding-top: var(--app-content-top-gap) !important;
   }
 
+  /*
+   * Full-bleed canvas — for screens that draw their own chrome edge to edge
+   * (Inbox split pane, notification center).
+   *
+   * It removes the *outer* padding only. The gutter moves inward as a token so
+   * the page can inset its own header/body rather than inheriting nothing: the
+   * previous `padding: 0` was the bug that put the Inbox flush against the
+   * sidebar. A page opts in to the inner gutter with `.app-bleed-gutter` (or by
+   * reading the token) — the default is now inset, not flush.
+   */
   .app-layout-content--edge-to-edge {
     width: 100%;
     max-width: none;
     min-height: 100%;
     padding: 0;
+    --app-bleed-gutter: var(--app-gutter-x);
   }
 
+  .app-bleed-gutter {
+    padding-left: var(--app-bleed-gutter, var(--app-gutter-x));
+    padding-right: var(--app-bleed-gutter, var(--app-gutter-x));
+  }
+
+  /*
+   * Sticky sub-navigation that spans the shell gutter.
+   *
+   * Negates the top and side padding so a tab bar / submenu strip sits flush
+   * against the header, then `app-layout-row` re-applies the identical gutter to
+   * its contents. Both sides read from the same two tokens, so the strip lines
+   * up with the page below it at every breakpoint. Keep this pair in sync — a
+   * hardcoded `-mx-6` here is how these bars drifted before.
+   */
   .module-tab-nav-shell {
     margin-top: calc(var(--app-content-top-gap) * -1);
     margin-left: calc(var(--app-gutter-x) * -1);
     margin-right: calc(var(--app-gutter-x) * -1);
+    margin-bottom: var(--app-gutter-y);
   }
 
   .horizontal-menu-shell {
@@ -473,7 +573,7 @@
 
 body {
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--bg-primary);

@@ -81,7 +81,7 @@ const StudentReportsPage = ({ learners: initialLearners = [] }) => {
   };
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-7xl space-y-5">
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -89,7 +89,7 @@ const StudentReportsPage = ({ learners: initialLearners = [] }) => {
               <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700"><FileText size={22} /></span>
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.22em] text-slate-500">Student Management</p>
-                <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">Student Reports</h1>
+                <h1 className="mt-1 tracking-tight text-slate-950 text-heading font-semibold">Student Reports</h1>
               </div>
             </div>
             <button type="button" onClick={downloadCsv} disabled={!filtered.length} className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-black text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40">

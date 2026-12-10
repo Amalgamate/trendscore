@@ -418,7 +418,7 @@ const CareerExplorer = ({ user, onNavigate }) => {
         <p className="text-white/60 text-[11px] font-semibold uppercase tracking-wider mb-0.5 flex items-center gap-1.5">
           <Compass size={11} /> Career Explorer
         </p>
-        <h1 className="text-white text-2xl font-black">What careers fit me?</h1>
+        <h1 className="text-white text-heading font-semibold">What careers fit me?</h1>
         <p className="text-white/60 text-[11px] mt-1">Based on your pathway recommendation and interests.</p>
       </div>
 

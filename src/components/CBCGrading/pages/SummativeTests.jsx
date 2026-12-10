@@ -740,7 +740,7 @@ const SummativeTests = ({ onNavigate, defaultTestType = null }) => {
                                 <div className="flex items-center justify-center gap-4">
                                   <div className="flex flex-col items-center">
                                     <span className="text-[11px] font-semibold text-brand-teal leading-none">{data.tests.length}</span>
-                                    <span className="text-[7px] text-brand-teal/60 font-semibold uppercase tracking-tight mt-1">Published</span>
+                                    <span className="text-[9px] text-brand-teal/60 font-semibold uppercase tracking-tight mt-1">Published</span>
                                   </div>
                                 </div>
                               </td>
@@ -783,20 +783,20 @@ const SummativeTests = ({ onNavigate, defaultTestType = null }) => {
                                           <div>
                                             <p className="text-[11px] font-medium text-slate-800">{test.learningArea}</p>
                                             <div className="flex items-center gap-2 mt-0.5">
-                                              <span className="text-[8px] text-slate-400 font-semibold uppercase tracking-widest">{formatTestTypeLabel(test.testType || 'ASSESSMENT')}</span>
+                                              <span className="text-[9px] text-slate-400 font-semibold uppercase tracking-widest">{formatTestTypeLabel(test.testType || 'ASSESSMENT')}</span>
                                               <span className="w-1 h-1 rounded-full bg-slate-200" />
-                                              <span className="text-[8px] text-slate-500 font-medium uppercase tracking-tight">{test.totalMarks} Marks</span>
+                                              <span className="text-[9px] text-slate-500 font-medium uppercase tracking-tight">{test.totalMarks} Marks</span>
                                               {test.weight !== 1 && (
                                                 <>
                                                   <span className="w-1 h-1 rounded-full bg-slate-200" />
-                                                  <span className="text-[8px] text-brand-purple font-medium uppercase tracking-tight">Weight: {test.weight}x</span>
+                                                  <span className="text-[9px] text-brand-purple font-medium uppercase tracking-tight">Weight: {test.weight}x</span>
                                                 </>
                                               )}
                                             </div>
                                           </div>
                                         </div>
                                         <div className="flex items-center gap-4">
-                                          <div className={`px-2 py-0.5 rounded-full text-[8px] font-semibold uppercase tracking-widest ${['Published', 'PUBLISHED'].includes(test.status) ? 'bg-brand-teal/10 text-brand-teal' : 'bg-orange-100 text-orange-600'}`}>
+                                          <div className={`px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-widest ${['Published', 'PUBLISHED'].includes(test.status) ? 'bg-brand-teal/10 text-brand-teal' : 'bg-orange-100 text-orange-600'}`}>
                                             {test.status}
                                           </div>
 

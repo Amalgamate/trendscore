@@ -127,7 +127,7 @@ const ExpenseManager = () => {
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-800 tracking-tight text-brand-purple">Expense Management</h1>
+                    <h1 className="text-gray-800 tracking-tight text-brand-purple text-heading font-semibold">Expense Management</h1>
                     <p className="text-gray-500 text-sm italic">Track and categorize school spending</p>
                 </div>
                 <div className="flex gap-3">

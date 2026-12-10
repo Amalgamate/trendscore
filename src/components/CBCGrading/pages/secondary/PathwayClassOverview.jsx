@@ -243,7 +243,7 @@ function ClassRow({ cls, onDrill, junior }) {
                     ['Open interventions', senior.interventions?.open || 0],
                     ['Escalated', senior.interventions?.escalated || 0],
                     ['Pathway mismatch', senior.pathwayMismatch || 0],
-                  ].map(([label, value]) => <div key={label} className="rounded-lg bg-gray-50 p-2"><p className="text-[8px] font-black uppercase tracking-wider text-gray-400">{label}</p><p className="mt-0.5 text-sm font-black text-gray-800">{value}</p></div>)}
+                  ].map(([label, value]) => <div key={label} className="rounded-lg bg-gray-50 p-2"><p className="text-[9px] font-black uppercase tracking-wider text-gray-400">{label}</p><p className="mt-0.5 text-sm font-black text-gray-800">{value}</p></div>)}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {[['Track distribution', senior.tracks], ['Combination distribution', senior.combinations]].map(([label, values]) => <div key={label} className="rounded-lg border border-gray-100 p-2"><p className="text-[9px] font-black uppercase text-gray-400">{label}</p><div className="mt-1 space-y-1">{Object.entries(values || {}).length === 0 ? <p className="text-[10px] text-gray-400">No records yet</p> : Object.entries(values).map(([name, count]) => <div key={name} className="flex justify-between gap-2 text-[10px]"><span className="truncate text-gray-600">{name}</span><b>{count}</b></div>)}</div></div>)}

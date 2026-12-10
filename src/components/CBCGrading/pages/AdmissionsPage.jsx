@@ -736,7 +736,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
   }
 
   return (
-    <div className="space-y-6 px-4 sm:px-6 lg:px-8">
+    <div className="space-y-6">
       <div className="max-w-4xl mx-auto">
         <div className="border-b border-gray-100 pb-4 mb-6 flex justify-between items-end">
           <div>

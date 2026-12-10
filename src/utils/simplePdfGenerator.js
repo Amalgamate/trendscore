@@ -61,7 +61,7 @@ const BULK_CONCURRENCY = 3;
 
 /**
  * Wait for all document fonts to load before capturing.
- * Prevents the "fallback font" bug where Poppins/Inter haven't loaded yet.
+ * Prevents the "fallback font" bug where the webfont hasn't loaded yet.
  */
 const waitForFonts = () =>
   document.fonts?.ready ?? Promise.resolve();

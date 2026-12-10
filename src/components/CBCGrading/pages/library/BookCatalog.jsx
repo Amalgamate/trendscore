@@ -310,7 +310,7 @@ const BookCatalog = () => {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-slate-900">Book Catalog</h1>
+          <h1 className="text-slate-900 text-heading font-semibold">Book Catalog</h1>
           <p className="text-sm text-slate-500 mt-0.5">{pagination.total} title{pagination.total !== 1 ? 's' : ''} registered</p>
         </div>
         <button onClick={() => { setEditingBook(null); setShowModal(true); }}

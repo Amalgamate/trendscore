@@ -179,7 +179,7 @@ const SelfProfilePage = ({ user: initialUser, onNavigate, onLogout, backTarget =
   };
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-5xl space-y-5">
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -192,7 +192,7 @@ const SelfProfilePage = ({ user: initialUser, onNavigate, onLogout, backTarget =
           </button>
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-brand-purple">Account</p>
-            <h1 className="text-2xl font-bold text-gray-950 sm:text-3xl">My Profile</h1>
+            <h1 className="text-gray-950 text-heading font-semibold">My Profile</h1>
           </div>
         </div>
 

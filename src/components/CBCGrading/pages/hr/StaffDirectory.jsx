@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-    Search, Filter, Edit2, Download, Mail, Phone,
+    Search, Filter, Edit2, Mail, Phone,
     Shield, Banknote, ArrowLeft, Plus, Trash2,
-    CheckCircle2, AlertCircle, X, ChevronDown,
-    Building2, CreditCard, User, FileText, Layers,
+    CheckCircle2, AlertCircle,
+    Building2, CreditCard, FileText, Layers,
     DollarSign
 } from 'lucide-react';
 import { hrAPI } from '../../../../services/api';
@@ -23,7 +23,7 @@ const validatePhone = (phone) => {
 const StatusBadge = ({ status }) => {
     const colors = { ACTIVE:'bg-green-100 text-green-700', INACTIVE:'bg-gray-100 text-gray-600', SUSPENDED:'bg-red-100 text-red-700' };
     return (
-        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase ${colors[status]||'bg-gray-100 text-gray-600'}`}>
+        <span className={`px-2.5 py-0.5 rounded-full text-caption font-medium uppercase ${colors[status]||'bg-gray-100 text-gray-600'}`}>
             {status}
         </span>
     );
@@ -136,7 +136,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
     ];
 
     const inputClass = (field) =>
-        `w-full px-3 py-2 bg-gray-50 border rounded-xl text-sm outline-none transition-all focus:bg-white focus:ring-2 focus:ring-brand-teal/30 ${
+        `w-full px-3 py-2 bg-gray-50 border rounded-[4px] text-sm outline-none transition-all focus:bg-white focus:ring-2 focus:ring-brand-teal/30 ${
             errors[field] ? 'border-red-400 bg-red-50' : 'border-gray-200 focus:border-brand-teal'
         }`;
 
@@ -169,7 +169,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                     </div>
                 </div>
                 <button onClick={handleSave} disabled={saving}
-                    className="px-5 py-2.5 bg-brand-teal text-white rounded-xl font-medium text-sm flex items-center gap-2 hover:bg-brand-teal/90 transition-all disabled:opacity-60 shadow-lg shadow-teal-100">
+                    className="px-5 py-2.5 bg-brand-teal text-white rounded-[4px] font-medium text-sm flex items-center gap-2 hover:bg-brand-teal/90 transition-all disabled:opacity-60 shadow-lg shadow-teal-100">
                     {saving ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <CheckCircle2 size={16}/>}
                     Save Changes
                 </button>
@@ -177,7 +177,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
 
             {/* Toast */}
             {toast && (
-                <div className={`fixed top-4 right-4 z-[100] flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl text-sm font-medium animate-in slide-in-from-top duration-300
+                <div className={`fixed top-4 right-4 z-[100] flex items-center gap-3 px-5 py-3 rounded-[4px] shadow-2xl text-sm font-medium animate-in slide-in-from-top duration-300
                     ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
                     {toast.type === 'error' ? <AlertCircle size={16}/> : <CheckCircle2 size={16}/>}
                     {toast.msg}
@@ -185,17 +185,17 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
             )}
 
             {/* Tabs */}
-            <div className="flex gap-1 bg-gray-100 p-1 rounded-2xl mb-6">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-[4px] mb-6">
                 {tabs.map(({ id, label, icon: Icon }) => (
                     <button key={id} onClick={() => setActiveTab(id)}
-                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl font-medium text-xs transition-all ${
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-[4px] font-medium text-xs transition-all ${
                             activeTab === id ? 'bg-white text-brand-teal shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
                         <Icon size={14}/> <span className="hidden sm:inline">{label}</span>
                     </button>
                 ))}
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-100 p-6">
+            <div className="bg-white rounded-[4px] border border-gray-100 p-6">
                 {/* ── Statutory & Bank ── */}
                 {activeTab === 'statutory' && (
                     <div className="space-y-6">
@@ -219,7 +219,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
 
                         {/* Phone validation callout */}
                         {staff.phone && !validatePhone(staff.phone) && (
-                            <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
+                            <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-[4px]">
                                 <AlertCircle size={16} className="text-amber-500 flex-shrink-0 mt-0.5"/>
                                 <div>
                                     <p className="text-sm font-medium text-amber-800">Invalid phone on record</p>
@@ -273,7 +273,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <p className="text-sm text-gray-500">Per-month recurring allowances added on top of basic salary.</p>
-                            <button onClick={addAllowance} className="flex items-center gap-2 px-4 py-2 bg-brand-teal text-white rounded-xl font-medium text-sm hover:bg-brand-teal/90 transition-all">
+                            <button onClick={addAllowance} className="flex items-center gap-2 px-4 py-2 bg-brand-teal text-white rounded-[4px] font-medium text-sm hover:bg-brand-teal/90 transition-all">
                                 <Plus size={15}/> Add Allowance
                             </button>
                         </div>
@@ -286,12 +286,12 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                         ) : (
                             <div className="space-y-3">
                                 {allowances.map((item, idx) => (
-                                    <div key={idx} className={`grid grid-cols-12 gap-3 items-end p-4 rounded-2xl border transition-all ${
+                                    <div key={idx} className={`grid grid-cols-12 gap-3 items-end p-4 rounded-[4px] border transition-all ${
                                         item._saved ? 'border-emerald-200 bg-emerald-50/30' : item._dirty ? 'border-amber-200 bg-amber-50/30' : 'border-gray-100 bg-gray-50/50'}`}>
                                         <div className="col-span-3">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Type</label>
                                             <select value={item.type} onChange={e => updateAllowance(idx, 'type', e.target.value)}
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none">
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none">
                                                 {ALLOWANCE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                                             </select>
                                         </div>
@@ -299,27 +299,27 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Label</label>
                                             <input value={item.label} onChange={e => updateAllowance(idx, 'label', e.target.value)}
                                                 placeholder="e.g. House Allowance"
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
                                         </div>
                                         <div className="col-span-3">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Amount (KES)</label>
                                             <input type="number" value={item.amount} onChange={e => updateAllowance(idx, 'amount', Number(e.target.value))}
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
                                         </div>
                                         <div className="col-span-2 flex gap-2 justify-end">
                                             <button onClick={() => saveAllowance(idx, item)}
-                                                className="p-2 bg-brand-teal text-white rounded-xl hover:bg-brand-teal/90 transition-all" title="Save">
+                                                className="p-2 bg-brand-teal text-white rounded-[4px] hover:bg-brand-teal/90 transition-all" title="Save">
                                                 <CheckCircle2 size={15}/>
                                             </button>
                                             <button onClick={() => removeAllowance(idx, item)}
-                                                className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-100 transition-all" title="Remove">
+                                                className="p-2 bg-red-50 text-red-500 rounded-[4px] hover:bg-red-100 transition-all" title="Remove">
                                                 <Trash2 size={15}/>
                                             </button>
                                         </div>
                                     </div>
                                 ))}
                                 {allowances.length > 0 && (
-                                    <div className="flex justify-between items-center px-4 py-3 bg-blue-50 rounded-xl text-sm">
+                                    <div className="flex justify-between items-center px-4 py-3 bg-blue-50 rounded-[4px] text-sm">
                                         <span className="text-blue-700 font-medium">Total monthly allowances</span>
                                         <span className="font-medium text-blue-900">KES {fmt(allowances.reduce((s, a) => s + Number(a.amount||0), 0))}</span>
                                     </div>
@@ -334,7 +334,7 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <p className="text-sm text-gray-500">Custom deductions (loans, SACCO, advances) applied after statutory deductions.</p>
-                            <button onClick={addDeduction} className="flex items-center gap-2 px-4 py-2 bg-brand-teal text-white rounded-xl font-medium text-sm hover:bg-brand-teal/90 transition-all">
+                            <button onClick={addDeduction} className="flex items-center gap-2 px-4 py-2 bg-brand-teal text-white rounded-[4px] font-medium text-sm hover:bg-brand-teal/90 transition-all">
                                 <Plus size={15}/> Add Deduction
                             </button>
                         </div>
@@ -347,12 +347,12 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                         ) : (
                             <div className="space-y-3">
                                 {deductions.map((item, idx) => (
-                                    <div key={idx} className={`grid grid-cols-12 gap-3 items-end p-4 rounded-2xl border transition-all ${
+                                    <div key={idx} className={`grid grid-cols-12 gap-3 items-end p-4 rounded-[4px] border transition-all ${
                                         item._saved ? 'border-emerald-200 bg-emerald-50/30' : item._dirty ? 'border-amber-200 bg-amber-50/30' : 'border-gray-100 bg-gray-50/50'}`}>
                                         <div className="col-span-2">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Type</label>
                                             <select value={item.type} onChange={e => updateDeduction(idx, 'type', e.target.value)}
-                                                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none">
+                                                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none">
                                                 {DEDUCTION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                                             </select>
                                         </div>
@@ -360,29 +360,29 @@ const HRProfileEditor = ({ staff, onCancel, onSaved }) => {
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Label</label>
                                             <input value={item.label} onChange={e => updateDeduction(idx, 'label', e.target.value)}
                                                 placeholder="e.g. Equity SACCO"
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none"/>
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none"/>
                                         </div>
                                         <div className="col-span-2">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Amount</label>
                                             <input type="number" value={item.amount} onChange={e => updateDeduction(idx, 'amount', Number(e.target.value))}
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none"/>
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none"/>
                                         </div>
                                         <div className="col-span-2">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-1">Months</label>
                                             <input type="number" min={0} value={item.totalMonths||0} onChange={e => updateDeduction(idx, 'totalMonths', Number(e.target.value))}
                                                 placeholder="0 = ∞"
-                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm outline-none"/>
+                                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-[4px] text-sm outline-none"/>
                                         </div>
                                         <div className="col-span-1 flex items-center justify-center pt-4">
                                             <span className="text-xs text-gray-400 text-center">{item.monthsApplied||0}/{item.totalMonths||'∞'}</span>
                                         </div>
                                         <div className="col-span-2 flex gap-1.5 justify-end">
                                             <button onClick={() => saveDeduction(idx, item)}
-                                                className="p-2 bg-brand-teal text-white rounded-xl hover:bg-brand-teal/90 transition-all">
+                                                className="p-2 bg-brand-teal text-white rounded-[4px] hover:bg-brand-teal/90 transition-all">
                                                 <CheckCircle2 size={14}/>
                                             </button>
                                             <button onClick={() => removeDeduction(idx, item)}
-                                                className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-100 transition-all">
+                                                className="p-2 bg-red-50 text-red-500 rounded-[4px] hover:bg-red-100 transition-all">
                                                 <Trash2 size={14}/>
                                             </button>
                                         </div>
@@ -426,19 +426,19 @@ const TaxPreview = ({ salary, exempt }) => {
     const net = salary - totalDed;
 
     return (
-        <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-5 text-white">
-            <p className="text-xs font-medium text-slate-400 uppercase tracking-widest mb-4">2024 Tax Preview (Basic Salary only)</p>
+        <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-[4px] p-5 text-white">
+            <p className="text-label font-medium text-slate-400 uppercase tracking-widest mb-4">2024 Tax Preview (Basic Salary only)</p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-4">
                 {[['Gross', salary], ['PAYE', -paye], ['NSSF', -nssf], ['SHIF', -shif], ['Housing Levy', -levy], ['Net Pay', net]].map(([label, val]) => (
-                    <div key={label} className={`p-3 rounded-xl ${label==='Net Pay' ? 'bg-brand-teal/20 border border-brand-teal/40' : 'bg-white/5'}`}>
-                        <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">{label}</p>
-                        <p className={`text-lg font-medium mt-0.5 ${label==='Net Pay' ? 'text-brand-teal' : val < 0 ? 'text-red-400' : 'text-white'}`}>
+                    <div key={label} className={`p-3 rounded-[4px] ${label==='Net Pay' ? 'bg-brand-teal/20 border border-brand-teal/40' : 'bg-white/5'}`}>
+                        <p className="text-caption text-slate-400 font-medium uppercase tracking-wide">{label}</p>
+                        <p className={`text-body-lg font-semibold mt-0.5 ${label==='Net Pay' ? 'text-brand-teal' : val < 0 ? 'text-red-400' : 'text-white'}`}>
                             {val < 0 ? '-' : ''}KES {fmt(Math.abs(val))}
                         </p>
                     </div>
                 ))}
             </div>
-            <p className="text-[10px] text-slate-500">* Preview excludes allowances and custom deductions. Final payslip will reflect all components.</p>
+            <p className="text-caption text-slate-500">* Preview excludes allowances and custom deductions. Final payslip will reflect all components.</p>
         </div>
     );
 };
@@ -492,14 +492,14 @@ const StaffDirectory = () => {
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-900">Staff Directory</h1>
+                    <h1 className="text-gray-900 text-heading font-semibold">Staff Directory</h1>
                     <p className="text-gray-500 text-sm">View and manage HR profiles for all employees.</p>
                 </div>
             </div>
 
             {/* Data quality warning */}
             {invalidPhones.length > 0 && (
-                <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-2xl">
+                <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-[4px]">
                     <AlertCircle size={18} className="text-amber-500 flex-shrink-0 mt-0.5"/>
                     <div>
                         <p className="text-sm font-medium text-amber-800">{invalidPhones.length} staff with invalid phone numbers</p>
@@ -511,14 +511,14 @@ const StaffDirectory = () => {
             )}
 
             {/* Filters */}
-            <div className="bg-white p-4 rounded-2xl border border-gray-100 flex flex-col md:flex-row gap-3">
+            <div className="bg-white p-4 rounded-[4px] border border-gray-100 flex flex-col md:flex-row gap-3">
                 <div className="flex-1 relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16}/>
                     <input type="text" placeholder="Search by name, email or Staff ID…"
-                        className="w-full pl-9 pr-4 py-2 bg-gray-50 border-none rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"
+                        className="w-full pl-9 pr-4 py-2 bg-gray-50 border-none rounded-[4px] text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"
                         value={searchTerm} onChange={e => setSearchTerm(e.target.value)}/>
                 </div>
-                <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-200">
+                <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-[4px] border border-gray-200">
                     <Filter size={14} className="text-gray-400"/>
                     <select className="bg-transparent border-none focus:ring-0 text-sm font-medium text-gray-700"
                         value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
@@ -528,7 +528,7 @@ const StaffDirectory = () => {
             </div>
 
             {/* Table */}
-            <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+            <div className="bg-white rounded-[4px] border border-gray-100 overflow-hidden">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left">
                         <thead className="border-b border-gray-100">
@@ -577,10 +577,10 @@ const StaffDirectory = () => {
                                             </td>
                                             <td className="px-5 py-4">
                                                 <div className="flex items-center gap-2">
-                                                    <a href={`tel:${member.phone}`} className={`p-1.5 rounded-lg transition-all ${phoneInvalid ? 'bg-amber-100 text-amber-500' : 'bg-gray-100 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10'}`} title={phoneInvalid ? `Invalid: ${member.phone}` : member.phone}>
+                                                    <a href={`tel:${member.phone}`} className={`p-1.5 rounded-[4px] transition-all ${phoneInvalid ? 'bg-amber-100 text-amber-500' : 'bg-gray-100 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10'}`} title={phoneInvalid ? `Invalid: ${member.phone}` : member.phone}>
                                                         <Phone size={13}/>
                                                     </a>
-                                                    <a href={`mailto:${member.email}`} className="p-1.5 bg-gray-100 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-lg transition-all">
+                                                    <a href={`mailto:${member.email}`} className="p-1.5 bg-gray-100 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-[4px] transition-all">
                                                         <Mail size={13}/>
                                                     </a>
                                                 </div>
@@ -597,12 +597,12 @@ const StaffDirectory = () => {
                                             <td className="px-5 py-4">
                                                 <div className="flex items-center gap-2">
                                                     {missingData && (
-                                                        <span className="px-2 py-0.5 bg-amber-50 text-amber-600 text-[10px] font-medium rounded-full border border-amber-200">
+                                                        <span className="px-2 py-0.5 bg-amber-50 text-amber-600 text-caption font-medium rounded-full border border-amber-200">
                                                             Incomplete
                                                         </span>
                                                     )}
                                                     <button onClick={() => setEditingStaff(member)}
-                                                        className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-xl transition-all">
+                                                        className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-[4px] transition-all">
                                                         <Edit2 size={15}/>
                                                     </button>
                                                 </div>

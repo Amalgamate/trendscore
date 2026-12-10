@@ -131,7 +131,7 @@ const ProfileSettingsModal = ({ isOpen, onClose, user, onUpdate }) => {
                 onChange={handleFileChange}
               />
             </div>
-            <p className="mt-3 text-[12px] font-medium text-slate-400">Click camera to change photo</p>
+            <p className="mt-3 text-xs font-medium text-slate-400">Click camera to change photo</p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

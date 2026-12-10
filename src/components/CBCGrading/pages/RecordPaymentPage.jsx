@@ -213,7 +213,7 @@ const RecordPaymentPage = ({ invoice, initialMode, returnPage }) => {
 
       {/* Page Header */}
       <div className="bg-green-600 rounded-2xl px-8 py-6 text-white shadow-lg">
-        <h1 className="text-2xl font-medium">Record Payment</h1>
+        <h1 className="text-heading font-semibold">Record Payment</h1>
         <p className="text-green-100 text-sm mt-1">{invoice.invoiceNumber}</p>
       </div>
 

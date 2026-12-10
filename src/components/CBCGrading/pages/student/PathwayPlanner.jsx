@@ -199,7 +199,7 @@ function GrowthTips({ tips = [] }) {
   return (
     <ul className="space-y-1.5">
       {tips.map((tip, i) => (
-        <li key={i} className="flex items-start gap-2 text-[12px] text-gray-700">
+        <li key={i} className="flex items-start gap-2 text-xs text-gray-700">
           <Star size={11} className="flex-shrink-0 mt-0.5 text-amber-400" aria-hidden="true" />
           <span>{tip}</span>
         </li>
@@ -522,7 +522,7 @@ const PathwayPlanner = ({ user, onNavigate, brandingSettings }) => {
             <p className="text-white/60 text-[11px] font-semibold uppercase tracking-wider mb-0.5">
               My Future
             </p>
-            <h1 className="text-white text-2xl font-black">Pathway Planner</h1>
+            <h1 className="text-white text-heading font-semibold">Pathway Planner</h1>
             {grade && (
               <p className="text-white/60 text-[11px] mt-1">
                 {String(grade).replace('GRADE_', 'Grade ').replace('GRADE', 'Grade ')}
@@ -662,7 +662,7 @@ const PathwayPlanner = ({ user, onNavigate, brandingSettings }) => {
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 flex items-center gap-1.5">
                     <Lightbulb size={11} aria-hidden="true" /> Why this pathway?
                   </p>
-                  <p className="text-[12px] text-gray-700 leading-relaxed">{recommendation.justification}</p>
+                  <p className="text-xs text-gray-700 leading-relaxed">{recommendation.justification}</p>
                 </div>
               )}
 
@@ -733,7 +733,7 @@ const PathwayPlanner = ({ user, onNavigate, brandingSettings }) => {
             {juniorCombinations.length === 0 ? <p className="text-xs text-gray-400">Combination reference data is not available yet.</p> : (
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">{juniorCombinations.map((combo) => <label key={combo.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${selectedComboId === combo.id ? 'border-violet-300 bg-violet-50' : 'border-gray-200'}`}><input type="radio" name="junior-combination" checked={selectedComboId === combo.id} onChange={() => setSelectedComboId(combo.id)} className="mt-1 text-violet-600" /><div><p className="text-xs font-black text-gray-900">{combo.name}</p><p className="text-[10px] text-gray-500">{combo.pathway?.name} › {combo.track?.name}</p><div className="mt-1 flex flex-wrap gap-1">{(combo.items || []).map((item) => <span key={item.id || item.officialLearningArea?.id} className="rounded-full bg-white px-2 py-0.5 text-[9px] font-bold text-gray-600">{item.officialLearningArea?.officialName}</span>)}</div></div></label>)}</div>
             )}
-            {combinationImpact?.careers?.length > 0 && <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3"><p className="text-[10px] font-black uppercase text-indigo-700">Career door analysis</p><div className="mt-2 space-y-1">{combinationImpact.careers.map((item) => <div key={item.career.id} className="flex justify-between gap-2 rounded-lg bg-white p-2"><div><p className="text-[10px] font-bold text-gray-800">{item.career.title}</p><p className="text-[9px] text-gray-500">{item.explanation}</p></div><span className={`h-fit rounded-full px-2 py-0.5 text-[8px] font-black ${item.classification.includes('SUPPORTS') ? 'bg-emerald-100 text-emerald-700' : item.classification === 'MAY_RESTRICT' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{item.classification.replaceAll('_', ' ')}</span></div>)}</div></div>}
+            {combinationImpact?.careers?.length > 0 && <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3"><p className="text-[10px] font-black uppercase text-indigo-700">Career door analysis</p><div className="mt-2 space-y-1">{combinationImpact.careers.map((item) => <div key={item.career.id} className="flex justify-between gap-2 rounded-lg bg-white p-2"><div><p className="text-[10px] font-bold text-gray-800">{item.career.title}</p><p className="text-[9px] text-gray-500">{item.explanation}</p></div><span className={`h-fit rounded-full px-2 py-0.5 text-[9px] font-black ${item.classification.includes('SUPPORTS') ? 'bg-emerald-100 text-emerald-700' : item.classification === 'MAY_RESTRICT' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{item.classification.replaceAll('_', ' ')}</span></div>)}</div></div>}
             <button type="button" onClick={() => goToStep(journeySteps.findIndex((step) => step.id === 'careers'))} className="w-full rounded-xl border border-violet-200 bg-violet-50 py-2 text-[11px] font-black text-violet-700">Return to Career Studio</button>
           </section>
         )}

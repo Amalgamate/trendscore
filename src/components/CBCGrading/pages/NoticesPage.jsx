@@ -599,7 +599,7 @@ const NoticesPage = ({ initialTab, onNavigate }) => {
             <Bell size={24} className="text-slate-700" />
           </div>
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Notices & Announcements</h1>
+            <h1 className="text-slate-900 text-heading font-semibold">Notices & Announcements</h1>
             <p className="text-sm text-slate-600">Manage school communications and announcements</p>
           </div>
         </div>

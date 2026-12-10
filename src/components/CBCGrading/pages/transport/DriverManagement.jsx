@@ -307,7 +307,7 @@ const DriverManagement = () => {
           <div className="flex items-center gap-2 mb-1">
             <span className="text-[10px] font-semibold uppercase tracking-widest text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">Transport</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
+          <h1 className="tracking-tight flex items-center gap-3 text-heading font-semibold">
             <UserCheck className="text-blue-600" size={28} />
             Driver Management
           </h1>

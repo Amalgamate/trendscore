@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
     FileText, Upload, Download, Search,
     Trash2, Eye, Filter, FolderOpen,
-    CheckCircle, AlertCircle, Loader2, RefreshCw
+    CheckCircle, Loader2, RefreshCw
 } from 'lucide-react';
 import { documentsAPI } from '../../../../services/api';
 
@@ -104,17 +104,17 @@ const StaffDocuments = () => {
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-900">Staff Document Center</h1>
+                    <h1 className="text-gray-900 text-heading font-semibold">Staff Document Center</h1>
                     <p className="text-gray-500">Secure storage for employee contracts, IDs and certifications.</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button onClick={fetchDocuments} className="p-2 text-gray-500 hover:text-brand-teal hover:bg-brand-teal/10 rounded-xl transition-all" title="Refresh">
+                    <button onClick={fetchDocuments} className="p-2 text-gray-500 hover:text-brand-teal hover:bg-brand-teal/10 rounded-[4px] transition-all" title="Refresh">
                         <RefreshCw size={18} />
                     </button>
                     <button
                         onClick={() => fileInputRef.current?.click()}
                         disabled={uploading}
-                        className="flex items-center gap-2 px-6 py-2.5 bg-brand-teal text-white rounded-xl font-medium text-sm shadow-lg shadow-teal-100 hover:bg-brand-teal/90 transition-all disabled:opacity-60"
+                        className="flex items-center gap-2 px-6 py-2.5 bg-brand-teal text-white rounded-[4px] font-medium text-sm shadow-lg shadow-teal-100 hover:bg-brand-teal/90 transition-all disabled:opacity-60"
                     >
                         {uploading ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
                         {uploading ? 'Uploading…' : 'Upload Document'}
@@ -128,19 +128,19 @@ const StaffDocuments = () => {
                     <button
                         key={type}
                         onClick={() => setTypeFilter(prev => prev === type ? 'ALL' : type)}
-                        className={`bg-white p-4 rounded-2xl border shadow-sm hover:border-brand-teal/40 transition-all text-left group ${
+                        className={`bg-white p-4 rounded-[4px] border shadow-sm hover:border-brand-teal/40 transition-all text-left group ${
                             typeFilter === type ? 'border-brand-teal/60 bg-brand-teal/5' : 'border-gray-100'
                         }`}
                     >
                         <div className="flex items-center gap-3">
-                            <div className={`p-2 rounded-lg transition-colors ${
+                            <div className={`p-2 rounded-[4px] transition-colors ${
                                 typeFilter === type ? 'text-brand-teal bg-brand-teal/10' : 'bg-gray-50 text-gray-400 group-hover:text-brand-teal group-hover:bg-brand-teal/10'
                             }`}>
                                 <FolderOpen size={20} />
                             </div>
                             <div>
                                 <h3 className="text-sm font-medium text-gray-700">{type.replace('_', ' ')}</h3>
-                                <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wider">{countByType(type)} files</p>
+                                <p className="text-caption text-gray-400 font-medium uppercase tracking-wider">{countByType(type)} files</p>
                             </div>
                         </div>
                     </button>
@@ -148,20 +148,20 @@ const StaffDocuments = () => {
             </div>
 
             {/* Search and Table */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="bg-white rounded-[4px] border border-gray-100 shadow-sm overflow-hidden">
                 <div className="p-4 border-b border-gray-50 flex flex-col md:flex-row gap-4">
                     <div className="flex-1 relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                         <input
                             type="text"
                             placeholder="Search by filename or staff name..."
-                            className="w-full pl-10 pr-4 py-2 bg-gray-50 border-none rounded-xl text-sm"
+                            className="w-full pl-10 pr-4 py-2 bg-gray-50 border-none rounded-[4px] text-sm"
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                         />
                     </div>
                     {typeFilter !== 'ALL' && (
-                        <button onClick={() => setTypeFilter('ALL')} className="flex items-center gap-2 px-3 py-1.5 bg-brand-teal/10 text-brand-teal rounded-xl text-xs font-medium hover:bg-brand-teal/20 transition-colors">
+                        <button onClick={() => setTypeFilter('ALL')} className="flex items-center gap-2 px-3 py-1.5 bg-brand-teal/10 text-brand-teal rounded-[4px] text-xs font-medium hover:bg-brand-teal/20 transition-colors">
                             <Filter size={14} /> {typeFilter} <span className="ml-1 text-brand-teal/60">×</span>
                         </button>
                     )}
@@ -191,14 +191,14 @@ const StaffDocuments = () => {
                                     <tr key={doc.id} className="hover:bg-gray-50/50 transition-colors group">
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-3">
-                                                <div className="p-2 bg-red-50 text-red-600 rounded-lg"><FileText size={18} /></div>
+                                                <div className="p-2 bg-red-50 text-red-600 rounded-[4px]"><FileText size={18} /></div>
                                                 <span className="text-sm font-medium text-gray-900 group-hover:text-brand-teal transition-colors">
                                                     {doc.name || doc.originalName || 'Untitled'}
                                                 </span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-4">
-                                            <span className="px-2 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-medium rounded-full uppercase">
+                                            <span className="px-2 py-0.5 bg-gray-100 text-gray-600 text-caption font-medium rounded-full uppercase">
                                                 {doc.type || doc.documentType || 'OTHER'}
                                             </span>
                                         </td>
@@ -213,16 +213,16 @@ const StaffDocuments = () => {
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                             <div className="flex items-center justify-end gap-2">
-                                                <button onClick={() => handleView(doc)} className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-lg transition-all" title="View">
+                                                <button onClick={() => handleView(doc)} className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-[4px] transition-all" title="View">
                                                     <Eye size={16} />
                                                 </button>
-                                                <button onClick={() => handleDownload(doc)} className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-lg transition-all" title="Download">
+                                                <button onClick={() => handleDownload(doc)} className="p-2 text-gray-400 hover:text-brand-teal hover:bg-brand-teal/10 rounded-[4px] transition-all" title="Download">
                                                     <Download size={16} />
                                                 </button>
                                                 <button
                                                     onClick={() => handleDelete(doc.id)}
                                                     disabled={deleting === doc.id}
-                                                    className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all disabled:opacity-50"
+                                                    className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-[4px] transition-all disabled:opacity-50"
                                                     title="Delete"
                                                 >
                                                     {deleting === doc.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
@@ -252,9 +252,9 @@ const StaffDocuments = () => {
             </div>
 
             {/* Storage footer */}
-            <div className="bg-emerald-50 rounded-2xl p-6 border border-emerald-100 flex items-center justify-between">
+            <div className="bg-emerald-50 rounded-[4px] p-6 border border-emerald-100 flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                    <div className="p-3 bg-white rounded-xl text-emerald-600 shadow-sm"><CheckCircle size={24} /></div>
+                    <div className="p-3 bg-white rounded-[4px] text-emerald-600 shadow-sm"><CheckCircle size={24} /></div>
                     <div>
                         <h3 className="font-medium text-emerald-900">Secure Storage</h3>
                         <p className="text-sm text-emerald-700">{documents.length} document{documents.length !== 1 ? 's' : ''} on record. All files are encrypted and backed up automatically.</p>

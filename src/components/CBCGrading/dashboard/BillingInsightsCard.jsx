@@ -319,7 +319,7 @@ const BillingInsightsCard = ({ onNavigate }) => {
             <DonutChart data={chartData} total={total} animated={animated} />
             {/* Center label */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-[15px] font-black text-gray-800 leading-tight">{formatKes(totalBilled)}</span>
+              <span className="text-[14px] font-black text-gray-800 leading-tight">{formatKes(totalBilled)}</span>
               <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">Total Billed</span>
             </div>
           </div>

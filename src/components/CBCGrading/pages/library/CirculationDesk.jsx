@@ -284,7 +284,7 @@ const CirculationDesk = () => {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-slate-900">Circulation Desk</h1>
+          <h1 className="text-slate-900 text-heading font-semibold">Circulation Desk</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {activeCount} active loan{activeCount !== 1 ? 's' : ''}
             {overdueCount > 0 && <span className="ml-2 text-red-500 font-semibold">· {overdueCount} overdue</span>}

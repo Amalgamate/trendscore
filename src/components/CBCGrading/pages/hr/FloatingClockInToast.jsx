@@ -64,7 +64,7 @@ const Toast = ({ event, onDismiss }) => {
 
     return (
         <div
-            className="flex items-start gap-3 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5
+            className="flex items-start gap-3 w-80 bg-white border border-slate-200 rounded-[4px] shadow-xl p-3.5
                        animate-in slide-in-from-right-4 fade-in duration-300"
         >
             {/* Avatar */}
@@ -86,7 +86,7 @@ const Toast = ({ event, onDismiss }) => {
                     }
                     <span className="text-xs font-bold text-slate-900 truncate">{event.fullName}</span>
                 </div>
-                <p className="text-[11px] text-slate-500 leading-snug capitalize">
+                <p className="text-label text-slate-500 leading-snug capitalize">
                     {isClockin
                         ? (event.isLate
                             ? `Clocked in late at ${time} · ${event.lateMinutes}m after start`
@@ -94,7 +94,7 @@ const Toast = ({ event, onDismiss }) => {
                         : `Clocked out at ${time}${event.workedMinutes > 0 ? ` · ${Math.floor(event.workedMinutes / 60)}h ${event.workedMinutes % 60}m worked` : ''}`
                     }
                 </p>
-                <p className="text-[10px] text-slate-400 mt-0.5 capitalize">{String(event.role || '').toLowerCase()}</p>
+                <p className="text-caption text-slate-400 mt-0.5 capitalize">{String(event.role || '').toLowerCase()}</p>
             </div>
 
             {/* Dismiss */}

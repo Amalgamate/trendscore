@@ -11,18 +11,41 @@ export const TYPOGRAPHY = {
   },
 
   // Font weights
+  // Capped at semibold (600). The UI previously reached for 700/800/900,
+  // which on a geometric face reads as blunt slabs instead of emphasis.
+  // See tailwind.config.js — the two scales must stay in step.
   fontWeight: {
     light: 300,
     normal: 400,
     medium: 500,
     semibold: 600,
-    bold: 700,
-    extrabold: 800,
-    black: 900,
+    bold: 600,
+    extrabold: 600,
+    black: 600,
   },
 
   // Font sizes with line heights
   fontSize: {
+    /*
+     * The canonical scale. These read the CSS vars defined in
+     * typography.css, so a change there moves the Tailwind utilities and any
+     * inline style that uses TOKENS.typography together — they cannot drift.
+     *
+     * Prefer these over the legacy `display`/`body`/`caption` trees below,
+     * which are kept only for the handful of components still reading them.
+     */
+    scale: {
+      micro: { size: 'var(--text-micro)', lineHeight: '1.4' },
+      caption: { size: 'var(--text-caption)', lineHeight: '1.45' },
+      label: { size: 'var(--text-label)', lineHeight: '1.45', letterSpacing: '0.04em' },
+      bodySm: { size: 'var(--text-body-sm)', lineHeight: '1.5' },
+      body: { size: 'var(--text-body)', lineHeight: '1.55' },
+      bodyLg: { size: 'var(--text-body-lg)', lineHeight: '1.6' },
+      title: { size: 'var(--text-title)', lineHeight: '1.4', letterSpacing: '-0.005em' },
+      heading: { size: 'var(--text-heading)', lineHeight: '1.3', letterSpacing: '-0.01em' },
+      display: { size: 'var(--text-display)', lineHeight: '1.2', letterSpacing: '-0.015em' },
+    },
+
     // Display sizes (page headings)
     display: {
       xl: {
@@ -48,40 +71,43 @@ export const TYPOGRAPHY = {
     },
 
     // Heading sizes
+    // Mapped onto the canonical scale above so a <SectionHeader level="h2">
+    // is the same size as a `text-heading` div. h1 = page title, h2 = card
+    // title, h3+ = sub-sections.
     heading: {
       h1: {
-        size: '2rem',      // 32px
+        size: 'var(--text-heading)',  // 22px
         lineHeight: '1.3',
         letterSpacing: '-0.01em',
-        fontWeight: 700,
+        fontWeight: 600,
       },
       h2: {
-        size: '1.5rem',    // 24px
+        size: 'var(--text-title)',    // 18px
         lineHeight: '1.4',
         letterSpacing: '-0.005em',
         fontWeight: 600,
       },
       h3: {
-        size: '1.25rem',   // 20px
-        lineHeight: '1.4',
-        fontWeight: 600,
-      },
-      h4: {
-        size: '1rem',      // 16px
+        size: 'var(--text-body-lg)',  // 16px
         lineHeight: '1.5',
         fontWeight: 600,
       },
+      h4: {
+        size: 'var(--text-body)',     // 14px
+        lineHeight: '1.55',
+        fontWeight: 600,
+      },
       h5: {
-        size: '0.875rem',  // 14px
+        size: 'var(--text-body-sm)',  // 13px
         lineHeight: '1.5',
         fontWeight: 600,
         letterSpacing: '0.01em',
       },
       h6: {
-        size: '0.75rem',   // 12px
-        lineHeight: '1.5',
+        size: 'var(--text-label)',    // 11px
+        lineHeight: '1.45',
         fontWeight: 600,
-        letterSpacing: '0.05em',
+        letterSpacing: '0.06em',
         textTransform: 'uppercase',
       },
     },

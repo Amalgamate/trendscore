@@ -343,7 +343,7 @@ export default function PathwayGuide({ user, onNavigate }) {
             <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-[10px] font-black uppercase tracking-widest">
               <Compass size={13} aria-hidden="true" /> Pathway Guide
             </div>
-            <h1 className="text-2xl font-black">{guide.title}</h1>
+            <h1 className="text-heading font-semibold">{guide.title}</h1>
             <p className="mt-2 max-w-2xl text-sm text-indigo-100">{guide.intro}</p>
           </div>
           <button

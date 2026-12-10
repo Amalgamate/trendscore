@@ -125,8 +125,8 @@ const getSectionBadgeClass = (section, collapsed = false) => {
     ? 'bg-emerald-500 text-white shadow-[0_0_8px_rgba(16,185,129,0.5)]'
     : 'bg-red-500 text-white shadow-sm';
   const size = collapsed
-    ? 'px-1 py-0.5 text-[7px]'
-    : 'px-1.5 py-0.5 text-[8px]';
+    ? 'px-1 py-0.5 text-[9px]'
+    : 'px-1.5 py-0.5 text-[9px]';
 
   return `rounded ${tone} ${size} font-black tracking-wide`;
 };
@@ -325,7 +325,7 @@ const Sidebar = React.memo(({
         >
           {sidebarOpen ? (
             <div className="min-w-0 text-left">
-              <p className="truncate text-[15px] font-extrabold uppercase leading-tight tracking-wide text-white">
+              <p className="truncate text-[14px] font-extrabold uppercase leading-tight tracking-wide text-white">
                 {schoolDisplayName}
               </p>
             </div>
@@ -394,7 +394,7 @@ const Sidebar = React.memo(({
             className="mb-2 flex h-11 w-full items-center gap-3 rounded-[10px] border border-white/10 px-3 text-white/80 transition-colors hover:bg-white/10 hover:text-white"
           >
             <HelpCircle size={17} />
-            {sidebarOpen && <span className="text-[12px] font-extrabold">Help & Support</span>}
+            {sidebarOpen && <span className="text-xs font-extrabold">Help & Support</span>}
           </button> */}
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -421,7 +421,7 @@ const Sidebar = React.memo(({
       >
         {sidebarOpen ? (
           <div className="min-w-0 text-left">
-            <p className="truncate text-[15px] font-extrabold uppercase leading-tight tracking-wide text-white">
+            <p className="truncate text-[14px] font-extrabold uppercase leading-tight tracking-wide text-white">
               {schoolDisplayName}
             </p>
           </div>
@@ -737,7 +737,7 @@ const LeafItem = ({ item, currentPage, onNavigate }) => {
         <span className="truncate">{item.label}</span>
       </span>
       {item.comingSoon && (
-        <span className="ml-2 flex-shrink-0 text-[8px] bg-amber-400/15 text-amber-400 px-1.5 py-0.5 rounded font-semibold uppercase border border-amber-400/25 tracking-wide">
+        <span className="ml-2 flex-shrink-0 text-[9px] bg-amber-400/15 text-amber-400 px-1.5 py-0.5 rounded font-semibold uppercase border border-amber-400/25 tracking-wide">
           Soon
         </span>
       )}

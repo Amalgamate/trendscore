@@ -1,14 +1,71 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+/*
+ * Outfit — geometric sans, single-storey 'a', wide round bowls.
+ *
+ * One font for the whole platform. It is deliberately NOT school-configurable:
+ * a per-tenant font means a different letterform on every screen, and the
+ * dense planner/roster layouts stop aligning the moment the x-height changes.
+ *
+ * Bundled locally via @fontsource rather than pulled from the Google Fonts
+ * CDN: the school network drops third-party font requests often enough that
+ * a CDN font silently falls back to system-ui, and the whole UI changes shape
+ * depending on where the app is opened. Self-hosted is one less variable.
+ *
+ * Only weights 300-600 are bundled. The app's weight scale is capped at
+ * semibold (see `font-weight-cap` in src/index.css), so bundling 700-900
+ * would ship ~10 dead font files that can never be reached.
+ */
+@import '@fontsource/outfit/300.css';
+@import '@fontsource/outfit/400.css';
+@import '@fontsource/outfit/500.css';
+@import '@fontsource/outfit/600.css';
 
 :root {
-  --font-family-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-sans: 'Outfit', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-family-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  --font-weight-bold: 700;
-  --font-weight-extrabold: 800;
-  --font-weight-black: 900;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 600;
   --font-size-body: 1rem;
   --line-height-body: 1.5;
+
+  /*
+   * ── Type scale ───────────────────────────────────────────────────────────
+   *
+   * Nine steps, and nothing else. Before this existed, `fontSize` was absent
+   * from tailwind.config.js, so every `text-xs`/`text-sm` fell through to
+   * Tailwind's defaults while 2,966 hand-written `text-[10px]`-style sizes
+   * formed a de-facto scale nobody had chosen. That is why the inbox and the
+   * dashboard looked like different products.
+   *
+   * The steps are named for their JOB, not their size. `text-sm` says nothing
+   * about whether it is body copy or a table cell; `text-body` does.
+   *
+   *   micro   9px   — only where a label is physically constrained (dense
+   *                  calendar chips, table badges). Never for prose.
+   *   caption 10px  — metadata under a value: timestamps, "All day", hints.
+   *   label   11px  — the uppercase micro-label above a field or stat.
+   *   body-sm 13px  — dense body text: table cells, list rows, form inputs.
+   *   body    14px  — the default. If in doubt, use this.
+   *   body-lg 16px  — lead paragraphs, comfortable reading blocks.
+   *   title   18px  — a card or panel heading.
+   *   heading 22px  — the page title. One per screen.
+   *   display 30px  — reserved for a hero number or landing headline.
+   *
+   * Line heights are set per step rather than globally: small text needs a
+   * looser ratio to stay legible, large text needs a tighter one or it drifts
+   * apart. Tracking tightens as size grows, which is what keeps big headings
+   * from looking like they were letter-spaced open.
+   */
+  --text-micro: 0.5625rem;      /*  9px */
+  --text-caption: 0.625rem;     /* 10px */
+  --text-label: 0.6875rem;      /* 11px */
+  --text-body-sm: 0.8125rem;    /* 13px */
+  --text-body: 0.875rem;        /* 14px */
+  --text-body-lg: 1rem;         /* 16px */
+  --text-title: 1.125rem;       /* 18px */
+  --text-heading: 1.375rem;     /* 22px */
+  --text-display: 1.875rem;     /* 30px */
 }

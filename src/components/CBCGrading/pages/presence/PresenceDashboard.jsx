@@ -11,30 +11,7 @@ import {
 } from 'lucide-react';
 import api from '../../../../services/api';
 import { useNotifications } from '../../hooks/useNotifications';
-
-// ── Stat Card ─────────────────────────────────────────────────────────────────
-const StatCard = ({ label, value, sub, color = 'blue', icon: Icon }) => {
-  const clr = {
-    blue:  'bg-blue-50 text-blue-600 border-blue-100',
-    green: 'bg-emerald-50 text-emerald-600 border-emerald-100',
-    red:   'bg-red-50 text-red-600 border-red-100',
-    amber: 'bg-amber-50 text-amber-600 border-amber-100',
-    slate: 'bg-slate-50 text-slate-500 border-slate-100',
-  }[color];
-
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm flex items-start gap-3">
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center border flex-shrink-0 ${clr}`}>
-        <Icon size={18} />
-      </div>
-      <div className="min-w-0">
-        <p className="text-2xl font-bold text-gray-900 leading-tight">{value ?? '—'}</p>
-        <p className="text-xs font-medium text-gray-400 mt-0.5">{label}</p>
-        {sub && <p className="text-xs text-gray-300 mt-0.5">{sub}</p>}
-      </div>
-    </div>
-  );
-};
+import { MetricCard } from '../../../../design-system/components';
 
 // ── Grade row ──────────────────────────────────────────────────────────────────
 const GradeRow = ({ grade, presentToday, totalLearners, attendanceRate }) => {
@@ -93,7 +70,7 @@ const PresenceDashboard = () => {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3 tracking-tight">
+          <h1 className="text-gray-900 flex items-center gap-3 tracking-tight text-heading font-semibold">
             <Activity className="text-blue-600" size={28} />
             Attendance Snapshot
           </h1>
@@ -121,14 +98,14 @@ const PresenceDashboard = () => {
         </div>
       </div>
 
-      {/* Snapshot cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-        <StatCard icon={Users}        label="Total Learners"    value={snapshot?.totalLearners}   color="blue" />
-        <StatCard icon={CheckCircle2} label="Present Today"     value={snapshot?.presentCount}    color="green"
+      {/* Snapshot cards — solid KPI blocks, matching the platform palette */}
+      <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4 mb-6">
+        <MetricCard tone="navy"    icon={<Users size={18} strokeWidth={2.2} />}        label="Total Learners"             value={snapshot?.totalLearners} />
+        <MetricCard tone="forest"  icon={<CheckCircle2 size={18} strokeWidth={2.2} />} label="Present Today"              value={snapshot?.presentCount}
           sub={snapshot ? `${snapshot.attendanceRate}% attendance rate` : undefined} />
-        <StatCard icon={AlertTriangle}label="Needs Attendance Marking" value={snapshot ? (snapshot.absentCount + snapshot.unmarkedCount) : undefined} color="amber"
+        <MetricCard tone="amber"   icon={<AlertTriangle size={18} strokeWidth={2.2} />} label="Needs Attendance Marking"  value={snapshot ? (snapshot.absentCount + snapshot.unmarkedCount) : undefined}
           sub={snapshot ? `${snapshot.absentCount} absent · ${snapshot.unmarkedCount} unmarked` : undefined} />
-        <StatCard icon={Clock}        label="Staff Attendance"  value={snapshot?.staffPresent}    color="slate"
+        <MetricCard tone="teal"    icon={<Clock size={18} strokeWidth={2.2} />}        label="Staff Attendance"           value={snapshot?.staffPresent}
           sub={snapshot ? `${snapshot.staffPresent ?? 0} present · ${snapshot.staffAbsent ?? 0} absent` : undefined} />
       </div>
 

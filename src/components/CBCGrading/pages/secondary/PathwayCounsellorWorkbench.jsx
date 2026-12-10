@@ -1055,7 +1055,7 @@ const PathwayCounsellorWorkbench = ({ onNavigate, initialClassId, user }) => {
                           <td className="px-4 py-3">
                             <div className="flex gap-1" title={`Rec: ${r.hasRecommendation ? '✓' : '✗'} Career: ${r.hasCareer ? '✓' : '✗'} School: ${r.hasSchool ? '✓' : '✗'} Plan: ${r.hasDecision ? '✓' : '✗'}`}>
                               {[r.hasRecommendation, r.hasCareer, r.hasSchool, r.hasDecision].map((done, i) => (
-                                <span key={i} className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-black border ${done ? 'bg-emerald-100 border-emerald-200 text-emerald-700' : 'bg-gray-100 border-gray-200 text-gray-400'}`}>
+                                <span key={i} className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-black border ${done ? 'bg-emerald-100 border-emerald-200 text-emerald-700' : 'bg-gray-100 border-gray-200 text-gray-400'}`}>
                                   {done ? '✓' : '\u00B7'}
                                 </span>
                               ))}

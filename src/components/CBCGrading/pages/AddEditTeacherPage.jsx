@@ -179,7 +179,7 @@ const AddEditTeacherPage = ({ onSave, onCancel, teacher = null }) => {
                     <ArrowLeft size={20} />
                 </button>
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-800">
+                    <h1 className="text-gray-800 text-heading font-semibold">
                         {isEdit ? 'Edit Tutor Details' : 'Add New Tutor'}
                     </h1>
                     <p className="text-gray-500">

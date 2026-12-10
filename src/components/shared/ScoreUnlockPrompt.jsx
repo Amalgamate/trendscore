@@ -178,7 +178,7 @@ export function ScoreUnlockPrompt({ open, onDismiss, onUnlockGranted, context })
             <div>
               <h2
                 id="score-unlock-title"
-                className="text-[15px] font-black uppercase tracking-[0.12em] text-slate-900"
+                className="text-[14px] font-black uppercase tracking-[0.12em] text-slate-900"
               >
                 Scores Locked
               </h2>

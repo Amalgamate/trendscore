@@ -431,7 +431,7 @@ export default function AssignmentBuilder({ assignmentId, initialClassId, initia
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h1 className="text-2xl font-bold text-gray-950 dark:text-white">
+            <h1 className="text-gray-950 dark:text-white text-heading font-semibold">
               {id ? 'Edit Assignment' : 'Create Assignment'}
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">

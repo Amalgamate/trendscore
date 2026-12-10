@@ -151,7 +151,7 @@ const BankReconciliation = () => {
         <main className="p-4 md:p-6 space-y-5">
             <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    <h1 className="text-xl md:text-2xl font-semibold text-slate-900">Bank reconciliation</h1>
+                    <h1 className="text-heading font-semibold">Bank reconciliation</h1>
                     <p className="mt-1 text-sm text-slate-600">Import a CSV, review matches, and resolve the remaining lines.</p>
                 </div>
                 <div className="flex gap-2">

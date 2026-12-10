@@ -91,7 +91,7 @@ const BiometricManager = ({ currentPage }) => {
                 <ShieldCheck size={28} />
               </div>
               <div>
-                <h1 className="text-2xl font-semibold text-slate-900 tracking-tight uppercase">Biometric Authority</h1>
+                <h1 className="text-slate-900 tracking-tight uppercase text-heading font-semibold">Biometric Authority</h1>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                   <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-widest italic">System Online • Hardware Agnostic Protocol v1.0</p>
@@ -158,7 +158,7 @@ const BiometricManager = ({ currentPage }) => {
             </div>
           </div>
           <div className="pr-2">
-            <p className="text-[8px] font-semibold text-slate-400 uppercase tracking-widest leading-none">Tenant scope</p>
+            <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-widest leading-none">Tenant scope</p>
             <p className="text-[10px] font-medium text-slate-900 mt-0.5">Current school only</p>
           </div>
         </div>

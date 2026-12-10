@@ -233,7 +233,7 @@ function QuickActions({ onNavigate }) {
               </div>
               <span className="text-[10px] font-semibold text-gray-600">{a.label}</span>
               {a.beta && (
-                <span className={`rounded-full border px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide ${a.beta}`}>
+                <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${a.beta}`}>
                   Beta
                 </span>
               )}

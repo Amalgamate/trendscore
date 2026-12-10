@@ -1952,7 +1952,7 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
 
                       {/* Text Content Column - Right, Right-Aligned */}
                       <div className="flex-1 text-right">
-                        <h1 className="text-2xl font-medium text-[#1e3a8a] uppercase tracking-wider leading-tight">
+                        <h1 className="text-[#1e3a8a] uppercase tracking-wider leading-tight text-heading font-semibold">
                           {user?.school?.name || user?.schoolName || 'SCHOOL NAME'}
                         </h1>
                         <h2 className="text-base font-medium text-gray-800 leading-tight mt-1">

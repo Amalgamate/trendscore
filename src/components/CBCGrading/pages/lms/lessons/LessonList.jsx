@@ -363,7 +363,7 @@ export default function LessonList({ onNavigate }) {
 
   // ── Main render ───────────────────────────────────────────────────────────
   return (
-    <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-7xl space-y-5">
 
         {/* ── Page header ── */}

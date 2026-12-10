@@ -6,7 +6,7 @@
 export { AppCard } from './AppCard';
 export type { } from './AppCard';
 
-export { KpiCard } from './KpiCard';
+export { KpiCard, MetricCard } from './KpiCard';
 export type { } from './KpiCard';
 
 export { SectionHeader } from './SectionHeader';

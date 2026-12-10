@@ -111,7 +111,7 @@ const AnalyticsDashboard = () => {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3 tracking-tight">
+          <h1 className="text-gray-900 flex items-center gap-3 tracking-tight text-heading font-semibold">
             <BarChart3 className="text-indigo-600" size={28} />
             Presence Intelligence
           </h1>

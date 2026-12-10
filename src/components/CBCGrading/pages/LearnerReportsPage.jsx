@@ -42,7 +42,7 @@ const LearnerReportsPage = ({ onNavigate, pageParams = {} }) => {
               </div>
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-500">Academic Reports</p>
-                <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">Learner Reports</h1>
+                <h1 className="mt-1 tracking-tight text-slate-950 text-heading font-semibold">Learner Reports</h1>
                 <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-slate-600">
                   Choose the report output first, then continue with the existing generation flow. Report cards are the official parent-facing record; learner sheets are compact summative outputs.
                 </p>

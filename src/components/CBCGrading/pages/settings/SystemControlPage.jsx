@@ -79,10 +79,10 @@ const ActionCard = ({
   result,
   onAction,
 }) => (
-  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 flex flex-col gap-4">
+  <div className="bg-white border border-slate-200 p-4 flex flex-col gap-4">
     {/* Header */}
     <div className="flex items-start gap-4">
-      <span className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconBg} ${iconColor}`}>
+      <span className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] ${iconBg} ${iconColor}`}>
         <Icon size={22} strokeWidth={2} />
       </span>
       <div className="flex-1 min-w-0">

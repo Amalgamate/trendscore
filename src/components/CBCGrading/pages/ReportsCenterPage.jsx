@@ -88,7 +88,7 @@ const ReportsCenterPage = ({ onNavigate, user }) => {
   const firstReports = visibleSections.flatMap((section) => section.reports).slice(0, 3);
 
   return (
-    <div className="min-h-full bg-slate-100 px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full bg-slate-100">
       <div className="mx-auto max-w-7xl space-y-5">
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="grid gap-0 lg:grid-cols-[1.2fr_0.8fr]">
@@ -99,7 +99,7 @@ const ReportsCenterPage = ({ onNavigate, user }) => {
                 </div>
                 <div>
                   <p className="text-xs font-black uppercase tracking-[0.22em] text-slate-500">Reports Center</p>
-                  <h1 className="text-2xl font-black tracking-tight text-slate-950">Module Reports</h1>
+                  <h1 className="tracking-tight text-slate-950 text-heading font-semibold">Module Reports</h1>
                 </div>
               </div>
               <div className="mt-5 grid gap-3 sm:grid-cols-3">

@@ -588,7 +588,7 @@ const MpesaCheckoutModal = ({ cart, user, onClose, onSuccess }) => {
           <div className="flex flex-col items-center justify-center py-10 text-center">
             <RefreshCw size={36} className="mb-4 animate-spin text-[#4caf50]" />
             <p className="text-base font-black text-[#06285a]">Sending STK push…</p>
-            <p className="mt-2 text-[12px] text-slate-500">Contacting M-Pesa for {cart.length} item{cart.length > 1 ? 's' : ''}.</p>
+            <p className="mt-2 text-xs text-slate-500">Contacting M-Pesa for {cart.length} item{cart.length > 1 ? 's' : ''}.</p>
           </div>
         )}
 
@@ -596,7 +596,7 @@ const MpesaCheckoutModal = ({ cart, user, onClose, onSuccess }) => {
           <div className="py-6 text-center">
             <RefreshCw size={32} className="mx-auto mb-3 animate-spin text-[#4caf50]" />
             <p className="text-base font-black text-[#06285a]">Waiting for payment…</p>
-            <p className="mt-1 mb-4 text-[12px] text-slate-500">Check your phone and enter your M-Pesa PIN.</p>
+            <p className="mt-1 mb-4 text-xs text-slate-500">Check your phone and enter your M-Pesa PIN.</p>
             <div className="space-y-1.5 text-left">
               {results.map((r) => (
                 <div key={r.item.id} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
@@ -633,7 +633,7 @@ const MpesaCheckoutModal = ({ cart, user, onClose, onSuccess }) => {
               {step === 'partial' && 'Some payments went through'}
               {step === 'error' && 'Payment did not complete'}
             </p>
-            <p className="mt-1 mb-4 text-[12px] text-slate-500">
+            <p className="mt-1 mb-4 text-xs text-slate-500">
               {step === 'error'
                 ? 'No STK push was confirmed. You can try again — nothing was charged.'
                 : 'Download your completed items below.'}
@@ -1241,7 +1241,7 @@ const StudentDashboard = ({ user, onNavigate }) => {
                     {reportTerm && <p className="text-[10px] font-black uppercase tracking-widest text-white/60">{reportTerm}</p>}
                     <p className="mt-1 text-4xl font-black text-white">{reportGrade}</p>
                     {reportPosition !== '--' && (
-                      <p className="text-[12px] font-medium text-white/70">
+                      <p className="text-xs font-medium text-white/70">
                         Position {reportPosition} of {reportOutOf}
                       </p>
                     )}
@@ -1340,7 +1340,7 @@ const StudentDashboard = ({ user, onNavigate }) => {
                 >
                   <ShoppingCart size={10} /> Cart
                   {cart.length > 0 && (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-[8px] font-black text-[#ff7900]">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-[9px] font-black text-[#ff7900]">
                       {cart.length}
                     </span>
                   )}

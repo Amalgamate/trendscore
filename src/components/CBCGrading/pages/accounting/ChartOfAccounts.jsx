@@ -174,7 +174,7 @@ const ChartOfAccounts = () => {
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-800 tracking-tight">Chart of Accounts</h1>
+                    <h1 className="text-gray-800 tracking-tight text-heading font-semibold">Chart of Accounts</h1>
                     <p className="text-gray-500 text-sm">Organize and manage your school's financial accounts</p>
                 </div>
                 <div className="flex gap-3">

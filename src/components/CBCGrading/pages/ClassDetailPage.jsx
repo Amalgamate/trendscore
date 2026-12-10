@@ -115,7 +115,7 @@ const ClassDetailPage = ({ pageParams }) => {
           <ArrowLeft size={18} />
         </Button>
         <div className="flex-1">
-          <h1 className="text-3xl font-semibold text-gray-900">{classData.name}</h1>
+          <h1 className="text-gray-900 text-heading font-semibold">{classData.name}</h1>
           <p className="text-sm text-gray-500 mt-1">Grade: {classData.grade} • Stream: {classData.stream || 'A'} • Academic Year: {classData.academicYear}</p>
         </div>
       </div>

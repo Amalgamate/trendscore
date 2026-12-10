@@ -90,13 +90,13 @@ const StudentOverviewPage = ({ learners = [], onNavigate }) => {
   ];
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-7xl space-y-5">
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <p className="text-xs font-black uppercase tracking-[0.22em] text-slate-500">Student Management</p>
-              <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">Students Overview</h1>
+              <h1 className="mt-1 tracking-tight text-slate-950 text-heading font-semibold">Students Overview</h1>
               <p className="mt-2 max-w-2xl text-sm font-medium text-slate-500">
                 A live view of the current student register, enrolment pipeline and student services.
               </p>

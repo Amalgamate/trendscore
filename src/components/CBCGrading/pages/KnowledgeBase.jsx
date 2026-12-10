@@ -455,7 +455,7 @@ const KnowledgeBase = () => {
             <BookOpen size={28} className="text-white/80" />
             <span className="text-white/70 text-sm font-semibold uppercase tracking-widest">Help Centre</span>
           </div>
-          <h1 className="text-3xl font-bold mb-1">{PRODUCT_DISPLAY_NAME} Knowledge Base</h1>
+          <h1 className="mb-1 text-heading font-semibold">{PRODUCT_DISPLAY_NAME} Knowledge Base</h1>
           <p className="text-blue-100 mb-6 text-sm">Guides for administrators, teachers, parents and boarding staff.</p>
           <div className="relative max-w-lg">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />

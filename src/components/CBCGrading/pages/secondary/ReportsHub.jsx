@@ -24,7 +24,7 @@ const ReportsHub = ({ onNavigate }) => {
   return (
     <div className="p-6 space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Reports & Analytics</h1>
+        <h1 className="text-gray-900 text-heading font-semibold">Reports & Analytics</h1>
         <p className="mt-1 text-sm font-medium text-gray-600">
           Senior School reporting built on the CBC assessment module.
         </p>

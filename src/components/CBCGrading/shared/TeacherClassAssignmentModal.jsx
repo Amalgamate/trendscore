@@ -300,7 +300,7 @@ const TeacherClassAssignmentModal = ({
                                                             {mode === 'TEACHER_CENTRIC' ? `Grade ${item.grade} • ${item.stream}` : item.teacherId || item.staffId}
                                                         </p>
                                                         {isCurrent && (
-                                                            <Badge className="bg-brand-teal/10 text-brand-teal border-none text-[8px] h-4 py-0">Current</Badge>
+                                                            <Badge className="bg-brand-teal/10 text-brand-teal border-none text-[9px] h-4 py-0">Current</Badge>
                                                         )}
                                                     </div>
                                                 </div>

@@ -249,7 +249,7 @@ const ClassScheduleTab = ({ classData, onRefresh }) => {
                       <div className="bg-white border-l-4 border-purple-500 rounded shadow-sm p-1.5 text-[10px] h-full flex flex-col justify-between">
                         <div>
                           <p className="font-medium text-gray-900 truncate">{schedule.subject}</p>
-                          <div className="flex items-center gap-1 text-gray-500 mt-1 uppercase tracking-tighter text-[8px]">
+                          <div className="flex items-center gap-1 text-gray-500 mt-1 uppercase tracking-tighter text-[9px]">
                             <User size={8} />
                             <span className="truncate">
                               {schedule.teacher ? `${schedule.teacher.firstName} ${schedule.teacher.lastName}` : 'No Tutor'}
@@ -257,7 +257,7 @@ const ClassScheduleTab = ({ classData, onRefresh }) => {
                           </div>
                         </div>
                         {schedule.room && (
-                          <div className="flex items-center gap-1 text-purple-600 mt-0.5 text-[8px]">
+                          <div className="flex items-center gap-1 text-purple-600 mt-0.5 text-[9px]">
                             <MapPin size={8} />
                             <span className="truncate">{schedule.room}</span>
                           </div>

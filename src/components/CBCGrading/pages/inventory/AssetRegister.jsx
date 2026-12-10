@@ -127,10 +127,10 @@ const AssetRegister = () => {
     };
 
     return (
-        <div className="p-6">
+        <div>
             <div className="flex justify-between items-center mb-6">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-800">Fixed Asset Register</h1>
+                    <h1 className="text-gray-800 text-heading font-semibold">Fixed Asset Register</h1>
                     <p className="text-gray-500 text-sm">Tracking long-term school assets and equipment</p>
                 </div>
                 <button 

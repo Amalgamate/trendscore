@@ -60,7 +60,7 @@ const ResultsWorkbench = ({ variant = 'mean', pageParams = {}, onNavigate }) => 
       <div>
         <div className="flex items-center gap-2">
           <HeaderIcon className="text-indigo-700" size={22} />
-          <h1 className="text-2xl font-semibold text-gray-900">{cfg.title}</h1>
+          <h1 className="text-gray-900 text-heading font-semibold">{cfg.title}</h1>
         </div>
         <p className="mt-1 text-sm font-medium text-gray-600">{cfg.description}</p>
         {contextSummary ? (

@@ -191,7 +191,7 @@ const SearchItem = ({ item, onSelect }) => (
       <IconRenderer icon={item.icon} size={18} />
     </div>
     <div className="flex-1 min-w-0">
-      <p className="text-[15px] font-medium text-gray-200 truncate tracking-tight group-aria-selected:text-white">{item.label}</p>
+      <p className="text-[14px] font-medium text-gray-200 truncate tracking-tight group-aria-selected:text-white">{item.label}</p>
       <div className="flex items-center gap-2.5 mt-0.5">
         <span className="text-[10px] uppercase font-semibold tracking-[0.12em] text-gray-500 group-aria-selected:text-brand-teal">
             {item.category}

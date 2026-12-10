@@ -68,7 +68,7 @@ const Avatar = ({ name, src, size = 9 }) => {
 const EventBadge = ({ event }) => {
     if (event.eventType === 'CLOCK_OUT') {
         return (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-caption font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
                 <LogOut size={10} />
                 Out {fmtDuration(event.workedMinutes) ? `· ${fmtDuration(event.workedMinutes)}` : ''}
             </span>
@@ -76,14 +76,14 @@ const EventBadge = ({ event }) => {
     }
     if (event.isLate) {
         return (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-caption font-semibold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">
                 <AlertTriangle size={10} />
                 Late {event.lateMinutes > 0 ? `· ${event.lateMinutes}m` : ''}
             </span>
         );
     }
     return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+        <span className="inline-flex items-center gap-1 text-caption font-semibold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
             <CheckCircle2 size={10} />
             On time
         </span>
@@ -103,7 +103,7 @@ const FeedRow = ({ event, isNew }) => (
                 <span className="text-sm font-semibold text-slate-900 truncate">{event.fullName}</span>
                 <EventBadge event={event} />
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5 capitalize">{event.role?.toLowerCase()}</p>
+            <p className="text-label text-slate-500 mt-0.5 capitalize">{event.role?.toLowerCase()}</p>
         </div>
         <div className="text-right shrink-0">
             <div className="flex items-center gap-1 text-xs text-slate-700 font-medium justify-end">
@@ -113,10 +113,10 @@ const FeedRow = ({ event, isNew }) => (
                 }
             </div>
             {event.clockOutAt && event.workedMinutes > 0 && (
-                <p className="text-[10px] text-slate-400 mt-0.5">{fmtDuration(event.workedMinutes)} worked</p>
+                <p className="text-caption text-slate-400 mt-0.5">{fmtDuration(event.workedMinutes)} worked</p>
             )}
             {!event.clockOutAt && event.eventType === 'CLOCK_IN' && (
-                <p className="text-[10px] text-emerald-500 mt-0.5 font-medium">● Active</p>
+                <p className="text-caption text-emerald-500 mt-0.5 font-medium">● Active</p>
             )}
         </div>
     </div>
@@ -221,25 +221,25 @@ const AdminClockInLiveFeed = ({ schoolId, onNewEvent }) => {
     const outCount = events.filter((e) => e.clockOutAt).length;
 
     return (
-        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+        <div className="bg-white border border-slate-200 rounded-[4px] shadow-sm overflow-hidden flex flex-col">
 
             {/* ── header ── */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 bg-blue-50 rounded-lg flex items-center justify-center">
+                    <div className="w-7 h-7 bg-blue-50 rounded-[4px] flex items-center justify-center">
                         <Activity size={14} className="text-blue-600" />
                     </div>
                     <div>
                         <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Live Clock-In Feed</p>
                         <div className="flex items-center gap-3 mt-0.5">
-                            <span className="flex items-center gap-1 text-[10px] text-emerald-600 font-medium">
+                            <span className="flex items-center gap-1 text-caption text-emerald-600 font-medium">
                                 <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
                                 {presentCount} active
                             </span>
                             {outCount > 0 && (
-                                <span className="text-[10px] text-slate-400">{outCount} clocked out</span>
+                                <span className="text-caption text-slate-400">{outCount} clocked out</span>
                             )}
-                            <span className="text-[10px] text-slate-400">{events.length} total today</span>
+                            <span className="text-caption text-slate-400">{events.length} total today</span>
                         </div>
                     </div>
                 </div>
@@ -247,7 +247,7 @@ const AdminClockInLiveFeed = ({ schoolId, onNewEvent }) => {
                     type="button"
                     onClick={load}
                     disabled={loading}
-                    className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                    className="w-7 h-7 flex items-center justify-center rounded-[4px] text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                     title="Refresh"
                 >
                     <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
@@ -292,7 +292,7 @@ const AdminClockInLiveFeed = ({ schoolId, onNewEvent }) => {
 
             {/* ── footer ── */}
             {sorted.length > 0 && (
-                <div className="px-4 py-2 border-t border-slate-50 flex items-center gap-1.5 text-[10px] text-slate-400">
+                <div className="px-4 py-2 border-t border-slate-50 flex items-center gap-1.5 text-caption text-slate-400">
                     <Clock size={10} />
                     Updates live · today only
                 </div>
