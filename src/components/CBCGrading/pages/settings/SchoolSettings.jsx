@@ -547,31 +547,36 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
   return (
     <>
     <SettingsPageShell width="wide">
-      {/* Header with Save Button */}
-      <div className="flex justify-between items-center bg-white p-6 rounded-xl shadow-sm mb-6">
+      {/*
+        Header follows the shared settings rhythm (see ModuleSettingsPage):
+        a flat border-bottom header, not a floating card. Cards below are
+        `border border-slate-200 bg-white` at the 4px radius — the shell and
+        every settings page now share one surface treatment.
+      */}
+      <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 className="text-2xl font-medium text-gray-800">School Configuration</h2>
-          <p className="text-gray-500 text-sm">Manage your school's identity, branding, and contact details.</p>
+          <h2 className="tracking-tight text-slate-950 text-heading font-semibold">School Configuration</h2>
+          <p className="mt-1 text-sm text-slate-500">Manage your school's identity, branding, and contact details.</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex bg-gray-100 p-1 rounded-lg">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex border border-slate-200 bg-slate-50 p-1">
             <button
               onClick={() => setActiveTab('general')}
-              className={`px-4 py-2 rounded-md text-sm font-semibold transition-all ${activeTab === 'general' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:bg-gray-200'
+              className={`px-3 py-1.5 text-sm font-semibold transition-all ${activeTab === 'general' ? 'bg-white text-blue-700' : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               General Defaults
             </button>
             <button
               onClick={() => setActiveTab('branding')}
-              className={`px-4 py-2 rounded-md text-sm font-semibold transition-all ${activeTab === 'branding' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:bg-gray-200'
+              className={`px-3 py-1.5 text-sm font-semibold transition-all ${activeTab === 'branding' ? 'bg-white text-blue-700' : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               Branding Settings
             </button>
             <button
               onClick={() => setActiveTab('templates')}
-              className={`px-4 py-2 rounded-md text-sm font-semibold transition-all ${activeTab === 'templates' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:bg-gray-200'
+              className={`px-3 py-1.5 text-sm font-semibold transition-all ${activeTab === 'templates' ? 'bg-white text-blue-700' : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               Report Templates
@@ -580,21 +585,21 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
           <button
             onClick={handleSave}
             disabled={saving || !hasUnsavedChanges}
-            className={`flex items-center gap-2 px-6 py-2.5 rounded-lg transition-all font-semibold shadow-md ${!hasUnsavedChanges
-              ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+            className={`inline-flex items-center gap-2 rounded-[4px] px-4 py-2 text-sm font-semibold transition-all ${!hasUnsavedChanges
+              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
               : saving
-                ? 'bg-gray-400 text-white cursor-not-allowed'
-                : 'bg-green-600 text-white hover:bg-green-700 hover:shadow-lg'
+                ? 'bg-slate-400 text-white cursor-not-allowed'
+                : 'bg-emerald-600 text-white hover:bg-emerald-700'
               }`}
           >
-            {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
+            {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             {saving ? 'Saving...' : 'Save Changes'}
           </button>
         </div>
       </div>
 
       {hasUnsavedChanges && (
-        <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded flex items-center gap-3 animate-in fade-in slide-in-from-top-2 mb-6">
+        <div className="flex items-center gap-3 rounded-[4px] border border-amber-200 bg-amber-50 p-4 animate-in fade-in slide-in-from-top-2">
           <AlertTriangle className="text-amber-500" size={20} />
           <p className="text-sm text-amber-800 flex-1">
             <strong>Unsaved Changes:</strong> You have modified settings that haven't been saved yet.
@@ -602,12 +607,12 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {activeTab === 'general' ? (
           /* Left Column: Identity & Contact */
-          <div className="lg:col-span-12 space-y-6">
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+          <div className="lg:col-span-12 space-y-4">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <School className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">School Identity</h3>
               </div>
@@ -715,8 +720,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <MapPin className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Location & Contact</h3>
               </div>
@@ -781,8 +786,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <Info className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Vision & Mission</h3>
               </div>
@@ -810,8 +815,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <Clock className="text-indigo-600" size={20} />
                 <h3 className="font-medium text-gray-700">Staff Attendance Policy</h3>
               </div>
@@ -844,8 +849,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
             </div>
 
             {/* ── Staff Clock-In: IP / Wi-Fi Restriction ── */}
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <Wifi className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Staff Clock-In: Wi-Fi / IP Restriction</h3>
               </div>
@@ -922,9 +927,9 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
           </div>
         ) : activeTab === 'branding' ? (
           /* Branding Tab Content */
-          <div className="lg:col-span-12 space-y-6">
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+          <div className="lg:col-span-12 space-y-4">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <ImageIcon className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Brand Assets</h3>
               </div>
@@ -999,8 +1004,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <MessageSquare className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Auth Portal Messaging</h3>
               </div>
@@ -1050,9 +1055,9 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
           </div>
         ) : (
           /* Report Templates Tab Content — TRENDSCORE_EREPORT_ENGINE_CHECKLIST.md, Phase 7 */
-          <div className="lg:col-span-12 space-y-6">
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+          <div className="lg:col-span-12 space-y-4">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <Layers className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Report Engine</h3>
               </div>
@@ -1102,8 +1107,8 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-              <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <div className="bg-white overflow-hidden border border-slate-200">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                 <FileText className="text-blue-600" size={20} />
                 <h3 className="font-medium text-gray-700">Template Catalogue</h3>
               </div>

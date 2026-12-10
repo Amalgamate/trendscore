@@ -292,7 +292,7 @@ export default function StudentAssignmentView({ assignmentId, onNavigate, pagePa
   // ── Render loading state ──────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-4xl">
           <SkeletonView />
         </div>
@@ -303,7 +303,7 @@ export default function StudentAssignmentView({ assignmentId, onNavigate, pagePa
   // ── Render error state ────────────────────────────────────────────────────
   if (!assignment) {
     return (
-      <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+      <div className="min-h-full">
         <div className="mx-auto max-w-4xl">
           <button
             type="button"
@@ -334,7 +334,7 @@ export default function StudentAssignmentView({ assignmentId, onNavigate, pagePa
   const canResubmit = isReturned || (isMarked && assignment.allowResubmit === true);
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg,#f8fafc)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-4xl space-y-5">
         {/* ── Back button ── */}
         <button
@@ -352,7 +352,7 @@ export default function StudentAssignmentView({ assignmentId, onNavigate, pagePa
             {/* Title row */}
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <h1 className="text-2xl font-bold text-gray-950 dark:text-gray-50">{assignment.title}</h1>
+                <h1 className="text-gray-950 dark:text-gray-50 text-heading font-semibold">{assignment.title}</h1>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                   <span className="inline-flex items-center gap-1.5">
                     <BookOpen size={14} />

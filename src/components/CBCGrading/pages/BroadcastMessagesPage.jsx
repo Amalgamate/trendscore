@@ -509,7 +509,7 @@ const BroadcastMessagesPage = ({ onNavigate }) => {
               <Send size={24} className="text-slate-700" />
             </div>
             <div>
-              <h1 className="text-2xl font-semibold text-slate-900">Broadcast Messages</h1>
+              <h1 className="text-slate-900 text-heading font-semibold">Broadcast Messages</h1>
               <p className="text-sm text-slate-600">Send messages to multiple recipients</p>
             </div>
           </div>

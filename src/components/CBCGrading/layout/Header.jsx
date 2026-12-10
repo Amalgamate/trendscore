@@ -539,7 +539,7 @@ const Header = React.memo(({ user, onLogout, brandingSettings, title, onNavigate
                             <p className="text-[10px] text-gray-500 font-medium uppercase tracking-tight">
                               Turns {b.turningAge} • {b.grade.replace('_', ' ')}
                             </p>
-                            <Badge variant={b.isToday ? "destructive" : "secondary"} className="mt-1.5 h-4 text-[8px] font-semibold px-1.5">
+                            <Badge variant={b.isToday ? "destructive" : "secondary"} className="mt-1.5 h-4 text-[9px] font-semibold px-1.5">
                               {b.isToday ? "TODAY" : `IN ${b.daysUntil} DAYS`}
                             </Badge>
                           </div>

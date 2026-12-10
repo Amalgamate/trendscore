@@ -6,26 +6,9 @@ import {
 } from 'lucide-react';
 import { hrAPI } from '../../../../services/api';
 import { useAuth } from '../../../../hooks/useAuth';
+import { KpiCard } from '../../../../design-system/components';
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-
-const STAT_TONES = {
-    blue: 'bg-blue-50 text-blue-600 border-blue-100',
-    purple: 'bg-purple-50 text-purple-600 border-purple-100',
-    orange: 'bg-orange-50 text-orange-600 border-orange-100',
-    emerald: 'bg-emerald-50 text-emerald-600 border-emerald-100',
-};
-
-const StatCard = ({ title, value, icon: Icon, color, sub }) => (
-    <div className="surface-panel surface-panel-interactive p-6 rounded-2xl">
-        <div className="flex justify-between items-start mb-4">
-            <div className={`p-3 rounded-xl border ${STAT_TONES[color] || STAT_TONES.blue}`}><Icon size={24} /></div>
-        </div>
-        <h3 className="text-gray-500 text-sm font-medium mb-1">{title}</h3>
-        <p className="text-2xl font-medium text-gray-900">{value}</p>
-        {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
-    </div>
-);
 
 const HRManager = ({ onNavigate }) => {
     const { user } = useAuth();
@@ -83,41 +66,46 @@ const HRManager = ({ onNavigate }) => {
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-900">HR Management</h1>
-                    <p className="text-gray-500">Manage your school's most valuable asset: your staff.</p>
+                    <h1 className="text-gray-900 text-heading font-semibold">HR Management</h1>
+                    <p className="mt-1 text-body text-gray-500">Manage your school's most valuable asset: your staff.</p>
                 </div>
                 <button
                     onClick={() => onNavigate('settings-users')}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 transition-colors font-medium text-sm"
+                    className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-[4px] hover:bg-gray-50 transition-colors font-medium text-body-sm"
                 >
                     <Plus size={18} /> Add New User
                 </button>
             </div>
 
-            {/* Live Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard title="Total Staff"         value={stats?.staffCount ?? '—'}         icon={Briefcase}   color="blue"    sub="Active employees" />
-                <StatCard title="Pending Leave"        value={stats?.pendingLeaveCount ?? '—'}  icon={Calendar}    color="purple"  sub="Awaiting approval" />
-                <StatCard title="Payroll Status"       value={payrollLabel}                     icon={Clock}       color="orange"  sub={payrollSub} />
-                <StatCard title="Recent Requests"      value={stats?.recentRequests?.length ?? 0} icon={CheckCircle} color="emerald" sub="This month" />
+            {/* Live Stats Grid — shared KpiCard, same palette and size as every
+                other module. HR used to hand-roll a pale card with text-2xl,
+                which is why it looked like a different product. */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+                <KpiCard tone="navy"    icon={<Briefcase size={18} strokeWidth={2.2} />}  label="Total Staff"      value={stats?.staffCount ?? '—'}           subvalue="Active employees" />
+                <KpiCard tone="teal"    icon={<Calendar size={18} strokeWidth={2.2} />}   label="Pending Leave"    value={stats?.pendingLeaveCount ?? '—'}    subvalue="Awaiting approval" />
+                {/* Payroll is a status, not a count — "Up to date" at the display
+                    size wraps and breaks the row's baseline, so it steps down a
+                    level and carries its period as the descriptor. */}
+                <KpiCard tone="amber"   icon={<Clock size={18} strokeWidth={2.2} />}      label="Payroll Status"   value={payrollLabel}                       subvalue={payrollSub} figureSize="body-lg" />
+                <KpiCard tone="forest"  icon={<CheckCircle size={18} strokeWidth={2.2} />} label="Recent Requests"  value={stats?.recentRequests?.length ?? 0} subvalue="This month" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 {/* Quick Access */}
                 <div className="lg:col-span-2 space-y-4">
-                    <h2 className="text-lg font-medium text-gray-900">Quick Access</h2>
+                    <h2 className="text-title font-semibold text-gray-900">Quick Access</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {quickLinks.map((link) => (
                             <button
                                 key={link.id}
                                 onClick={() => onNavigate(link.id)}
-                                className="flex items-start gap-4 p-5 bg-white rounded-2xl border border-gray-100 hover:border-brand-teal/30 hover:shadow-md transition-all text-left group"
+                                className="flex items-start gap-4 p-5 bg-white rounded-[4px] border border-gray-100 hover:border-brand-teal/30 hover:shadow-md transition-all text-left group"
                             >
-                                <div className={`p-3 rounded-xl bg-${link.color}-50 text-${link.color}-600 group-hover:scale-110 transition-transform`}>
+                                <div className={`p-3 rounded-[4px] bg-${link.color}-50 text-${link.color}-600 group-hover:scale-110 transition-transform`}>
                                     <link.icon size={22} />
                                 </div>
                                 <div className="flex-1">
-                                    <h3 className="font-medium text-gray-900 group-hover:text-brand-teal transition-colors">{link.label}</h3>
+                                    <h3 className="text-body font-semibold text-gray-900 group-hover:text-brand-teal transition-colors">{link.label}</h3>
                                     <p className="text-sm text-gray-500 mt-1">{link.desc}</p>
                                 </div>
                                 <ArrowRight size={18} className="text-gray-300 group-hover:text-brand-teal group-hover:translate-x-1 transition-all" />
@@ -129,11 +117,11 @@ const HRManager = ({ onNavigate }) => {
                 {/* Sidebar: Pending Leave */}
                 <div className="space-y-6">
                     <div className="flex items-center justify-between">
-                        <h2 className="text-lg font-medium text-gray-900">Pending Requests</h2>
+                        <h2 className="text-title font-semibold text-gray-900">Pending Requests</h2>
                         <button onClick={() => onNavigate('hr-leave')} className="text-brand-teal text-sm font-medium hover:underline">View All</button>
                     </div>
 
-                    <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50 shadow-sm overflow-hidden">
+                    <div className="bg-white rounded-[4px] border border-gray-100 divide-y divide-gray-50 shadow-sm overflow-hidden">
                         {stats?.recentRequests?.length > 0 ? (
                             stats.recentRequests.map((req) => (
                                 <div key={req.id} className="p-4 hover:bg-gray-50 transition-colors flex items-center gap-4">
@@ -141,12 +129,12 @@ const HRManager = ({ onNavigate }) => {
                                         {req.user.firstName[0]}{req.user.lastName[0]}
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <h4 className="text-sm font-medium text-gray-900 truncate">{req.user.firstName} {req.user.lastName}</h4>
+                                        <h4 className="text-body font-semibold text-gray-900 truncate">{req.user.firstName} {req.user.lastName}</h4>
                                         <p className="text-xs text-gray-500">{req.leaveType?.name}</p>
                                     </div>
                                     <div className="flex flex-col items-end gap-1">
-                                        <span className="px-2 py-0.5 bg-yellow-50 text-yellow-700 text-[10px] font-medium rounded-full uppercase">Pending</span>
-                                        <span className="text-[10px] text-gray-400">{new Date(req.createdAt).toLocaleDateString()}</span>
+                                        <span className="px-2 py-0.5 bg-yellow-50 text-yellow-700 text-caption font-medium rounded-full uppercase">Pending</span>
+                                        <span className="text-caption text-gray-400">{new Date(req.createdAt).toLocaleDateString()}</span>
                                     </div>
                                 </div>
                             ))
@@ -158,7 +146,7 @@ const HRManager = ({ onNavigate }) => {
                         )}
                     </div>
 
-                    <div className="p-5 bg-emerald-50 rounded-2xl border border-emerald-100">
+                    <div className="p-5 bg-emerald-50 rounded-[4px] border border-emerald-100">
                         <h3 className="font-medium text-emerald-900 mb-1.5">HR Tip</h3>
                         <p className="text-sm text-emerald-700 leading-relaxed">
                             Ensure all staff have their KRA PIN, NSSF and SHIF numbers updated before generating payroll to avoid statutory filing errors.

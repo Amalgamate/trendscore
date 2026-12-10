@@ -246,7 +246,7 @@ export default function DigitalDiaryLeadershipPage({ user }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-bold text-indigo-800">Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {reviewerName}</p>
-          <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-950 sm:text-2xl">School Diary Overview</h1>
+          <h1 className="mt-0.5 tracking-tight text-slate-950 text-heading font-semibold">School Diary Overview</h1>
           <p className="mt-1 text-sm text-slate-700">Review class notes and follow assignment progress across the school.</p>
         </div>
         <button type="button" onClick={loadOverview} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50">

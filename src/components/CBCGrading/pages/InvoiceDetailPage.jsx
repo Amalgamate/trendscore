@@ -436,7 +436,7 @@ const InvoiceDetailPage = ({ invoice }) => {
       {/* Header card */}
       <div className="bg-[#002C60] rounded-2xl px-8 py-6 text-white flex justify-between items-start shadow-lg">
         <div className="space-y-1">
-          <h1 className="text-2xl font-medium tracking-tight">Invoice Details</h1>
+          <h1 className="tracking-tight text-heading font-semibold">Invoice Details</h1>
           <p className="text-white text-sm font-semibold uppercase tracking-widest">{invoiceData.invoiceNumber}</p>
           {isCancelled && (
             <span className="inline-flex items-center gap-1 bg-red-500 text-white text-xs font-semibold px-2.5 py-0.5 rounded-full mt-1">

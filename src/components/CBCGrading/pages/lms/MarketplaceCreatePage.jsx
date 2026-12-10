@@ -125,7 +125,7 @@ export default function MarketplaceCreatePage({ onNavigate, pageParams }) {
         >
           <ArrowLeft size={20} className="text-gray-600" />
         </button>
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+        <h1 className="text-gray-900 flex items-center gap-2 text-heading font-semibold">
           <BookOpen size={28} className="text-purple-600" />
           Create New Listing
         </h1>

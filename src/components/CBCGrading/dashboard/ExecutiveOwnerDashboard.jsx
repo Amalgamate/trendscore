@@ -305,7 +305,7 @@ const ExecutiveMobileModuleCard = ({ module, onNavigate }) => {
         <Icon size={25} strokeWidth={2.5} />
       </div>
       <div className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4">
-        <p className="truncate text-[15px] font-black text-slate-900">{module.title}</p>
+        <p className="truncate text-[14px] font-black text-slate-900">{module.title}</p>
         {canNavigate ? <ChevronRight size={18} className="shrink-0 text-slate-500" /> : null}
       </div>
     </>

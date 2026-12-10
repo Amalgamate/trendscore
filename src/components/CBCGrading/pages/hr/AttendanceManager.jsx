@@ -11,6 +11,7 @@ import {
     Radio,
 } from 'lucide-react';
 import { hrAPI } from '../../../../services/api';
+import { KpiCard } from '../../../../design-system/components';
 import { useAuth } from '../../../../hooks/useAuth';
 import AdminClockInLiveFeed from './AdminClockInLiveFeed';
 import FloatingClockInToast from './FloatingClockInToast';
@@ -195,7 +196,7 @@ const AttendanceManager = () => {
             <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
                 <div>
                     <p className="text-xs font-medium uppercase tracking-[0.25em] text-rose-500">HR Attendance</p>
-                    <h1 className="mt-1 text-2xl font-medium text-gray-900">Staff Attendance Register</h1>
+                    <h1 className="mt-1 text-gray-900 text-heading font-semibold">Staff Attendance Register</h1>
                     <p className="mt-1 text-sm text-gray-500">
                         Use one date for the daily staff register. Wider date ranges show reconciled attendance and payroll-ready totals.
                     </p>
@@ -204,7 +205,7 @@ const AttendanceManager = () => {
                     type="button"
                     onClick={loadRegister}
                     disabled={loading}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                    className="inline-flex items-center justify-center gap-2 rounded-[4px] border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
                 >
                     <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
                     Refresh
@@ -213,7 +214,7 @@ const AttendanceManager = () => {
                     <button
                         type="button"
                         onClick={() => setShowFeed((v) => !v)}
-                        className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
+                        className={`inline-flex items-center justify-center gap-2 rounded-[4px] border px-4 py-2 text-sm font-medium transition-colors ${
                             showFeed
                                 ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
                                 : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
@@ -225,43 +226,12 @@ const AttendanceManager = () => {
                 )}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-gray-900 p-3 text-white"><Clock size={20} /></div>
-                        <div>
-                            <p className="text-sm text-gray-500">Active Staff</p>
-                            <p className="text-2xl font-medium text-gray-900">{counts.total}</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600"><UserCheck size={20} /></div>
-                        <div>
-                            <p className="text-sm text-gray-500">Present</p>
-                            <p className="text-2xl font-medium text-gray-900">{counts.present}</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="rounded-2xl border border-rose-100 bg-white p-5 shadow-sm">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-rose-50 p-3 text-rose-600"><UserX size={20} /></div>
-                        <div>
-                            <p className="text-sm text-gray-500">Absent by default</p>
-                            <p className="text-2xl font-medium text-gray-900">{counts.absent}</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-blue-50 p-3 text-blue-600"><Calendar size={20} /></div>
-                        <div>
-                            <p className="text-sm text-gray-500">Excused / Off Duty</p>
-                            <p className="text-2xl font-medium text-gray-900">{counts.excused}</p>
-                        </div>
-                    </div>
-                </div>
+            {/* Attendance summary — shared KpiCard, same palette as every module. */}
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+                <KpiCard tone="navy"   icon={<Clock size={18} strokeWidth={2.2} />}     label="Active Staff"      value={counts.total}   subvalue="On the register" />
+                <KpiCard tone="forest" icon={<UserCheck size={18} strokeWidth={2.2} />} label="Present"           value={counts.present} subvalue="Clocked in today" />
+                <KpiCard tone="crimson" icon={<UserX size={18} strokeWidth={2.2} />}    label="Absent by default" value={counts.absent}  subvalue="No clock-in recorded" />
+                <KpiCard tone="teal"   icon={<Calendar size={18} strokeWidth={2.2} />}  label="Excused / Off Duty" value={counts.excused} subvalue="Approved absence" />
             </div>
 
             {/* ── Live feed — shown when admin has the feed toggled on ── */}
@@ -281,7 +251,7 @@ const AttendanceManager = () => {
             {/* ── Floating toast — always mounted when admin is on this page ── */}
             {canMark && <FloatingClockInToast latestEvent={latestEvent} />}
 
-            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <div className="rounded-[4px] border border-gray-100 bg-white p-5 shadow-sm">
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1fr_1.4fr_0.8fr]">
                     <label className="space-y-1.5">
                         <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-gray-500">
@@ -291,7 +261,7 @@ const AttendanceManager = () => {
                             type="date"
                             value={startDate}
                             onChange={(event) => setStartDate(event.target.value)}
-                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
+                            className="w-full rounded-[4px] border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
                         />
                     </label>
                     <label className="space-y-1.5">
@@ -302,7 +272,7 @@ const AttendanceManager = () => {
                             type="date"
                             value={endDate}
                             onChange={(event) => setEndDate(event.target.value)}
-                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
+                            className="w-full rounded-[4px] border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
                         />
                     </label>
                     <label className="space-y-1.5">
@@ -314,7 +284,7 @@ const AttendanceManager = () => {
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                             placeholder="Search by teacher name, email or role..."
-                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
+                            className="w-full rounded-[4px] border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
                         />
                     </label>
                     <label className="space-y-1.5">
@@ -322,7 +292,7 @@ const AttendanceManager = () => {
                         <select
                             value={statusFilter}
                             onChange={(event) => setStatusFilter(event.target.value)}
-                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
+                            className="w-full rounded-[4px] border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
                         >
                             <option value="ALL">All</option>
                             {ATTENDANCE_STATUSES.map((status) => (
@@ -334,7 +304,7 @@ const AttendanceManager = () => {
 
                 {!isSingleDay && (
                     <div className="mt-4 space-y-3">
-                        <div className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                        <div className="rounded-[4px] border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                             Marking is available only for a single day. This range view includes expected workdays, approved leave, late time, overtime and missing clock-outs.
                         </div>
                         {reportTotals && (
@@ -344,8 +314,8 @@ const AttendanceManager = () => {
                                     ['Absent', reportTotals.absentDays], ['Late', reportTotals.lateDays],
                                     ['On Leave', reportTotals.leaveDays], ['Missing Out', reportTotals.missingClockOuts]
                                 ].map(([label, value]) => (
-                                    <div key={label} className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2">
-                                        <p className="text-xs text-gray-500">{label}</p><p className="text-lg font-semibold text-gray-900">{value}</p>
+                                    <div key={label} className="rounded-[4px] border border-gray-100 bg-gray-50 px-3 py-2">
+                                        <p className="text-label text-gray-500">{label}</p><p className="text-body-lg font-semibold text-gray-900">{value}</p>
                                     </div>
                                 ))}
                             </div>
@@ -355,7 +325,7 @@ const AttendanceManager = () => {
                 )}
 
                 {error && (
-                    <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    <div className="mt-4 flex items-start gap-2 rounded-[4px] border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                         <AlertCircle size={16} className="mt-0.5 shrink-0" />
                         <span>{error}</span>
                     </div>
@@ -363,7 +333,7 @@ const AttendanceManager = () => {
             </div>
 
             {!isSingleDay && reportSummary.length > 0 && (
-                <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+                <div className="overflow-hidden rounded-[4px] border border-gray-100 bg-white shadow-sm">
                     <div className="border-b border-gray-100 px-5 py-4">
                         <h2 className="font-medium text-gray-900">Staff Attendance Summary</h2>
                         <p className="text-xs text-gray-500">Payroll-safe totals for the selected period</p>
@@ -393,7 +363,7 @@ const AttendanceManager = () => {
                 </div>
             )}
 
-            <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div className="overflow-hidden rounded-[4px] border border-gray-100 bg-white shadow-sm">
                 <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
                     <div>
                         <h2 className="font-medium text-gray-900">{isSingleDay ? 'Daily Staff Register' : 'Attendance Report'}</h2>
@@ -457,7 +427,7 @@ const AttendanceManager = () => {
                                                     value={row.status}
                                                     onChange={(event) => markAttendance(row, event.target.value)}
                                                     disabled={!canMark || !!markingId}
-                                                    className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50"
+                                                    className="rounded-[4px] border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50"
                                                 >
                                                     {ATTENDANCE_STATUSES.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
                                                 </select>

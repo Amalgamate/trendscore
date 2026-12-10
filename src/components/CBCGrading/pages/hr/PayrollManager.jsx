@@ -6,6 +6,7 @@ import {
     Layers, Info, Ban
 } from 'lucide-react';
 import { hrAPI } from '../../../../services/api';
+import { KpiCard } from '../../../../design-system/components';
 import { printWindow, captureSingleReport } from '../../../../utils/simplePdfGenerator';
 import { PRODUCT_DISPLAY_NAME } from '../../../../config/productIdentity';
 
@@ -160,15 +161,15 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
 
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="bg-white rounded-[4px] shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b border-gray-100 sticky top-0 bg-white rounded-t-3xl z-10">
                     <div>
-                        <h2 className="text-lg font-medium text-gray-900">{record.user.firstName} {record.user.lastName}</h2>
+                        <h2 className="text-title font-semibold text-gray-900">{record.user.firstName} {record.user.lastName}</h2>
                         <p className="text-xs text-gray-500 uppercase tracking-wider font-medium mt-0.5">{(record.user.role||'').replace(/_/g,' ')} · {record.user.staffId}</p>
                     </div>
                     <div className="flex items-center gap-3">
-                        <span className={`px-2 py-1 rounded-md text-[10px] font-medium uppercase border ${sm.bg} ${sm.text} ${sm.border}`}>{sm.label}</span>
+                        <span className={`px-2 py-1 rounded-[4px] text-caption font-medium uppercase border ${sm.bg} ${sm.text} ${sm.border}`}>{sm.label}</span>
                         <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors text-gray-400"><X size={18}/></button>
                     </div>
                 </div>
@@ -188,7 +189,7 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
                                     <span className="text-sm font-semibold text-gray-700">KES {fmt(a.amount)}</span>
                                 </div>
                             ))}
-                            <div className="flex justify-between py-2 bg-green-50 px-3 rounded-lg mt-2">
+                            <div className="flex justify-between py-2 bg-green-50 px-3 rounded-[4px] mt-2">
                                 <span className="text-sm font-medium text-gray-800">Gross Pay</span>
                                 <span className="text-sm font-medium text-green-700">KES {fmt(grossSalary)}</span>
                             </div>
@@ -223,21 +224,21 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
                             </>
                         )}
 
-                        <div className="flex justify-between py-2 bg-red-50 px-3 rounded-lg mt-2">
+                        <div className="flex justify-between py-2 bg-red-50 px-3 rounded-[4px] mt-2">
                             <span className="text-sm font-medium text-gray-800">Total Deductions</span>
                             <span className="text-sm font-medium text-red-600">KES {fmt(totalDed)}</span>
                         </div>
                     </div>
 
                     {/* Net Pay */}
-                    <div className="bg-brand-purple text-white rounded-2xl p-4 flex justify-between items-center">
+                    <div className="bg-brand-purple text-white rounded-[4px] p-4 flex justify-between items-center">
                         <span className="font-medium text-sm">Net Pay (Take Home)</span>
-                        <span className="text-xl font-semibold">KES {fmt(netPay)}</span>
+                        <span className="text-title font-semibold">KES {fmt(netPay)}</span>
                     </div>
 
                     {/* Worked info */}
                     {record.workedDays > 0 && (
-                        <div className="flex gap-4 text-sm text-gray-500 bg-gray-50 rounded-xl p-3">
+                        <div className="flex gap-4 text-sm text-gray-500 bg-gray-50 rounded-[4px] p-3">
                             <span><strong className="text-gray-800">{record.workedDays}</strong> days worked</span>
                             <span><strong className="text-gray-800">{Math.floor((record.workedMinutes||0)/60)}h {(record.workedMinutes||0)%60}m</strong> clocked</span>
                         </div>
@@ -245,7 +246,7 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
 
                     {/* Payment reference if paid */}
                     {record.status === 'PAID' && record.paymentReference && (
-                        <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-xl p-3">
+                        <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-[4px] p-3">
                             <CheckCircle2 size={16}/>
                             <span>Paid · Ref: <strong>{record.paymentReference}</strong></span>
                         </div>
@@ -254,7 +255,7 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
                     {/* Action buttons */}
                     {record.status === 'DRAFT' && (
                         <button onClick={() => onConfirm(record.id)} disabled={confirming}
-                            className="w-full py-3 bg-blue-600 text-white rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-blue-700 transition-all disabled:opacity-50">
+                            className="w-full py-3 bg-blue-600 text-white rounded-[4px] font-medium flex items-center justify-center gap-2 hover:bg-blue-700 transition-all disabled:opacity-50">
                             {confirming ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <CheckCircle2 size={18}/>}
                             Confirm & Post to Ledger
                         </button>
@@ -262,7 +263,7 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
 
                     {record.status === 'GENERATED' && !showPayInput && (
                         <button onClick={() => setShowPayInput(true)}
-                            className="w-full py-3 bg-emerald-600 text-white rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all">
+                            className="w-full py-3 bg-emerald-600 text-white rounded-[4px] font-medium flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all">
                             <Banknote size={18}/>
                             Mark as Paid
                         </button>
@@ -275,14 +276,14 @@ const PayslipModal = ({ record, onClose, onConfirm, onMarkPaid, confirming, payi
                                 placeholder="Payment reference (e.g. M-Pesa code, EFT ref)…"
                                 value={payRef}
                                 onChange={e => setPayRef(e.target.value)}
-                                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 outline-none"
+                                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-[4px] text-sm focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 outline-none"
                             />
                             <div className="flex gap-2">
-                                <button onClick={() => setShowPayInput(false)} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-2xl font-medium text-sm hover:bg-gray-50 transition-all">
+                                <button onClick={() => setShowPayInput(false)} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all">
                                     Cancel
                                 </button>
                                 <button onClick={() => onMarkPaid(record.id, payRef)} disabled={paying}
-                                    className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl font-medium text-sm flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all disabled:opacity-50">
+                                    className="flex-1 py-3 bg-emerald-600 text-white rounded-[4px] font-medium text-sm flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all disabled:opacity-50">
                                     {paying ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <CheckCircle2 size={16}/>}
                                     Confirm Payment
                                 </button>
@@ -301,9 +302,9 @@ const VoidModal = ({ record, onClose, onConfirm, loading }) => {
     if (!record) return null;
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-5" onClick={e => e.stopPropagation()}>
+            <div className="bg-white rounded-[4px] shadow-2xl w-full max-w-md p-6 space-y-5" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-medium text-gray-900">Void Payroll Record</h2>
+                    <h2 className="text-title font-semibold text-gray-900">Void Payroll Record</h2>
                     <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full text-gray-400"><X size={18}/></button>
                 </div>
                 <p className="text-sm text-gray-500">
@@ -313,12 +314,12 @@ const VoidModal = ({ record, onClose, onConfirm, loading }) => {
                 <textarea
                     placeholder="Reason for voiding (min 5 chars)…"
                     value={reason} onChange={e => setReason(e.target.value)} rows={3}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-red-500/30 outline-none resize-none"
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-[4px] text-sm focus:ring-2 focus:ring-red-500/30 outline-none resize-none"
                 />
                 <div className="flex gap-3">
-                    <button onClick={onClose} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-2xl font-medium text-sm hover:bg-gray-50 transition-all">Cancel</button>
+                    <button onClick={onClose} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all">Cancel</button>
                     <button onClick={() => onConfirm(record.id, reason)} disabled={loading || reason.trim().length < 5}
-                        className="flex-1 py-3 bg-red-600 text-white rounded-2xl font-medium text-sm flex items-center justify-center gap-2 hover:bg-red-700 transition-all disabled:opacity-50">
+                        className="flex-1 py-3 bg-red-600 text-white rounded-[4px] font-medium text-sm flex items-center justify-center gap-2 hover:bg-red-700 transition-all disabled:opacity-50">
                         {loading ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <Ban size={15}/>}
                         Void Record
                     </button>
@@ -333,9 +334,9 @@ const BulkPayModal = ({ month, year, count, onClose, onConfirm, loading }) => {
     const [ref, setRef] = useState('');
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-5" onClick={e => e.stopPropagation()}>
+            <div className="bg-white rounded-[4px] shadow-2xl w-full max-w-md p-6 space-y-5" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-medium text-gray-900">Mark All as Paid</h2>
+                    <h2 className="text-title font-semibold text-gray-900">Mark All as Paid</h2>
                     <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full text-gray-400"><X size={18}/></button>
                 </div>
                 <p className="text-sm text-gray-500">
@@ -347,14 +348,14 @@ const BulkPayModal = ({ month, year, count, onClose, onConfirm, loading }) => {
                     placeholder="Batch payment reference (optional)…"
                     value={ref}
                     onChange={e => setRef(e.target.value)}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500/30 outline-none"
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-[4px] text-sm focus:ring-2 focus:ring-emerald-500/30 outline-none"
                 />
                 <div className="flex gap-3">
-                    <button onClick={onClose} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-2xl font-medium text-sm hover:bg-gray-50 transition-all">
+                    <button onClick={onClose} className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all">
                         Cancel
                     </button>
                     <button onClick={() => onConfirm(ref)} disabled={loading}
-                        className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl font-medium text-sm flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all disabled:opacity-50">
+                        className="flex-1 py-3 bg-emerald-600 text-white rounded-[4px] font-medium text-sm flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all disabled:opacity-50">
                         {loading ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <Banknote size={16}/>}
                         Confirm
                     </button>
@@ -369,18 +370,18 @@ const BulkDisburseModal = ({ month, year, records, onClose, onConfirm, loading }
     const totalNet = records.reduce((acc, r) => acc + Number(r.netSalary), 0);
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-8 space-y-6" onClick={e => e.stopPropagation()}>
+            <div className="bg-white rounded-[4px] shadow-2xl w-full max-w-md p-8 space-y-6" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
+                        <div className="p-2 bg-emerald-100 text-emerald-600 rounded-[4px]">
                             <CreditCard size={24}/>
                         </div>
-                        <h2 className="text-xl font-medium text-gray-900">M-Pesa Payout</h2>
+                        <h2 className="text-title font-semibold text-gray-900">M-Pesa Payout</h2>
                     </div>
                     <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full text-gray-400"><X size={18}/></button>
                 </div>
                 
-                <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl">
+                <div className="p-4 bg-amber-50 border border-amber-100 rounded-[4px]">
                     <p className="text-sm text-amber-800 leading-relaxed font-medium">
                         You are about to disburse salaries for <strong>{records.length} staff members</strong> via M-Pesa.
                     </p>
@@ -388,13 +389,13 @@ const BulkDisburseModal = ({ month, year, records, onClose, onConfirm, loading }
 
                 <div className="flex justify-between items-end border-b border-gray-100 pb-4">
                     <span className="text-gray-500 text-sm font-medium">Total Disbursement</span>
-                    <span className="text-2xl font-semibold text-gray-900">KES {fmt(totalNet)}</span>
+                    <span className="text-display font-semibold text-gray-900">KES {fmt(totalNet)}</span>
                 </div>
 
                 <div className="space-y-3">
-                    <p className="text-[10px] text-gray-400 uppercase tracking-widest font-semibold text-center">Security Verification Required</p>
+                    <p className="text-caption text-gray-400 uppercase tracking-widest font-semibold text-center">Security Verification Required</p>
                     <button onClick={onConfirm} disabled={loading}
-                        className="w-full py-4 bg-emerald-600 text-white rounded-2xl font-semibold text-base flex items-center justify-center gap-3 hover:bg-emerald-700 active:scale-[0.98] transition-all shadow-xl shadow-emerald-100 disabled:opacity-50 disabled:active:scale-100">
+                        className="w-full py-4 bg-emerald-600 text-white rounded-[4px] font-semibold text-base flex items-center justify-center gap-3 hover:bg-emerald-700 active:scale-[0.98] transition-all shadow-xl shadow-emerald-100 disabled:opacity-50 disabled:active:scale-100">
                         {loading ? <div className="animate-spin rounded-full h-5 w-5 border-2 border-white/50 border-t-white"/> : <CheckCheck size={20}/>}
                         Authorize Disburse
                     </button>
@@ -615,7 +616,7 @@ const PayrollManager = () => {
 
             {/* Toast */}
             {toast && (
-                <div className={`fixed top-4 right-4 z-[100] flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl text-sm font-medium transition-all animate-in slide-in-from-top duration-300
+                <div className={`fixed top-4 right-4 z-[100] flex items-center gap-3 px-5 py-3 rounded-[4px] shadow-2xl text-sm font-medium transition-all animate-in slide-in-from-top duration-300
                     ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
                     {toast.type === 'error' ? <AlertCircle size={18}/> : <CheckCircle2 size={18}/>}
                     {toast.msg}
@@ -625,11 +626,11 @@ const PayrollManager = () => {
             {/* Page Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-medium text-gray-900">Payroll Center</h1>
+                    <h1 className="text-gray-900 text-heading font-semibold">Payroll Center</h1>
                     <p className="text-gray-500 text-sm">Process salaries with statutory deductions and custom allowances.</p>
                 </div>
                 {/* Month / Year picker */}
-                <div className="flex bg-white border border-gray-200 rounded-xl px-4 py-2 gap-4 shadow-sm items-center">
+                <div className="flex bg-white border border-gray-200 rounded-[4px] px-4 py-2 gap-4 shadow-sm items-center">
                     <Calendar size={16} className="text-gray-400"/>
                     <select value={month} onChange={e => setMonth(Number(e.target.value))}
                         className="bg-transparent border-none focus:ring-0 font-medium text-gray-700 text-sm">
@@ -642,40 +643,45 @@ const PayrollManager = () => {
                 </div>
             </div>
 
-            {/* Summary Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            {/* Summary Cards — solid KPI blocks, matching the platform palette used
+                by the other modules (navy / teal / forest / crimson / amber).
+                Five money tiles: a 3-column grid with the last one spanning the
+                row. Five narrow columns clip a KES figure mid-number. */}
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3">
                 {[
-                    { label:'Gross Payroll', value:`KES ${fmt(totalGross)}`, icon: TrendingUp,  color:'blue'   },
-                    { label:'Total Net Pay',  value:`KES ${fmt(totalNet)}`,   icon: DollarSign, color:'emerald'},
-                    { label:'Total Deductions', value:`KES ${fmt(totalDed)}`, icon: CreditCard, color:'red'   },
-                    { label:'Draft Records',  value:draftCount,  icon: AlertCircle,  color:'amber'  },
-                    { label:'Paid Records',   value:paidCount,   icon: CheckCircle2, color:'green'  },
-                ].map(({ label, value, icon: Icon, color }) => (
-                    <div key={label} className="bg-white p-4 rounded-2xl border border-gray-100 flex items-center gap-3">
-                        <div className={`p-2.5 rounded-xl bg-${color}-50 text-${color}-600`}><Icon size={20}/></div>
-                        <div className="min-w-0">
-                            <p className="text-gray-400 text-xs font-medium uppercase tracking-wide truncate">{label}</p>
-                            <p className="text-base font-medium text-gray-900">{value}</p>
-                        </div>
-                    </div>
+                    { label:'Gross Payroll', value:`KES ${fmt(totalGross)}`, icon: TrendingUp,  tone:'navy'    },
+                    { label:'Total Net Pay',  value:`KES ${fmt(totalNet)}`,   icon: DollarSign, tone:'teal'    },
+                    { label:'Total Deductions', value:`KES ${fmt(totalDed)}`, icon: CreditCard, tone:'crimson' },
+                    { label:'Draft Records',  value:draftCount,  icon: AlertCircle,  tone:'amber',   span:'md:col-span-1' },
+                    { label:'Paid Records',   value:paidCount,   icon: CheckCircle2, tone:'forest',  span:'md:col-span-2' },
+                ].map(({ label, value, icon: Icon, tone, span }) => (
+                    <KpiCard
+                        key={label}
+                        label={label}
+                        value={value}
+                        tone={tone}
+                        className={span}
+                        figureSize={typeof value === 'string' && value.startsWith('KES') ? 'title' : 'display'}
+                        icon={<Icon size={18} strokeWidth={2.2} />}
+                    />
                 ))}
             </div>
 
             {/* Action Bar */}
-            <div className="flex flex-col md:flex-row md:items-center gap-3 p-4 bg-white rounded-2xl border border-gray-100">
+            <div className="flex flex-col md:flex-row md:items-center gap-3 p-4 bg-white rounded-[4px] border border-gray-100">
                 {/* Search */}
                 <div className="flex-1 relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16}/>
                     <input type="text" placeholder="Search by name or staff ID…"
                         value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-                        className="w-full pl-9 pr-4 py-2 bg-gray-50 border-none rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
+                        className="w-full pl-9 pr-4 py-2 bg-gray-50 border-none rounded-[4px] text-sm outline-none focus:ring-2 focus:ring-brand-teal/30"/>
                 </div>
 
                 {/* Actions depending on state */}
                 <div className="flex items-center gap-2 flex-wrap">
                     {records.length === 0 && (
                         <button onClick={handleGenerate} disabled={generating}
-                            className="px-5 py-2.5 bg-brand-teal text-white rounded-xl font-medium text-sm shadow-lg shadow-teal-100 hover:bg-brand-teal/90 transition-all flex items-center gap-2 disabled:opacity-60">
+                            className="px-5 py-2.5 bg-brand-teal text-white rounded-[4px] font-medium text-sm shadow-lg shadow-teal-100 hover:bg-brand-teal/90 transition-all flex items-center gap-2 disabled:opacity-60">
                             {generating ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <DollarSign size={16}/>}
                             Generate Payroll
                         </button>
@@ -685,7 +691,7 @@ const PayrollManager = () => {
                         <>
                             {/* Regen (add missing staff) */}
                             <button onClick={handleGenerate} disabled={generating}
-                                className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-xl font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2 disabled:opacity-60"
+                                className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2 disabled:opacity-60"
                                 title="Add payroll for any newly added staff">
                                 {generating ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-gray-300 border-t-gray-600"/> : <RefreshCw size={15}/>}
                                 Update
@@ -694,7 +700,7 @@ const PayrollManager = () => {
                             {/* Bulk confirm drafts */}
                             {draftCount > 0 && (
                                 <button onClick={handleBulkConfirm} disabled={bulkConfirming}
-                                    className="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-medium text-sm hover:bg-blue-700 transition-all flex items-center gap-2 disabled:opacity-60">
+                                    className="px-4 py-2.5 bg-blue-600 text-white rounded-[4px] font-medium text-sm hover:bg-blue-700 transition-all flex items-center gap-2 disabled:opacity-60">
                                     {bulkConfirming ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/50 border-t-white"/> : <Layers size={15}/>}
                                     Confirm All ({draftCount})
                                 </button>
@@ -704,12 +710,12 @@ const PayrollManager = () => {
                             {confirmedCount > 0 && (
                                 <>
                                     <button onClick={() => setShowBulkDisburse(true)}
-                                        className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-medium text-sm hover:bg-emerald-700 transition-all flex items-center gap-2 shadow-lg shadow-emerald-50">
+                                        className="px-4 py-2.5 bg-emerald-600 text-white rounded-[4px] font-medium text-sm hover:bg-emerald-700 transition-all flex items-center gap-2 shadow-lg shadow-emerald-50">
                                         <CreditCard size={15}/>
                                         M-Pesa payout ({confirmedCount})
                                     </button>
                                     <button onClick={() => setShowBulkPay(true)}
-                                        className="px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2">
+                                        className="px-4 py-2.5 border border-gray-200 text-gray-700 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2">
                                         <CheckCheck size={15}/>
                                         Record external payment
                                     </button>
@@ -717,12 +723,12 @@ const PayrollManager = () => {
                             )}
 
                             <button onClick={handlePrintAll} disabled={printing}
-                                className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-xl font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2 disabled:opacity-60">
+                                className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-[4px] font-medium text-sm hover:bg-gray-50 transition-all flex items-center gap-2 disabled:opacity-60">
                                 <Printer size={15}/>
                                 Print
                             </button>
                             <button onClick={handleDownloadAll} disabled={printing}
-                                className="px-4 py-2.5 bg-indigo-600 text-white rounded-xl font-medium text-sm hover:bg-indigo-700 transition-all flex items-center gap-2 disabled:opacity-60">
+                                className="px-4 py-2.5 bg-indigo-600 text-white rounded-[4px] font-medium text-sm hover:bg-indigo-700 transition-all flex items-center gap-2 disabled:opacity-60">
                                 <Download size={15}/>
                                 PDF
                             </button>
@@ -748,7 +754,7 @@ const PayrollManager = () => {
             )}
 
             {/* Payroll Table */}
-            <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+            <div className="bg-white rounded-[4px] border border-gray-100 overflow-hidden">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left">
                         <thead className="border-b border-gray-100">
@@ -801,7 +807,7 @@ const PayrollManager = () => {
                                                 {record.workedDays > 0 ? `${record.workedDays}d` : <span className="text-gray-200">—</span>}
                                             </td>
                                             <td className="px-5 py-4">
-                                                <span className={`px-2 py-1 rounded-md text-[10px] font-medium uppercase border ${sm.bg} ${sm.text} ${sm.border}`}>
+                                                <span className={`px-2 py-1 rounded-[4px] text-caption font-medium uppercase border ${sm.bg} ${sm.text} ${sm.border}`}>
                                                     {sm.label}
                                                 </span>
                                             </td>
@@ -846,7 +852,7 @@ const PayrollManager = () => {
 
             {/* Info tip */}
             {records.length > 0 && draftCount > 0 && (
-                <div className="flex items-start gap-3 p-4 bg-blue-50 rounded-2xl border border-blue-100 text-sm text-blue-700">
+                <div className="flex items-start gap-3 p-4 bg-blue-50 rounded-[4px] border border-blue-100 text-sm text-blue-700">
                     <Info size={16} className="flex-shrink-0 mt-0.5"/>
                     <p><strong>Next step:</strong> Review individual records by clicking any row, then use <em>Confirm All</em> to post to the accounting ledger, or confirm individually per employee.</p>
                 </div>

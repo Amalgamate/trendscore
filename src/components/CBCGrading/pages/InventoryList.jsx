@@ -132,7 +132,7 @@ const InventoryList = () => {
             {/* Header Area */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
                 <div>
-                    <h1 className="text-3xl font-semibold text-gray-900 tracking-tight">Inventory Hub</h1>
+                    <h1 className="text-gray-900 tracking-tight text-heading font-semibold">Inventory Hub</h1>
                     <p className="text-gray-500 font-medium">Manage and track school resources with precision.</p>
                 </div>
                 <div className="flex gap-3">
@@ -346,7 +346,7 @@ const InventoryList = () => {
                                 {/* Title Section */}
                                 <div className="space-y-4">
                                     <StatusBadge status={selectedItem.status} />
-                                    <h1 className="text-2xl font-semibold text-gray-900 leading-tight uppercase tracking-tight">{selectedItem.title}</h1>
+                                    <h1 className="text-gray-900 leading-tight uppercase tracking-tight text-heading font-semibold">{selectedItem.title}</h1>
                                     <div className="flex gap-4">
                                         <div className="flex items-center gap-2 text-gray-400">
                                             <Tag size={16} className="text-brand-teal" />

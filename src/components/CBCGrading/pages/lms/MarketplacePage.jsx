@@ -57,7 +57,7 @@ export default function MarketplacePage({ onNavigate }) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-gray-900 flex items-center gap-2 text-heading font-semibold">
             <Store size={28} className="text-purple-600" />
             Content Marketplace
           </h1>

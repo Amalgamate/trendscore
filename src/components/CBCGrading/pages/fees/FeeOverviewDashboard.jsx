@@ -85,7 +85,7 @@ function DonutChart({ collected, outstanding, waived, total }) {
         <span className="text-base font-black text-gray-900 leading-none">
           KES {fmtK(total)}
         </span>
-        <span className="text-[8px] font-bold text-gray-400 mt-1 uppercase tracking-wider">
+        <span className="text-[9px] font-bold text-gray-400 mt-1 uppercase tracking-wider">
           Total Expected
         </span>
       </div>

@@ -40,7 +40,7 @@ export default function CashierPaymentPage() {
 
   return <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6">
     <button onClick={() => navigateTo('dashboard')} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-blue-800"><ArrowLeft size={17} /> Back</button>
-    <header><h1 className="text-2xl font-bold text-slate-950">Take a fee payment</h1><p className="mt-1 text-sm text-slate-600">Find a learner, choose an open invoice, then record the payment.</p></header>
+    <header><h1 className="text-slate-950 text-heading font-semibold">Take a fee payment</h1><p className="mt-1 text-sm text-slate-600">Find a learner, choose an open invoice, then record the payment.</p></header>
     <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 focus-within:border-blue-700 focus-within:ring-2 focus-within:ring-blue-100">
       <Search size={19} className="text-slate-500" /><input value={query} onChange={(e) => { setQuery(e.target.value); setSelected(null); setInvoices([]); }} placeholder="Search by learner name or admission number" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />{loading && <Loader size={18} className="animate-spin text-blue-700" />}
     </label>

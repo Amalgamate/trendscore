@@ -19,7 +19,8 @@ const PlannerLayout = ({ currentPage, onNavigate }) => {
 
     return (
         <div className="flex h-full flex-col">
-            <div className="flex-1 overflow-hidden bg-[var(--app-page-bg)] p-4">
+            {/* No padding here — the app shell already owns the page gutter. */}
+            <div className="flex-1 overflow-hidden bg-[var(--app-page-bg)]">
                 {renderContent()}
             </div>
         </div>

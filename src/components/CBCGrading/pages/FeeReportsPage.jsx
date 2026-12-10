@@ -12,14 +12,15 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  FileText, Download, TrendingUp, TrendingDown,
+  FileText, Download,
   DollarSign, AlertCircle, CheckCircle, RefreshCw, Bus,
-  Users, ArrowRight, Loader2, Filter, X
+  Users, ArrowRight, Loader2, Filter
 } from 'lucide-react';
 import LoadingSpinner from '../shared/LoadingSpinner';
 import { useNotifications } from '../hooks/useNotifications';
 import api from '../../../services/api';
 import { toInputDate } from '../utils/dateHelpers';
+import { MetricCard } from '../../../design-system/components';
 import SmartLearnerSearch from '../shared/SmartLearnerSearch';
 import { useSchoolData } from '../../../contexts/SchoolDataContext';
 import { useUIStore } from '../../../store/useUIStore';
@@ -248,27 +249,6 @@ const FeeReportsPage = () => {
     setCurrentPage('fees-collection', { grade: gradeEnum });
   };
 
-  const StatCard = ({ title, value, icon: Icon, color, trend, trendValue, subtitle }) => (
-    <div className="bg-white rounded-lg shadow p-3">
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <p className="text-xs font-semibold text-gray-600 mb-0.5">{title}</p>
-          <p className={`text-xl font-medium ${color}`}>{value}</p>
-          {subtitle && <p className="text-[10px] text-gray-400 mt-0.5">{subtitle}</p>}
-          {trend && (
-            <div className={`flex items-center gap-1 mt-1 text-xs ${trend === 'up' ? 'text-green-600' : 'text-red-600'}`}>
-              {trend === 'up' ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
-              <span>{trendValue}</span>
-            </div>
-          )}
-        </div>
-        <div className={`p-2 rounded-lg ${color.replace('text', 'bg').replace('600', '100').replace('500', '100')}`}>
-          <Icon className={color} size={20} />
-        </div>
-      </div>
-    </div>
-  );
-
   // Formats a KES amount with sign-aware colouring class
   const fmtKES = (n) => `KES ${Number(n || 0).toLocaleString()}`;
 
@@ -413,41 +393,44 @@ const FeeReportsPage = () => {
         </div>
       )}
 
-      {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard
-          title="Total Expected"
+      {/* Key Metrics — solid KPI blocks, matching the platform palette.
+          Four tiles on a 2 → 4 column grid so a wide row never orphans one. */}
+      <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+        <MetricCard
+          tone="navy"
+          label="Total Expected"
+          figureSize="title"
           value={fmtKES(stats?.totalExpected)}
-          icon={DollarSign}
-          color="text-blue-600"
+          icon={<DollarSign size={18} strokeWidth={2.2} />}
         />
-        <StatCard
-          title="Total Collected"
+        <MetricCard
+          tone="forest"
+          label="Total Collected"
+          figureSize="title"
           value={fmtKES(stats?.totalCollected)}
-          icon={CheckCircle}
-          color="text-green-600"
-          trend="up"
-          trendValue={`${stats?.collectionRate || 0}% collection rate`}
+          sub={`${stats?.collectionRate || 0}% rate`}
+          icon={<CheckCircle size={18} strokeWidth={2.2} />}
         />
-        <StatCard
-          title="Outstanding Balance"
+        <MetricCard
+          tone="crimson"
+          label="Outstanding Balance"
+          figureSize="title"
           value={fmtKES(stats?.totalOutstanding)}
-          icon={AlertCircle}
-          color="text-red-600"
+          icon={<AlertCircle size={18} strokeWidth={2.2} />}
         />
-        <StatCard
-          title="Active Invoices"
+        <MetricCard
+          tone="teal"
+          label="Active Invoices"
           value={stats?.totalInvoices || 0}
-          icon={FileText}
-          color="text-purple-600"
+          icon={<FileText size={18} strokeWidth={2.2} />}
         />
       </div>
 
       {/* Transport Metrics */}
-      <div className="bg-white rounded-lg shadow p-3">
+      <div className="bg-white rounded-[4px] border border-gray-100 p-4">
         <div className="flex items-center gap-2 mb-3">
           <Bus size={16} className="text-indigo-600" />
-          <h3 className="text-sm font-medium text-gray-800">Transport Fee Metrics</h3>
+          <h3 className="text-body-sm font-semibold text-gray-800">Transport Fee Metrics</h3>
           <span className="ml-auto text-[10px] text-gray-400 italic">Transport students only</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

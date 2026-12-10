@@ -128,7 +128,7 @@ const TransportReports = () => {
             <div className="max-w-7xl mx-auto p-6 md:p-8">
                 <div className="flex items-center gap-3 mb-8">
                     <BarChart2 size={26} className="text-blue-500 animate-pulse" />
-                    <h1 className="text-2xl font-semibold text-gray-900">Transport Reports</h1>
+                    <h1 className="text-gray-900 text-heading font-semibold">Transport Reports</h1>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                     {[...Array(4)].map((_, i) => <div key={i} className="h-24 bg-gray-100 rounded-xl animate-pulse" />)}
@@ -150,7 +150,7 @@ const TransportReports = () => {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl md:text-3xl font-semibold text-gray-900 flex items-center gap-3 tracking-tight">
+                    <h1 className="flex items-center gap-3 tracking-tight text-heading font-semibold">
                         <BarChart2 className="text-blue-500" size={28} />
                         Transport Reports
                     </h1>

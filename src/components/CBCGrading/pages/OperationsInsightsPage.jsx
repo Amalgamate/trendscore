@@ -207,8 +207,10 @@ const OperationsInsightsPage = () => {
   if (loading && !data) return <div className="animate-pulse space-y-5 p-6 lg:p-10"><div className="h-32 rounded-2xl bg-slate-200" /><div className="h-64 rounded-2xl bg-slate-200" /></div>;
   if (error && !data) return <EmptyState icon={AlertCircle} iconSize={42} title="Insights unavailable" message={error} actionText="Retry" onAction={load} />;
 
+  // Spacing comes from the app shell (.app-layout-content). Adding px/py here
+  // would stack a second gutter on top of it — see the contract in index.css.
   return (
-    <main className="min-h-screen bg-[var(--app-page-bg)] px-6 py-8 lg:px-10">
+    <main className="min-h-full bg-[var(--app-page-bg)]">
       <div className="mx-auto max-w-7xl space-y-6">
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -217,7 +219,7 @@ const OperationsInsightsPage = () => {
                 <ClipboardCheck size={20} />
                 <span className="text-xs font-black uppercase tracking-[.16em]">System admin reporting</span>
               </div>
-              <h1 className="mt-2 text-2xl font-black text-slate-950">Operations Insights</h1>
+              <h1 className="mt-2 text-slate-950 text-heading font-semibold">Operations Insights</h1>
               <p className="mt-1 text-sm text-slate-500">Today’s attendance picture across your institution — click any card or row to dig into the compiled report.</p>
             </div>
             <button

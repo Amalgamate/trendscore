@@ -202,7 +202,7 @@ const SmsBalanceWidget = () => {
                   <div className="flex items-center">
                     <span className="text-xs font-semibold text-slate-700">SMS Balance</span>
                     {smsBalance < 200 && (
-                      <span className="ml-1.5 inline-flex items-center rounded bg-amber-50 px-1 py-0.5 text-[8px] font-bold text-amber-700 border border-amber-100">
+                      <span className="ml-1.5 inline-flex items-center rounded bg-amber-50 px-1 py-0.5 text-[9px] font-bold text-amber-700 border border-amber-100">
                         Low
                       </span>
                     )}

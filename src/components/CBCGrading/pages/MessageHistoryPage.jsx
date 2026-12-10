@@ -190,7 +190,7 @@ const MessageHistoryPage = () => {
                         <MessageSquare size={24} className="text-slate-700" />
                     </div>
                     <div>
-                        <h1 className="text-2xl font-semibold text-slate-900">Message History</h1>
+                        <h1 className="text-slate-900 text-heading font-semibold">Message History</h1>
                         <p className="text-sm text-slate-600">Track all communications sent to parents and guardians</p>
                     </div>
                 </div>

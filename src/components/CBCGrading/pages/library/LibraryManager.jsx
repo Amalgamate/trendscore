@@ -9,7 +9,7 @@ const MemberManagement  = lazy(() => import('./MemberManagement'));
 const Placeholder = ({ title, description }) => (
   <div className="p-6 space-y-6">
     <div className="bg-white rounded-2xl shadow-sm p-8">
-      <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+      <h1 className="text-slate-900 text-heading font-semibold">{title}</h1>
       <p className="mt-3 text-sm text-slate-500">{description}</p>
     </div>
     <div className="bg-brand-purple/5 border border-brand-purple/10 rounded-2xl p-8 text-center">

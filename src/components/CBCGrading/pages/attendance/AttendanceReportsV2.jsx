@@ -520,13 +520,13 @@ export function AttendanceReportsV2({ learners: propLearners }) {
   const exportLabel = `${activeReport.startDate}_to_${activeReport.endDate}`;
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg)] px-4 py-4 sm:px-6 lg:px-8">
+    <div className="min-h-full bg-[var(--app-page-bg)]">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-5">
         <section className="rounded-2xl border border-slate-100 bg-white shadow-sm">
           <div className="flex flex-col gap-4 px-5 py-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Attendance</p>
-              <h1 className="mt-1 text-2xl font-black text-slate-950">Attendance Reports</h1>
+              <h1 className="mt-1 text-slate-950 text-heading font-semibold">Attendance Reports</h1>
               <p className="text-sm text-slate-500">Track attendance, identify gaps, and take action.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

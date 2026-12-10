@@ -161,7 +161,7 @@ export default function ParentEventsPage() {
       {/* Header card with year/term selectors */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-gray-900 flex items-center gap-2 text-heading font-semibold">
             <Calendar className="h-6 w-6 text-blue-600" />
             School Calendar & Events
           </h1>

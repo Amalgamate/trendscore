@@ -630,7 +630,7 @@ const FormativeAssessment = ({ learners }) => {
                          {assessment?.enhanced && (
                             <div className="space-y-4 pt-4 border-t border-gray-50 animate-in fade-in zoom-in-95">
                                <div className="relative">
-                                  <span className="absolute -top-2 left-4 px-2 bg-white text-[8px] font-semibold text-gray-300 uppercase tracking-widest">Observations</span>
+                                  <span className="absolute -top-2 left-4 px-2 bg-white text-[9px] font-semibold text-gray-300 uppercase tracking-widest">Observations</span>
                                   <textarea
                                      value={assessment.strengths || ''}
                                      onChange={(e) => handleFeedbackChange(learner.id, 'strengths', e.target.value)}
@@ -686,15 +686,15 @@ const FormativeAssessment = ({ learners }) => {
 
           <div className="grid grid-cols-3 gap-3">
              <div className="bg-purple-50 p-4 rounded-xl text-center border border-purple-100">
-                <p className="text-[8px] font-semibold text-purple-400 uppercase tracking-widest mb-1">Total</p>
+                <p className="text-[9px] font-semibold text-purple-400 uppercase tracking-widest mb-1">Total</p>
                 <p className="text-xl font-semibold text-[var(--brand-purple)]">{stats.total}</p>
              </div>
              <div className="bg-indigo-50 p-4 rounded-xl text-center border border-indigo-100">
-                <p className="text-[8px] font-semibold text-indigo-400 uppercase tracking-widest mb-1">Entry</p>
+                <p className="text-[9px] font-semibold text-indigo-400 uppercase tracking-widest mb-1">Entry</p>
                 <p className="text-xl font-semibold text-indigo-600">{stats.assessed}</p>
              </div>
              <div className="bg-emerald-50 p-4 rounded-xl text-center border border-emerald-100">
-                <p className="text-[8px] font-semibold text-emerald-400 uppercase tracking-widest mb-1">Saved</p>
+                <p className="text-[9px] font-semibold text-emerald-400 uppercase tracking-widest mb-1">Saved</p>
                 <p className="text-xl font-semibold text-[var(--brand-teal)]">{stats.saved}</p>
              </div>
           </div>
@@ -705,7 +705,7 @@ const FormativeAssessment = ({ learners }) => {
                    <BookOpen size={18} strokeWidth={2} />
                 </div>
                 <div className="min-w-0 flex-1">
-                   <p className="text-[8px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Curriculum Coverage</p>
+                   <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Curriculum Coverage</p>
                    <p className="text-sm font-semibold text-gray-900 truncate">
                       {strand || 'Strand not recorded'}
                       {subStrand ? <span className="font-normal text-gray-500"> · {subStrand}</span> : null}
@@ -716,7 +716,7 @@ const FormativeAssessment = ({ learners }) => {
 
              {selectedOutcomes.length > 0 && (
                <div className="mt-4 pt-4 border-t border-gray-100 space-y-1.5">
-                  <p className="text-[8px] font-semibold text-gray-400 uppercase tracking-widest">Specific Learning Outcomes</p>
+                  <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-widest">Specific Learning Outcomes</p>
                   {selectedOutcomes.map(o => (
                     <div key={o.id} className="flex items-start gap-2">
                        <Check size={12} strokeWidth={4} className="text-[var(--brand-teal)] mt-0.5 flex-shrink-0" />

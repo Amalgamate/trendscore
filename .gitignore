@@ -12,6 +12,8 @@ dist/
 # The sandbox trash shim cannot always remove these, so keep them out of git.
 build-verify*/
 build-check*/
+dist-*-check*/
+dist-ds-check*/
 .next/
 out/
 public/build/
@@ -144,6 +146,12 @@ server/whatsapp-auth/
 .workbuddy-ai/
 .playwright-cli/
 .playwright-cli.json
+
+# Local dev scratch: throwaway preview harnesses, dev-server logs, and the
+# password dropped by the seed scripts. None of these belong in the repo.
+.scratch-*/
+.dev-*.log
+server/.scratch-pw.txt
 
 # Lead-to-cash plan docs — kept out of the public repo (contains security findings)
 docs/lead-to-cash/

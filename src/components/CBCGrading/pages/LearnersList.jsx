@@ -13,6 +13,7 @@ import { configAPI, communicationAPI, learnerAPI } from '../../../services/api';
 import BulkOperationsModal from '../shared/bulk/BulkOperationsModal';
 import VirtualizedTable from '../shared/VirtualizedTable';
 import { formatPhoneNumber } from '../../../utils/phoneFormatter';
+import { MetricCard } from '../../../design-system/components';
 import { useSchoolData } from '../../../contexts/SchoolDataContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { MOBILE_MEDIA_QUERY } from '../../../constants/breakpoints';
@@ -685,37 +686,14 @@ const LearnersList = ({
   const kpiEnrollmentLabel = hasKpiFilters ? 'Filtered enrolment' : 'Total Enrolled';
   const kpiActiveLabel = filterStatus !== 'all' ? `${formatStatusLabel(filterStatus)} students` : 'Active Students';
 
-  const SOLID_COLORS = {
-    navy:    '#172554',
-    teal:    '#0F766E',
-    forest:  '#1B5E20',
-    crimson: '#9F1239',
-  };
-
-  const KpiCard = ({ color, icon: Icon, label, value, sub }) => (
-    <div className="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white select-none shadow-[0_1px_3px_rgba(0,0,0,0.04)]" style={{ backgroundColor: color }}>
-      <div className="pointer-events-none absolute -bottom-4 -right-4 text-white/10">
-        <Icon size={80} strokeWidth={1} />
-      </div>
-      <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/80 mb-2 sm:mb-3">{label}</p>
-      <div className="flex items-end justify-between gap-2">
-        <p className="text-3xl sm:text-4xl font-black tracking-tight leading-none text-white">{value ?? '—'}</p>
-        <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-white/20 border border-white/30">
-          <Icon size={18} strokeWidth={2.2} className="text-white/90" />
-        </span>
-      </div>
-      {sub && <p className="mt-1.5 text-xs sm:text-sm font-semibold text-white/80">{sub}</p>}
-    </div>
-  );
-
   return (
     <div className="space-y-4">
       {/* ── KPI Cards ── */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
-        <KpiCard color={SOLID_COLORS.navy}    icon={Users}     label={kpiEnrollmentLabel} value={kpiTotal}   sub={kpiScope} />
-        <KpiCard color={SOLID_COLORS.teal}    icon={UserCheck} label={kpiActiveLabel}     value={kpiActive}  sub={hasKpiFilters ? kpiScope : 'Currently enrolled'} />
-        <KpiCard color={SOLID_COLORS.forest}  icon={Users2}    label="Boys"                 value={kpiMale}    sub={kpiTotal > 0 ? `${Math.round((kpiMale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
-        <KpiCard color={SOLID_COLORS.crimson} icon={UserCheck} label="Girls"                value={kpiFemale}  sub={kpiTotal > 0 ? `${Math.round((kpiFemale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <MetricCard tone="navy"    icon={<Users size={80} strokeWidth={1} />}     label={kpiEnrollmentLabel} value={kpiTotal}   sub={kpiScope} />
+        <MetricCard tone="teal"    icon={<UserCheck size={80} strokeWidth={1} />} label={kpiActiveLabel}     value={kpiActive}  sub={hasKpiFilters ? kpiScope : 'Currently enrolled'} />
+        <MetricCard tone="forest"  icon={<Users2 size={80} strokeWidth={1} />}    label="Boys"                 value={kpiMale}    sub={kpiTotal > 0 ? `${Math.round((kpiMale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
+        <MetricCard tone="crimson" icon={<UserCheck size={80} strokeWidth={1} />} label="Girls"                value={kpiFemale}  sub={kpiTotal > 0 ? `${Math.round((kpiFemale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
       </div>
       {/* Compact Quick Actions Toolbar */}
       <div className="toolbar-card rounded-2xl border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">

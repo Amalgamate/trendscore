@@ -153,7 +153,7 @@ const BoardingManager = () => {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3 tracking-tight">
+          <h1 className="text-gray-900 flex items-center gap-3 tracking-tight text-heading font-semibold">
             <Home className="text-indigo-600" size={28} />
             Boarding
           </h1>

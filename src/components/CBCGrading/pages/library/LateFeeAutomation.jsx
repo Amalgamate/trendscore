@@ -236,7 +236,7 @@ const LateFeeAutomation = () => {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-medium text-slate-900">Late Fee Automation</h1>
+          <h1 className="text-slate-900 text-heading font-semibold">Late Fee Automation</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {fines.filter(f => f.status === 'PENDING').length} pending fine{fines.filter(f => f.status === 'PENDING').length !== 1 ? 's' : ''} · {KES(totalPending)} outstanding
           </p>

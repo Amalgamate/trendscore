@@ -168,7 +168,7 @@ export default function CombinationsTab({ learnerId, recommendation, selection, 
                   <p className="text-[10px] font-bold text-gray-800">{item.career.title}</p>
                   <p className="text-[9px] text-gray-500">{item.explanation}</p>
                 </div>
-                <span className={`h-fit rounded-full px-2 py-0.5 text-[8px] font-black ${
+                <span className={`h-fit rounded-full px-2 py-0.5 text-[9px] font-black ${
                   item.classification.includes('SUPPORTS') ? 'bg-emerald-100 text-emerald-700' :
                   item.classification === 'MAY_RESTRICT' ? 'bg-amber-100 text-amber-700' :
                   'bg-gray-100 text-gray-600'

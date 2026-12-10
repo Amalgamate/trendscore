@@ -300,7 +300,7 @@ export default function StudentPathwayDashboard({ user, onNavigate, brandingSett
             <p className="text-white/60 text-[11px] font-semibold uppercase tracking-wider mb-0.5">
               My Future
             </p>
-            <h1 className="text-white text-2xl font-black">Pathway Journey</h1>
+            <h1 className="text-white text-heading font-semibold">Pathway Journey</h1>
             <p className="text-white/60 text-[11px] mt-1">
               {stage === 'senior' ? 'Senior Secondary (Grade 10–12)' : 'Junior Secondary (Grade 7–9)'}
             </p>
@@ -338,7 +338,7 @@ export default function StudentPathwayDashboard({ user, onNavigate, brandingSett
             {tabs.map((tab, index) => (
               <div
                 key={tab.id}
-                className={`rounded-lg border p-1.5 text-center text-[8px] font-black ${
+                className={`rounded-lg border p-1.5 text-center text-[9px] font-black ${
                   index < progressData.nextStep || (progressData.nextStep === -1 && index < tabs.length)
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                     : index === progressData.nextStep
@@ -347,9 +347,9 @@ export default function StudentPathwayDashboard({ user, onNavigate, brandingSett
                 }`}
               >
                 {index < progressData.nextStep || (progressData.nextStep === -1 && index < tabs.length) ? (
-                  <span className="inline-flex items-center justify-center w-5 h-5 mx-auto mb-0.5 rounded-full bg-emerald-500 text-white text-[8px]">✓</span>
+                  <span className="inline-flex items-center justify-center w-5 h-5 mx-auto mb-0.5 rounded-full bg-emerald-500 text-white text-[9px]">✓</span>
                 ) : (
-                  <span className="inline-flex items-center justify-center w-5 h-5 mx-auto mb-0.5 rounded-full bg-gray-200 text-gray-400 text-[8px]">{index + 1}</span>
+                  <span className="inline-flex items-center justify-center w-5 h-5 mx-auto mb-0.5 rounded-full bg-gray-200 text-gray-400 text-[9px]">{index + 1}</span>
                 )}
                 <span className="mt-1 block truncate">{tab.label}</span>
               </div>

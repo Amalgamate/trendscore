@@ -311,7 +311,7 @@ const MemberManagement = () => {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-slate-900">Member Management</h1>
+          <h1 className="text-slate-900 text-heading font-semibold">Member Management</h1>
           <p className="text-sm text-slate-500 mt-0.5">{members.length} member{members.length !== 1 ? 's' : ''} registered</p>
         </div>
         <button onClick={() => setShowRegister(true)}

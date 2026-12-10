@@ -12,45 +12,16 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  BookOpen, Users, Clock, DollarSign, TrendingUp, RefreshCw,
+  BookOpen, Users, Clock, TrendingUp, RefreshCw,
   Loader2, AlertTriangle, BarChart2, List, Award,
 } from 'lucide-react';
 import { libraryAPI } from '../../../../services/api/book.api';
 import toast from 'react-hot-toast';
+import { MetricCard } from '../../../../design-system/components';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmt = (d) => d ? new Date(d).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const KES = (n) => `KES ${Number(n || 0).toLocaleString('en-KE', { minimumFractionDigits: 2 })}`;
-
-// ─── Stat Card ────────────────────────────────────────────────────────────────
-const StatCard = ({ icon: Icon, label, value, sub, color = 'violet' }) => {
-  const colors = {
-    violet: 'bg-violet-50 text-violet-600 border-violet-100',
-    sky:    'bg-sky-50 text-sky-600 border-sky-100',
-    amber:  'bg-amber-50 text-amber-600 border-amber-100',
-    emerald:'bg-emerald-50 text-emerald-600 border-emerald-100',
-    red:    'bg-red-50 text-red-600 border-red-100',
-  };
-  const text = {
-    violet: 'text-violet-700',
-    sky:    'text-sky-700',
-    amber:  'text-amber-700',
-    emerald:'text-emerald-700',
-    red:    'text-red-700',
-  };
-  return (
-    <div className={`bg-white rounded-2xl border ${colors[color].split(' ').at(-1)} p-5 flex items-center gap-4 shadow-sm`}>
-      <div className={`w-12 h-12 rounded-xl ${colors[color].split(' ').slice(0, 2).join(' ')} flex items-center justify-center shrink-0`}>
-        <Icon size={22} />
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{label}</p>
-        <p className={`text-2xl font-medium mt-0.5 ${text[color]}`}>{value ?? '—'}</p>
-        {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
-      </div>
-    </div>
-  );
-};
 
 // ─── Popular Books Tab ────────────────────────────────────────────────────────
 const PopularBooksTab = () => {
@@ -244,7 +215,7 @@ const InventoryReports = () => {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-slate-900">Inventory Reports</h1>
+          <h1 className="text-slate-900 text-heading font-semibold">Inventory Reports</h1>
           <p className="text-sm text-slate-500 mt-0.5">Library analytics and resource overview</p>
         </div>
         <button onClick={() => setRefreshKey(k => k + 1)} disabled={loading}
@@ -255,17 +226,17 @@ const InventoryReports = () => {
 
       {/* KPI Cards */}
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="bg-white rounded-2xl border border-slate-100 p-5 h-24 animate-pulse bg-slate-50" />
+            <div key={i} className="bg-white rounded-[4px] border border-slate-100 p-5 h-24 animate-pulse bg-slate-50" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <StatCard icon={BookOpen}   label="Total Books"    value={stats?.totalBooks}    sub={`${stats?.totalCopies ?? 0} copies total`} color="violet" />
-          <StatCard icon={TrendingUp} label="Active Loans"   value={stats?.activeLoans}   sub="Currently borrowed" color="sky" />
-          <StatCard icon={Clock}      label="Overdue Loans"  value={stats?.overdueLoans}  sub="Need follow-up" color="red" />
-          <StatCard icon={Users}      label="Members"        value={stats?.totalMembers}  sub={`${stats?.activeMembers ?? 0} active`} color="emerald" />
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+          <MetricCard tone="navy"    icon={<BookOpen size={80} strokeWidth={1} />}   label="Total Books"   value={stats?.totalBooks}   sub={`${stats?.totalCopies ?? 0} copies total`} />
+          <MetricCard tone="teal"    icon={<TrendingUp size={80} strokeWidth={1} />} label="Active Loans"  value={stats?.activeLoans}  sub="Currently borrowed" />
+          <MetricCard tone="crimson" icon={<Clock size={80} strokeWidth={1} />}      label="Overdue Loans" value={stats?.overdueLoans} sub="Need follow-up" />
+          <MetricCard tone="forest"  icon={<Users size={80} strokeWidth={1} />}      label="Members"       value={stats?.totalMembers} sub={`${stats?.activeMembers ?? 0} active`} />
         </div>
       )}
 

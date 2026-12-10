@@ -71,7 +71,7 @@ const FormGroups = () => {
     <div className="p-6 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Grade Streams</h1>
+          <h1 className="text-gray-900 text-heading font-semibold">Grade Streams</h1>
           <p className="mt-1 text-sm font-medium text-gray-600">
             Senior School classes grouped by grade (Grade 10–12).
           </p>

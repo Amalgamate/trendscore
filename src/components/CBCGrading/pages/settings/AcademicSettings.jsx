@@ -838,7 +838,7 @@ const AcademicSettings = () => {
 
       {/* Tab Content */}
       {activeTab === 'terms' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <div className="space-y-6">
             <div>
               <h3 className="text-lg font-medium mb-4">Academic Year</h3>
@@ -985,7 +985,7 @@ const AcademicSettings = () => {
 
       {/* Learning Areas Tab */}
       {activeTab === 'learning-areas' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="text-lg font-medium">Manage Learning Areas & Strands</h3>
@@ -1079,7 +1079,7 @@ const AcademicSettings = () => {
 
       {/* Subject Allocation Tab */}
       {activeTab === 'allocation' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <SubjectAllocationPage />
         </div>
       )}
@@ -1087,7 +1087,7 @@ const AcademicSettings = () => {
 
       {/* Classes Tab */}
       {activeTab === 'classes' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-medium">Manage Classes</h3>
             <div className="flex gap-2">
@@ -1185,7 +1185,7 @@ const AcademicSettings = () => {
 
       {/* Streams Tab */}
       {activeTab === 'streams' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="text-lg font-medium">Manage Streams</h3>
@@ -1261,13 +1261,13 @@ const AcademicSettings = () => {
 
       {/* Performance Levels Tab */}
       {activeTab === 'performance-levels' && (
-        <div className="bg-white rounded-xl shadow-md p-6">
+        <div className="border border-slate-200 bg-white p-4">
           <PerformanceLevelManager />
         </div>
       )}
 
       {activeTab === 'admissions-numbering' && (
-        <div className="bg-white rounded-xl shadow-md p-6 space-y-6">
+        <div className="border border-slate-200 bg-white p-4 space-y-6">
           <div className="flex items-start justify-between">
             <div>
               <h3 className="text-lg font-medium">Admissions Numbering Controls</h3>

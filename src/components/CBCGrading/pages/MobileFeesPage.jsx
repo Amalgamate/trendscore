@@ -386,7 +386,7 @@ const MobileFeesPage = ({ onNavigate }) => {
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Finance</p>
-            <h1 className="text-2xl font-bold text-gray-900 mt-0.5">Fee Collection</h1>
+            <h1 className="text-gray-900 mt-0.5 text-heading font-semibold">Fee Collection</h1>
           </div>
           <button
             type="button"

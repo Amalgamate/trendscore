@@ -88,7 +88,7 @@ const ClassList = () => {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-semibold text-gray-900">Classes</h1>
+          <h1 className="text-gray-900 text-heading font-semibold">Classes</h1>
           <p className="text-sm text-gray-500 mt-1">Manage and view detailed class information</p>
         </div>
         <Button

@@ -153,7 +153,7 @@ const IndividualTestTemplate = ({ testData, learner, reportData = {}, id = "indi
 
             {/* SUB-FOOTER */}
             <div className="mt-8 text-center text-gray-300 border-t border-gray-50 pt-4">
-                <p className="text-[8px] font-semibold uppercase tracking-[0.5em] mb-2 leading-none">Internal Academic Document - Not a Permanent Certificate</p>
+                <p className="text-[9px] font-semibold uppercase tracking-[0.5em] mb-2 leading-none">Internal Academic Document - Not a Permanent Certificate</p>
                 <p className="text-[10px] font-medium text-gray-400 italic">
                     Generated on {new Date().toLocaleDateString()} for {learner.firstName} {learner.lastName}.
                 </p>

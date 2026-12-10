@@ -27,7 +27,7 @@ const UnitManagement = () => {
           <div className="flex items-center gap-2 mb-1">
             <span className="text-[10px] font-semibold uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">Tertiary</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-semibold text-slate-900 tracking-tight flex items-center gap-3">
+          <h1 className="tracking-tight flex items-center gap-3 text-heading font-semibold">
             <BookOpen className="text-indigo-600" size={28} />
             Unit Management
           </h1>

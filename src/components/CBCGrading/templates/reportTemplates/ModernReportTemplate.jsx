@@ -81,7 +81,7 @@ const ModernReportTemplate = ({ reportData, id = 'termly-report-content' }) => {
                         {reportData.schoolStamp ? (
                             <img src={reportData.schoolStamp} alt="Stamp" className="w-14 h-14 object-contain opacity-90 bg-white rounded-full p-1" />
                         ) : null}
-                        <p className="text-[8px] opacity-60 mt-3 leading-relaxed">
+                        <p className="text-[9px] opacity-60 mt-3 leading-relaxed">
                             TEL: {reportData.schoolPhone || '+254 700 000000'}<br />
                             EMAIL: {reportData.schoolEmail || 'info@school.ac.ke'}
                         </p>
@@ -188,7 +188,7 @@ const ModernReportTemplate = ({ reportData, id = 'termly-report-content' }) => {
                             Next Term Opens: <span style={{ color: brandColor }}>{reportData.comments.nextTermOpens}</span>
                         </p>
                     )}
-                    <p className="text-center text-[8px] font-medium text-gray-300 mt-3">
+                    <p className="text-center text-[9px] font-medium text-gray-300 mt-3">
                         Valid only with official school stamp and signatures.{!reportData.hideReportDates && ` Generated via ${PRODUCT_DISPLAY_NAME} on ${new Date().toLocaleDateString()}.`}
                     </p>
                 </div>
@@ -259,7 +259,7 @@ const ModernReportTemplate = ({ reportData, id = 'termly-report-content' }) => {
                     </div>
                 </div>
 
-                <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center text-[8px] font-medium text-gray-400 uppercase tracking-widest">
+                <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center text-[9px] font-medium text-gray-400 uppercase tracking-widest">
                     <span>{reportData.learner.firstName} {reportData.learner.lastName}</span>
                     <span>Page 2 of {reportData.pathwayPrediction ? '3' : '2'}</span>
                 </div>

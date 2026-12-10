@@ -184,7 +184,7 @@ export default function CareersTab({ learnerId, savedCareers, onNavigate }) {
             <div className="flex -space-x-1">
               {comparing.map((c) => (
                 <div key={c.id} className="w-8 h-8 rounded-full border-2 border-white bg-indigo-100 flex items-center justify-center">
-                  <span className="text-[8px] font-bold text-indigo-700">{c.title.charAt(0)}</span>
+                  <span className="text-[9px] font-bold text-indigo-700">{c.title.charAt(0)}</span>
                 </div>
               ))}
             </div>

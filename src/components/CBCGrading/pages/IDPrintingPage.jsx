@@ -109,7 +109,7 @@ const IDCard = ({ learner, school, cardStyle, template }) => {
       <div className="absolute top-2 left-0 right-0 flex items-center justify-between px-4 pt-3">
         <div className="flex-1 min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-widest opacity-70">{school?.name || 'School Name'}</p>
-          <p className="text-[8px] uppercase tracking-wider opacity-50">Student Identification Card</p>
+          <p className="text-[9px] uppercase tracking-wider opacity-50">Student Identification Card</p>
         </div>
         {school?.logoUrl ? (
           <img src={school.logoUrl} alt="Logo" className="w-10 h-10 object-contain rounded-full border border-white/30" />

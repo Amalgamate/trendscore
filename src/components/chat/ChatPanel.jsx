@@ -994,7 +994,7 @@ function InboxList({ conversations, currentUserId, activeConversationId, onOpen,
                 <Avatar user={other?.user} size="md" />
               )}
               {unread > 0 && (
-                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-0.5 bg-brand-purple text-white text-[8px] font-bold rounded-full flex items-center justify-center border-2 border-white">
+                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-0.5 bg-brand-purple text-white text-[9px] font-bold rounded-full flex items-center justify-center border-2 border-white">
                   {unread > 9 ? '9+' : unread}
                 </span>
               )}
@@ -1083,7 +1083,7 @@ function PanelHeader({ user, onClose, onNew, activeTab, onTabChange, chatUnreadC
           <MessageSquare size={13} />
           Messages
           {chatUnreadCount > 0 && activeTab !== 'messages' && (
-            <span className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[8px] font-bold text-white">
+            <span className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">
               {chatUnreadCount > 9 ? '9+' : chatUnreadCount}
             </span>
           )}

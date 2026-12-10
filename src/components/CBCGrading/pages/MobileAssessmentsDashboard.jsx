@@ -49,7 +49,7 @@ const MobileAssessmentsDashboard = ({ learners = [], onNavigate }) => {
   const go = (page) => () => onNavigate?.(page);
 
   return (
-    <div className="min-h-[calc(100vh-96px)] bg-[var(--app-page-bg)] p-3 md:p-5">
+    <div className="min-h-[calc(100vh-96px)] bg-[var(--app-page-bg)]">
       <div className="mx-auto max-w-[1500px] space-y-4">
         {error && (
           <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">

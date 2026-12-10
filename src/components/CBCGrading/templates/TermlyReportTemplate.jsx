@@ -189,7 +189,7 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                                 />
                             ) : (
                                 <div className="w-16 h-16 border-2 border-dashed border-gray-200 rounded-full flex items-center justify-center mb-1">
-                                    <span className="text-[8px] font-semibold text-gray-300 uppercase leading-none">School<br />Stamp</span>
+                                    <span className="text-[9px] font-semibold text-gray-300 uppercase leading-none">School<br />Stamp</span>
                                 </div>
                             )}
                         </div>
@@ -213,7 +213,7 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] mb-1">
                             {reportData.schoolSlogan || 'Excellence in Knowledge and Character'}
                         </p>
-                        <p className="text-[8px] font-medium opacity-60">
+                        <p className="text-[9px] font-medium opacity-60">
                             Valid only with official school stamp and signatures.{!reportData.hideReportDates && ` Generated via ${PRODUCT_DISPLAY_NAME} on ${new Date().toLocaleDateString()}.`}
                         </p>
                     </div>
@@ -300,7 +300,7 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                 </div>
 
                 {/* Footer on Page 2 */}
-                <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center text-[8px] font-medium text-gray-400 uppercase tracking-widest">
+                <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center text-[9px] font-medium text-gray-400 uppercase tracking-widest">
                     <span>{reportData.learner.firstName} {reportData.learner.lastName}</span>
                     <span>Page 2 of {reportData.pathwayPrediction ? '3' : '2'}</span>
                 </div>

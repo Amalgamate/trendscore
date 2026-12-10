@@ -110,7 +110,7 @@ const ModuleSettingsPage = () => {
               <Package size={14} />
               Modules & Package
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Module Access</h1>
+            <h1 className="tracking-tight text-slate-950 text-heading font-semibold">Module Access</h1>
             <p className="mt-1 text-sm text-slate-500">Control which modules are visible and usable for this school.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

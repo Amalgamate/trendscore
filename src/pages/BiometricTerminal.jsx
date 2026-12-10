@@ -259,7 +259,7 @@ const BiometricTerminal = () => {
         <form onSubmit={activate} className="w-full max-w-md rounded-[2rem] border border-white/10 bg-white/5 p-7 shadow-2xl backdrop-blur-xl">
           <div className="flex items-center gap-4">
             <div className="rounded-2xl bg-indigo-500/20 p-3 text-indigo-300"><Smartphone size={28} /></div>
-            <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">TrendSCORE Terminal</p><h1 className="mt-1 text-2xl font-semibold text-white">Activate this phone</h1></div>
+            <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">TrendSCORE Terminal</p><h1 className="mt-1 text-white text-heading font-semibold">Activate this phone</h1></div>
           </div>
           <p className="mt-5 text-sm leading-6 text-white/75">Register the phone under Biometrics → Devices, choose Activate phone, then enter the device ID and one-time code.</p>
           <label className="mt-6 block text-xs font-semibold text-white/75">Device ID

@@ -68,7 +68,7 @@ function GrowthTips({ tips = [] }) {
   return (
     <ul className="space-y-1.5">
       {tips.map((tip, i) => (
-        <li key={i} className="flex items-start gap-2 text-[12px] text-gray-700">
+        <li key={i} className="flex items-start gap-2 text-xs text-gray-700">
           <Star size={11} className="flex-shrink-0 mt-0.5 text-amber-400" aria-hidden="true" />
           <span>{tip}</span>
         </li>
@@ -147,7 +147,7 @@ export default function RecommendationTab({ learnerId, mode, recommendation, pro
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 flex items-center gap-1.5">
                 <Lightbulb size={11} aria-hidden="true" /> Why this pathway?
               </p>
-              <p className="text-[12px] text-gray-700 leading-relaxed">{recommendation.justification}</p>
+              <p className="text-xs text-gray-700 leading-relaxed">{recommendation.justification}</p>
             </div>
           )}
 

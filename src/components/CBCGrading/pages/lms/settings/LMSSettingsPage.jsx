@@ -326,7 +326,7 @@ export default function LMSSettingsPage() {
   };
 
   return (
-    <div className="min-h-full bg-[var(--app-page-bg)] px-4 py-5 sm:px-6 lg:px-8">
+    <div className="min-h-full">
       <div className="mx-auto max-w-3xl space-y-5">
 
         {/* ── Page header ── */}

@@ -706,7 +706,7 @@ const TransportManager = ({ initialTab = 'vehicles' }) => {
             {/* Header */}
             <div className="flex items-center justify-between mb-6">
                 <div>
-                    <h1 className="text-2xl md:text-3xl font-semibold text-gray-900 flex items-center gap-3 tracking-tight">
+                    <h1 className="flex items-center gap-3 tracking-tight text-heading font-semibold">
                         <Bus className="text-blue-600" size={30} />
                         {activeTab === 'vehicles' ? 'Fleet Vehicles' : activeTab === 'routes' ? 'Bus Routes & Roster' : 'Transport Students'}
                     </h1>

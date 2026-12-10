@@ -567,7 +567,7 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
 
       {/* --- Print Header --- */}
       <div className="hidden print:block text-center border-b-2 border-gray-800 pb-4 mb-8">
-        <h1 className="text-2xl font-medium uppercase tracking-wider mb-2">Scheme of Work</h1>
+        <h1 className="uppercase tracking-wider mb-2 text-heading font-semibold">Scheme of Work</h1>
         <div className="flex justify-center gap-8 text-sm font-semibold">
           <span>Teacher: {schemeData.teacher?.firstName || user.firstName} {schemeData.teacher?.lastName || user.lastName}</span>
           <span>Subject: {schemeData.learningArea}</span>

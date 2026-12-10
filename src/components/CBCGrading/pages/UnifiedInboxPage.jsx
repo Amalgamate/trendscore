@@ -1205,7 +1205,14 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
   // RENDER
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <div className="flex h-full min-h-[calc(100dvh-10rem)] w-full flex-col overflow-hidden bg-white">
+    /*
+     * Full-bleed screen: the shell drops its padding for inbox pages so the
+     * split pane can fill the viewport, which means THIS root has to supply the
+     * gutter itself. `app-bleed-gutter` reads --app-gutter-x (the same token the
+     * Inventory page gets from the shell), so the Inbox header now lines up with
+     * every other page instead of touching the sidebar.
+     */
+    <div className="app-bleed-gutter flex h-full min-h-[calc(100dvh-10rem)] w-full flex-col overflow-hidden bg-white">
       {/* ── Page Header ── */}
       <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 md:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-3">

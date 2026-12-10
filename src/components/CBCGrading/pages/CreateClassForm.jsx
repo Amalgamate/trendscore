@@ -132,7 +132,7 @@ const CreateClassForm = () => {
           <ArrowLeft size={18} />
         </Button>
         <div>
-          <h1 className="text-3xl font-semibold text-gray-900">Create New Class</h1>
+          <h1 className="text-gray-900 text-heading font-semibold">Create New Class</h1>
           <p className="text-sm text-gray-500 mt-1">Add a new class to your school. Class code will be auto-generated.</p>
         </div>
       </div>
