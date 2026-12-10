@@ -8,6 +8,7 @@ import multer from 'multer';
 import { accountingService } from '../../services/accounting.service';
 import { buildLearnerMapFromAdmNos } from '../../services/admissionNumber.service';
 import { overpaymentCreditService } from '../../services/overpayment-credit.service';
+import { calculateLearnerInvoice } from '../../services/learnerFeeConfiguration.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const ExcelJS: typeof import('exceljs') = require('exceljs');
@@ -459,15 +460,20 @@ router.post(
       const loadStructures = async (t: Term, y: number) => {
         const found = await prisma.feeStructure.findMany({
           where: { grade: { in: distinctGrades as any }, term: t, academicYear: y, archived: false },
-          select: { id: true, grade: true, name: true },
+          // feeItems are required: the target-period invoice is now built through
+          // calculateLearnerInvoice, which sums the structure's line items. Without
+          // them every invoice would compute a term fee of zero.
+          include: { feeItems: { include: { feeType: true } } },
         });
-        return new Map(found.map((s) => [String(s.grade), s]));
+        return new Map<string, { id: string; grade: any; name: string; feeItems: any[] }>(
+          found.map((s) => [String(s.grade), s])
+        );
       };
 
       const targetStructures = await loadStructures(targetTerm, yearInt);
       const sourceStructures = writeSourcePeriod
         ? await loadStructures(resolvedSource.term, resolvedSource.academicYear)
-        : new Map<string, { id: string; grade: any; name: string }>();
+        : new Map<string, { id: string; grade: any; name: string; feeItems: any[] }>();
 
       // Which grades have learners in the file but no structure for the target period?
       const targetGradesInUse = new Set<string>();
@@ -636,17 +642,52 @@ router.post(
             }
           }
 
-          // 2. Target-period invoice: only the opening carry-forward.
-          //    The term's own fees are invoiced from the new year's fee
-          //    structure, not from this spreadsheet — writing the reported
-          //    Billed figure here would double-bill the learner.
+          // 2. Target-period invoice: the term's own fees PLUS the opening
+          //    carry-forward.
+          //
+          //    The reported "Billed" figure is the OLD system's cumulative
+          //    total, so writing it here would double-bill. What we write is the
+          //    balance the learner actually owes: this term's fee structure
+          //    total (resolved through the same calculateLearnerInvoice path the
+          //    live generator uses, so scholarships and adjustments apply) plus
+          //    the carried-forward balance.
+          //
+          //    Previously this wrote totalAmount = carriedBalance alone, on the
+          //    assumption that a separate invoice would bill the term fee later.
+          //    That invoice could never be created: fee.controller.createInvoice
+          //    rejects any learner who already holds a non-cancelled invoice for
+          //    the same learner+structure+term+year. Result: every imported
+          //    learner was billed only their B/F and never the term fee.
           const carriedBalance = data.balance;
           const existingTarget = targetInvoiceMap.get(learner.id);
+
+          const calculation = await calculateLearnerInvoice({
+            learner,
+            feeStructure: targetStructure,
+            term: targetTerm,
+            academicYear: yearInt,
+            includeTransport: Boolean((learner as any).isTransportStudent),
+            carryForwardAmount: carriedBalance,
+          });
+
+          const targetTotal = Number(calculation.totalAmount || 0);
+          const targetPaid = 0;
           const targetPayload = {
             carryForwardAmount: carriedBalance,
-            balance: carriedBalance,
-            totalAmount: carriedBalance > 0 ? carriedBalance : 0,
-            status: invoiceStatusFor(carriedBalance, 0),
+            grossAmount: calculation.grossAmount,
+            adjustmentAmount: calculation.adjustmentAmount,
+            sponsorAmount: calculation.sponsorAmount,
+            sponsorPaidAmount: 0,
+            sponsorBalance: calculation.sponsorAmount,
+            studentAmount: calculation.studentAmount,
+            transportBilled: calculation.transportAmount,
+            transportPaid: 0,
+            transportBalance: calculation.transportAmount,
+            calculationSnapshot: calculation.calculationSnapshot,
+            feeConfigurationId: calculation.feeConfigurationId,
+            totalAmount: targetTotal,
+            balance: targetTotal,
+            status: invoiceStatusFor(targetTotal, targetPaid),
           };
 
           if (existingTarget) {
@@ -663,9 +704,6 @@ router.post(
                 academicYear: yearInt,
                 dueDate: new Date(),
                 paidAmount: 0,
-                transportBilled: 0,
-                transportPaid: 0,
-                transportBalance: 0,
                 issuedBy: userId,
               },
             });
