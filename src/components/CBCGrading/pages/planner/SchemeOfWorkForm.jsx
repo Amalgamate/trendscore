@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../../../hooks/useAuth';
 import { usePermissions } from '../../../../hooks/usePermissions';
 import api from '../../../../services/api';
+import useAcademicPeriod from '../../hooks/useAcademicPeriod';
 import { Card } from '../../../../components/ui/card';
 import { ArrowLeft, Save, Send, AlertCircle, Plus, Trash2, Printer, CheckCircle, XOctagon, FileText, Upload, FileSpreadsheet, FileType2, FileImage, Sparkles } from 'lucide-react';
 import {
@@ -35,6 +36,10 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
   const { user } = useAuth();
   const { isAnyRole } = usePermissions();
 
+  // A new scheme of work belongs to the school's active term. The calendar
+  // year was wrong for any school running ahead of the Gregorian year.
+  const activePeriod = useAcademicPeriod();
+
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -49,13 +54,24 @@ const SchemeOfWorkForm = ({ schemeId, onBack }) => {
   const [schemeData, setSchemeData] = useState({
     grade: '',
     learningArea: '',
-    term: '',
-    academicYear: new Date().getFullYear(),
+    term: activePeriod.term,
+    academicYear: activePeriod.academicYear,
     classId: '',
     title: '',
     status: 'DRAFT',
     weeks: generateEmptyWeeks()
   });
+
+  // Adopt the active period for a NEW scheme once it resolves. An existing
+  // scheme keeps whatever period it was saved with.
+  useEffect(() => {
+    if (schemeId || !activePeriod.ready) return;
+    setSchemeData((current) => (
+      current.term === activePeriod.term && current.academicYear === activePeriod.academicYear
+        ? current
+        : { ...current, term: activePeriod.term, academicYear: activePeriod.academicYear }
+    ));
+  }, [schemeId, activePeriod.ready, activePeriod.term, activePeriod.academicYear]);
 
   // Review states (For Head Teacher/Admin)
   const [reviewComment, setReviewComment] = useState('');

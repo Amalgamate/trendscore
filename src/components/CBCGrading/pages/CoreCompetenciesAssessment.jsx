@@ -14,7 +14,7 @@ import { cn } from '../../../utils/cn';
 const CoreCompetenciesAssessment = ({ learners }) => {
   const { showSuccess, showError } = useNotifications();
   const labels = useInstitutionLabels();
-  const setup = useAssessmentSetup({ defaultTerm: 'TERM_1' });
+  const setup = useAssessmentSetup();
   const teacherWorkload = useTeacherWorkload();
 
   const filteredLearnersByRole = useMemo(() => {

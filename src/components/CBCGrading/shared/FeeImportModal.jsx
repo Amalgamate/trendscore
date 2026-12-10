@@ -2,7 +2,7 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { X, Upload, FileSpreadsheet, Loader2, RefreshCw, CreditCard, Download, Info, Gift, Bus, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL } from '../../../services/api/index';
 import { downloadFeeTemplate, downloadBalanceTemplate, downloadWaiverTemplate, downloadTransportTemplate } from '../../../utils/feeTemplateGenerator';
-import { getCurrentTerm } from '../utils/academicYear';
+import useAcademicPeriod from '../hooks/useAcademicPeriod';
 import { getAuthItem } from '../../../utils/authStorage';
 
 const TERM_LABELS = { TERM_1: 'Term 1', TERM_2: 'Term 2', TERM_3: 'Term 3' };
@@ -14,8 +14,14 @@ const formatKes = (value) =>
 const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
   const [importMode, setImportMode] = useState('balances'); // 'balances', 'payments', 'waivers', 'transport'
   const [file, setFile] = useState(null);
-  const [academicYear, setAcademicYear] = useState(new Date().getFullYear());
-  const [term, setTerm] = useState(getCurrentTerm());
+  // Imports are posted against the school's active term — the period the fee
+  // run is operating in — not against whatever month the browser is in.
+  const {
+    term,
+    academicYear,
+    setTerm,
+    setAcademicYear,
+  } = useAcademicPeriod();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [results, setResults] = useState(null);
@@ -311,7 +317,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
               <div className="grid grid-cols-2 gap-3">
                 <select
                   value={academicYear}
-                  onChange={(e) => { setAcademicYear(e.target.value); setPreview(null); }}
+                  onChange={(e) => { setAcademicYear(Number(e.target.value)); setPreview(null); }}
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm font-semibold text-gray-700 outline-none"
                 >
                   {yearOptions.map((year) => (

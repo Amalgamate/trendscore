@@ -32,6 +32,26 @@ export const getCurrentTerm = () => {
 };
 
 /**
+ * Canonicalise a term value coming from the API or a form.
+ *
+ * The server stores `TERM_1`; humans type "Term 1", "term-2", "t3" or "1".
+ * Anything unrecognised resolves to `null` so callers can fall back instead of
+ * sending a value the API will reject.
+ *
+ * @param {*} value
+ * @returns {'TERM_1'|'TERM_2'|'TERM_3'|null}
+ */
+export const normalizeTerm = (value) => {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (!raw) return null;
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (digits === '1') return 'TERM_1';
+  if (digits === '2') return 'TERM_2';
+  if (digits === '3') return 'TERM_3';
+  return null;
+};
+
+/**
  * Get dynamic list of academic years as numbers
  * 
  * @param {Object} options
@@ -114,12 +134,54 @@ export const isValidAcademicYear = (year) => {
   return num >= (currentYear - 15) && num <= (currentYear + 15);
 };
 
+/**
+ * Resolve the academic period a page should open on.
+ *
+ * The school's active TermConfig is authoritative — it is what the app header
+ * shows, what invoices are billed against and what every report means by
+ * "this term". The calendar helpers above are only a fallback for schools that
+ * have never configured a term, or for the moment before the config request
+ * resolves.
+ *
+ * @param {*} activeTermConfig  Payload from `api.config.getActiveTermConfig()`
+ *                              (may be wrapped in `{ data: ... }` or null).
+ * @param {Object} [fallback]
+ * @param {string} [fallback.term]  Term to use when no active config exists.
+ * @param {number} [fallback.year]  Year to use when no active config exists.
+ * @returns {{ term: string, academicYear: number, isActive: boolean }}
+ */
+export const resolveAcademicPeriod = (activeTermConfig, fallback = {}) => {
+  const payload = activeTermConfig?.data ?? activeTermConfig ?? null;
+
+  const term = normalizeTerm(payload?.term);
+  const year = Number(payload?.academicYear);
+  const hasActive = Boolean(term) && Number.isFinite(year) && year > 2000;
+
+  if (hasActive) {
+    return { term, academicYear: year, isActive: true };
+  }
+
+  const fallbackTerm = normalizeTerm(fallback.term) || getCurrentTerm();
+  const fallbackYear = Number(fallback.year);
+
+  return {
+    term: fallbackTerm,
+    academicYear:
+      Number.isFinite(fallbackYear) && fallbackYear > 2000
+        ? fallbackYear
+        : getCurrentAcademicYear(),
+    isActive: false,
+  };
+};
+
 const academicYearConfig = {
   getCurrentAcademicYear,
   getCurrentTerm,
   getDynamicAcademicYears,
   getAcademicYearOptions,
   formatAcademicYear,
-  isValidAcademicYear
+  isValidAcademicYear,
+  normalizeTerm,
+  resolveAcademicPeriod
 };
 export default academicYearConfig;

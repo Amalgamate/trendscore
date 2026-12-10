@@ -16,7 +16,7 @@ const FormativeAssessment = ({ learners }) => {
   const { showSuccess, showError } = useNotifications();
   const labels = useInstitutionLabels();
 
-  const setup = useAssessmentSetup({ defaultTerm: 'TERM_1' });
+  const setup = useAssessmentSetup();
   const selection = useLearnerSelection(learners || [], { status: ['ACTIVE', 'Active'] });
   const learningAreas = useLearningAreas(setup.selectedGrade);
   const teacherWorkload = useTeacherWorkload();
