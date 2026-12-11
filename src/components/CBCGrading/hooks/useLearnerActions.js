@@ -39,7 +39,17 @@ export const useLearnerActions = ({
       const result = await createLearner(learnerData);
 
       if (result.success) {
-        showSuccess('Student added successfully!');
+        const accounts = result.portalAccounts;
+        const created = [accounts?.parent, accounts?.student].filter(Boolean);
+        if (created.length > 0) {
+          showSuccess(
+            created.length === 2
+              ? 'Student added — parent and student portal logins created.'
+              : 'Student added — portal login created.'
+          );
+        } else {
+          showSuccess('Student added successfully!');
+        }
         refreshBus.emit('learners');
       } else {
         const errorMsg = typeof result?.error === 'object' ? JSON.stringify(result?.error) : result?.error;

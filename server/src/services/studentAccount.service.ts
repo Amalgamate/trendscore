@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import prisma from '../config/database';
 import { PRODUCT_EMAIL_DOMAIN, PRODUCT_TEMP_PASSWORD_PREFIX } from '../config/productIdentity';
 import { studentPasswordIssuanceService } from './studentPasswordIssuance.service';
+import type { PasswordDeliveryResult } from './studentPasswordIssuance.service';
 import { invalidateAuthLookupCache } from './auth-cache.service';
 
 type EnsureStudentAccountInput = {
@@ -22,6 +23,24 @@ type EnsureStudentAccountInput = {
 };
 
 const STUDENT_EMAIL_DOMAIN = PRODUCT_EMAIL_DOMAIN;
+
+/**
+ * What the caller learns about a learner's portal account.
+ *
+ * `tempPassword` is populated ONLY when this call created the account. On a
+ * repeat call (account already exists) it stays null — we never re-read or
+ * re-issue an existing password here, because the plaintext is not stored
+ * anywhere and inventing one would silently invalidate the parent's copy.
+ */
+export type EnsureStudentAccountResult = {
+  created: boolean;
+  userId: string | null;
+  /** Login identifier the student types in. Null when the account already existed. */
+  loginId: string | null;
+  /** One-time plaintext password. Returned once, never persisted in plaintext. */
+  tempPassword: string | null;
+  delivery: PasswordDeliveryResult | null;
+};
 
 const normalizeBaseUsername = (admissionNumber: string): string => {
   const normalized = String(admissionNumber || '')
@@ -69,7 +88,7 @@ const reserveUniqueStudentIdentity = async (baseUsername: string): Promise<{ use
   }
 };
 
-export const ensureStudentAccountForLearner = async (input: EnsureStudentAccountInput): Promise<{ created: boolean; userId: string | null }> => {
+export const ensureStudentAccountForLearner = async (input: EnsureStudentAccountInput): Promise<EnsureStudentAccountResult> => {
   const baseUsername = normalizeBaseUsername(input.admissionNumber);
   const canonicalEmail = buildStudentEmail(baseUsername);
 
@@ -107,7 +126,13 @@ export const ensureStudentAccountForLearner = async (input: EnsureStudentAccount
           },
         });
         if (linkedUser.status !== 'ACTIVE') await invalidateAuthLookupCache();
-        return { created: false, userId: linkedUser.id };
+        return {
+          created: false,
+          userId: linkedUser.id,
+          loginId: null,
+          tempPassword: null,
+          delivery: null,
+        };
       }
     }
   }
@@ -127,7 +152,13 @@ export const ensureStudentAccountForLearner = async (input: EnsureStudentAccount
     });
     if (existing.status !== 'ACTIVE') await invalidateAuthLookupCache();
     await linkAccount(existing.id);
-    return { created: false, userId: existing.id };
+    return {
+      created: false,
+      userId: existing.id,
+      loginId: null,
+      tempPassword: null,
+      delivery: null,
+    };
   }
 
   const { username, email } = existing
@@ -158,10 +189,11 @@ export const ensureStudentAccountForLearner = async (input: EnsureStudentAccount
 
   // Attempt password delivery if delivery channels were provided.
   // Failures must never block account creation — they are caught and logged.
+  let delivery: PasswordDeliveryResult | null = null;
   if (input.deliveryChannels) {
     try {
-      await studentPasswordIssuanceService.issueInitialPassword({
-        learnerId: '', // not available here — only used for logging
+      delivery = await studentPasswordIssuanceService.issueInitialPassword({
+        learnerId: input.learnerId ?? '', // only used for logging
         studentUserId: createdUser.id,
         admissionNumber: input.admissionNumber,
         firstName: input.firstName,
@@ -176,8 +208,16 @@ export const ensureStudentAccountForLearner = async (input: EnsureStudentAccount
         `[ensureStudentAccountForLearner] Password delivery failed for student ${input.admissionNumber}:`,
         err?.message ?? err,
       );
+      delivery = { delivered: false, channel: null, destination: null };
     }
   }
 
-  return { created: true, userId: createdUser.id };
+  return {
+    created: true,
+    userId: createdUser.id,
+    // Surfaced to the registrar once, so a bounced SMS never locks anyone out.
+    loginId: username,
+    tempPassword,
+    delivery,
+  };
 };

@@ -10,6 +10,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { configAPI, learnerAPI, transportAPI } from '../../../services/api';
 import { toInputDate } from '../utils/dateHelpers';
 import ParentGuardianStep from './steps/ParentGuardianStep';
+import PortalCredentialsDialog from '../shared/PortalCredentialsDialog';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { MOBILE_MEDIA_QUERY } from '../../../constants/breakpoints';
 import { sanitizeLearnerPayload } from '../contracts/learnerPayload.contract';
@@ -96,6 +97,10 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
   const [photoPreview, setPhotoPreview] = useState(null);
   const [stepErrors, setStepErrors] = useState({});
   const [showFeesPrompt, setShowFeesPrompt] = useState(false);
+  // One-time portal credentials for a newly admitted learner. Set from the
+  // create response and cleared when the registrar dismisses the card.
+  const [portalAccounts, setPortalAccounts] = useState(null);
+  const [credentialsStudentName, setCredentialsStudentName] = useState('');
   const [editBaseline, setEditBaseline] = useState(null);
   const [hasShownEditNotice, setHasShownEditNotice] = useState(false);
   // Confirmation pause before the final save actually runs (see handleSubmit/confirmAndSave)
@@ -652,6 +657,15 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
           }
           localStorage.removeItem('admission-form-draft');
           if (!isEdit) {
+            // Portal credentials are generated once, on create. Capture them
+            // before the form is cleared so the card can name the student.
+            const accounts = result.portalAccounts;
+            if (accounts && (accounts.parent || accounts.student)) {
+              setPortalAccounts(accounts);
+              setCredentialsStudentName(
+                [sanitizedPayload.firstName, sanitizedPayload.lastName].filter(Boolean).join(' ')
+              );
+            }
             // Clear form with fresh date
             const now = new Date();
             const iso = now.toISOString().split('T')[0];
@@ -1238,6 +1252,18 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Portal credentials (shown once, immediately after admission) ── */}
+      {portalAccounts && (
+        <PortalCredentialsDialog
+          portalAccounts={portalAccounts}
+          studentName={credentialsStudentName}
+          onClose={() => {
+            setPortalAccounts(null);
+            setCredentialsStudentName('');
+          }}
+        />
       )}
 
       {/* ── Configure Fees Prompt ── */}

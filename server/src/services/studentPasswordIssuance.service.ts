@@ -24,6 +24,23 @@ export interface DeliverStudentPasswordParams {
   parentEmail?: string | null;
 }
 
+/**
+ * Outcome of a credential delivery attempt.
+ *
+ * Callers must be able to tell "we texted it" from "we created the account but
+ * nobody received the password" — the second case is exactly what leaves a
+ * registrar locked out of a portal they were told exists. Reporting the
+ * channel that actually succeeded (rather than a bare boolean) lets the
+ * admissions screen say *where* the credentials went.
+ */
+export interface PasswordDeliveryResult {
+  delivered: boolean;
+  /** CHANNEL the password reached: SMS or EMAIL. Null when nothing succeeded. */
+  channel: 'SMS' | 'EMAIL' | null;
+  /** Masked destination, safe to display (e.g. `07•••678` / `b•••@gmail.com`). */
+  destination: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -54,6 +71,24 @@ const normalizeBaseUsername = (admissionNumber: string): string => {
     .replace(/[^A-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return normalized || `STUDENT-${Date.now()}`;
+};
+
+/**
+ * Mask a phone or email so it can be shown on screen to confirm *where* the
+ * credentials went without printing the full contact detail back to the user.
+ *   `0712345678` → `071•••678`
+ *   `brian@x.com` → `b•••@x.com`
+ */
+const maskDestination = (value: string): string => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (raw.includes('@')) {
+    const [local, domain] = raw.split('@');
+    const head = local.slice(0, 1) || '';
+    return `${head}•••@${domain}`;
+  }
+  if (raw.length <= 4) return raw;
+  return `${raw.slice(0, 3)}•••${raw.slice(-3)}`;
 };
 
 // ---------------------------------------------------------------------------
@@ -87,38 +122,54 @@ export class StudentPasswordIssuanceService {
    * Stops after the first successful delivery. If no channel is available,
    * logs a warning but does NOT throw. If a channel fails, logs a warning
    * and tries the next one.
+   *
+   * Returns where the password actually landed so the caller can tell the
+   * registrar whether the parent will receive it. Never throws.
    */
-  async issueInitialPassword(params: DeliverStudentPasswordParams): Promise<void> {
+  async issueInitialPassword(params: DeliverStudentPasswordParams): Promise<PasswordDeliveryResult> {
     const { admissionNumber, firstName, tempPassword } = params;
 
-    // Build the ordered list of delivery attempts
-    const channels: Array<() => Promise<void>> = [];
+    // Build the ordered list of delivery attempts. Each attempt knows its own
+    // channel + destination so a success can be reported precisely.
+    const channels: Array<{
+      channel: 'SMS' | 'EMAIL';
+      destination: string;
+      send: () => Promise<void>;
+    }> = [];
 
     // SMS channels (parentPhone, guardianPhone, studentPhone)
     for (const phone of [params.parentPhone, params.guardianPhone, params.studentPhone]) {
       if (!isAvailable(phone)) continue;
 
       const capturedPhone = phone; // close over the current value
-      channels.push(async () => {
-        const message = this.buildMessage(firstName, capturedPhone, tempPassword);
-        const result = await SmsService.sendSms(capturedPhone, message);
-        if (!result.success) {
-          throw new Error(result.error ?? 'SMS delivery failed');
-        }
+      channels.push({
+        channel: 'SMS',
+        destination: capturedPhone,
+        send: async () => {
+          const message = this.buildMessage(firstName, capturedPhone, tempPassword);
+          const result = await SmsService.sendSms(capturedPhone, message);
+          if (!result.success) {
+            throw new Error(result.error ?? 'SMS delivery failed');
+          }
+        },
       });
     }
 
     // Email channel (parentEmail)
     if (isAvailable(params.parentEmail)) {
       const capturedEmail = params.parentEmail;
-      channels.push(async () => {
-        const text = this.buildMessage(firstName, capturedEmail, tempPassword);
-        await EmailService.sendNotificationEmail({
-          to: capturedEmail,
-          subject: `${firstName}'s TrendSCORE Login Credentials`,
-          text,
-          html: `<p>${text}</p>`,
-        });
+      channels.push({
+        channel: 'EMAIL',
+        destination: capturedEmail,
+        send: async () => {
+          const text = this.buildMessage(firstName, capturedEmail, tempPassword);
+          await EmailService.sendNotificationEmail({
+            to: capturedEmail,
+            subject: `${firstName}'s TrendSCORE Login Credentials`,
+            text,
+            html: `<p>${text}</p>`,
+          });
+        },
       });
     }
 
@@ -126,13 +177,17 @@ export class StudentPasswordIssuanceService {
       console.warn(
         `[StudentPasswordIssuanceService] No delivery channel available for student ${admissionNumber}`,
       );
-      return;
+      return { delivered: false, channel: null, destination: null };
     }
 
     for (const attempt of channels) {
       try {
-        await attempt();
-        return; // first successful delivery — stop
+        await attempt.send();
+        return {
+          delivered: true,
+          channel: attempt.channel,
+          destination: maskDestination(attempt.destination),
+        };
       } catch (err: any) {
         console.warn(
           `[StudentPasswordIssuanceService] Delivery attempt failed for student ${admissionNumber}:`,
@@ -146,6 +201,7 @@ export class StudentPasswordIssuanceService {
     console.warn(
       `[StudentPasswordIssuanceService] All delivery channels failed for student ${admissionNumber}`,
     );
+    return { delivered: false, channel: null, destination: null };
   }
 
   // -------------------------------------------------------------------------
