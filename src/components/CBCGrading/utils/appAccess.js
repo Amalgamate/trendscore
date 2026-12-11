@@ -21,6 +21,17 @@ const PAGE_APP_REQUIREMENTS = {
   'learners-transfer-out': 'student-registry',
   'learner-profile': 'student-registry',
   'learners-uniform': 'inventory',
+  // Registry desk queues — all four now render inside one tabbed screen.
+  'learners-queues': 'student-registry',
+  'learners-pending-enrollments': 'student-registry',
+  'learners-declined-applications': 'student-registry',
+  'learners-archived': 'student-registry',
+  'learners-graduates': 'student-registry',
+  // These three are linked from the Scholars module but had no app
+  // requirement, so they bypassed the module gate entirely.
+  'learners-id-print': 'student-registry',
+  'parents-list': 'student-registry',
+  'docs-center': 'student-registry',
 
   'attendance-daily': 'attendance',
   'attendance-reports': 'attendance',
@@ -161,6 +172,23 @@ const PAGE_APP_REQUIREMENTS = {
   'fees-reports': 'fee-management',
   'fees-statements': 'fee-management',
   'fees-unmatched': 'fee-management',
+  // Fee Management menu — balances, tracking and the review queues.
+  'fees-balances': 'fee-management',
+  'fees-cleared': 'fee-management',
+  'fees-overpay-students': 'fee-management',
+  'fees-sponsored': 'fee-management',
+  'fees-discounted': 'fee-management',
+  'fees-all-balances': 'fee-management',
+  'fees-track-term': 'fee-management',
+  'fees-track-tdate': 'fee-management',
+  'fees-track-pdate': 'fee-management',
+  'fees-waivers-pending': 'fee-management',
+  'fees-overpaid-pending': 'fee-management',
+  'fees-reversals-pending': 'fee-management',
+  'fees-followup': 'fee-management',
+  'fees-insights': 'fee-management',
+  'fees-collection-summary': 'fee-management',
+  'fees-waivers': 'fee-management',
   'parent-portal-fees': 'fee-management',
 
   'settings-school': 'school-settings',

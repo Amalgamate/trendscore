@@ -24,7 +24,9 @@ import {
     Users2, Truck, Fingerprint, CreditCard, PieChart, BarChart3, AlertCircle,
     Package, Building2, HelpCircle, Receipt, FileText,
     Shirt, ClipboardList, Video, PlayCircle, Gift, Wrench, Activity, Brain, MoreHorizontal, Award,
-    Heart, Star, Sparkles, Rocket, Wallet
+    Heart, Star, Sparkles, Rocket, Wallet, UserPlus,
+    ShieldQuestion, ArrowUpCircle, RotateCcw,
+    Layers, CalendarRange, Banknote,
 } from 'lucide-react';
 
 const focusModules = ['dashboard', 'learners', 'teachers', 'attendance', 'assessment', 'finance', 'communications', 'planner', 'digital-learning', 'learning-hub', 'docs-center', 'settings', 'hr', 'inventory', 'transport', 'pathway-planner'];
@@ -181,13 +183,52 @@ export const allNavSections = [
         icon: Users,
         app: 'student-registry',
         permission: null,
+        /*
+         * ── Scholars module grouping ───────────────────────────────────────────
+         * Nine flat rows used to sit directly under "Scholars", so the sidebar
+         * read as a pile of unrelated pages: Register Student, Students List,
+         * Parents & Guardians, Student Services (with 4 children), Reports, and
+         * then four registry desk queues stacked underneath like an appendix.
+         *
+         * They are now grouped by what the registrar is actually doing:
+         * maintaining the register, clearing the desk queues, and serving
+         * students.
+         *
+         * The four queues collapse into ONE sidebar row. They were four
+         * separate pages wearing the same outfit — same toolbar, same search,
+         * same table, same pagination, ~1,670 lines of it — differing only in
+         * endpoint and recovery action. StudentQueuesPage now renders them as
+         * four tabs over one shared table shell.
+         */
         items: [
-            { id: 'learners-list',       label: 'Students List',       path: 'learners-list',       permission: 'VIEW_ALL_LEARNERS' },
-            { id: 'parents-list',        label: 'Parents & Guardians', path: 'parents-list',        permission: 'VIEW_ALL_USERS' },
             {
-                id: 'learners-services',
-                label: 'Student Services',
+                id: 'group-scholars-registry',
+                label: 'Registry',
                 type: 'group',
+                icon: UserCheck,
+                items: [
+                    { id: 'learners-register', label: 'Register Student',    path: 'learners-admissions', permission: 'CREATE_LEARNER', icon: UserPlus },
+                    { id: 'learners-list',    label: 'Students List',       path: 'learners-list',       permission: 'VIEW_ALL_LEARNERS' },
+                    { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',        permission: 'VIEW_ALL_USERS' },
+                    { id: 'learners-reports', label: 'Reports',             path: 'learners-reports',    permission: 'VIEW_ALL_LEARNERS', icon: BarChart3 },
+                ],
+            },
+            {
+                id: 'group-scholars-queues',
+                label: 'Queues',
+                type: 'group',
+                icon: ClipboardList,
+                items: [
+                    // One screen, four tabs. The tab rail inside StudentQueuesPage
+                    // switches the queue; the sidebar row just opens the first.
+                    { id: 'learners-queues', label: 'Student Queues', path: 'learners-queues', permission: 'VIEW_ALL_LEARNERS', icon: ClipboardList },
+                ],
+            },
+            {
+                id: 'group-scholars-services',
+                label: 'Services',
+                type: 'group',
+                icon: Wrench,
                 items: [
                     { id: 'learners-promotion',  label: 'Promotion',          path: 'learners-promotion',  permission: 'PROMOTE_LEARNER', app: 'planner' },
                     { id: 'learners-uniform',    label: 'Uniform Allocation', path: 'learners-uniform',    permission: 'VIEW_ALL_LEARNERS', icon: Shirt, app: 'inventory' },
@@ -195,7 +236,6 @@ export const allNavSections = [
                     { id: 'learners-documents',  label: 'Student Documents',  path: 'docs-center', params: { category: 'students' }, permission: 'VIEW_ALL_LEARNERS', icon: FileText },
                 ],
             },
-            { id: 'learners-reports',    label: 'Reports',             path: 'learners-reports',    permission: 'VIEW_ALL_LEARNERS' },
         ]
     },
     {
@@ -564,19 +604,81 @@ export const allNavSections = [
                 type: 'group',
                 icon: Receipt,
                 permission: null,
+                /*
+                 * ── Fee module grouping ────────────────────────────────────────
+                 * Twenty-six flat rows used to sit under "Fee Management", with
+                 * no way to reach a sibling screen once inside one of them.
+                 * They are now grouped by what a bursar is actually doing:
+                 * collecting, reviewing, balancing, analysing, configuring.
+                 *
+                 * Screens that have in-page navigation of their own (the six
+                 * balance buckets, the three tracking modes, the nine
+                 * FeeCollectionPage tabs) appear ONCE here — the tabs inside
+                 * the page do the switching, so a second sidebar row for each
+                 * would be a second route to the same table.
+                 */
                 items: [
-                    { id: 'fees-assigned',             label: 'My Learners’ Fee Info',path: 'fees-assigned',             permission: 'VIEW_ASSIGNED_FEE_INFO', icon: Wallet },
-                    { id: 'fees-cashier',             label: 'Take a Payment',      path: 'fees-cashier',             permission: 'RECORD_PAYMENT', icon: Receipt },
-                    { id: 'fees-refunds',             label: 'Refund Requests',     path: 'fees-refunds',             permission: 'VIEW_REFUND_REQUESTS', icon: Receipt },
-                    { id: 'fees-invoices',            label: 'Fee Invoices',        path: 'fees-invoices',            permission: 'VIEW_ALL_BALANCES', icon: FileText   },
-                    { id: 'fees-collection-summary',  label: 'Collection Summary',  path: 'fees-collection-summary',  permission: 'VIEW_ALL_BALANCES', icon: BarChart3  },
-                    { id: 'fees-balances',            label: 'Balances & Reminders',path: 'fees-balances',            permission: 'VIEW_ALL_BALANCES', icon: AlertCircle},
-                    { id: 'fees-followup',            label: 'Follow-up Actions',   path: 'fees-followup',            permission: 'VIEW_ALL_BALANCES', icon: ClipboardList},
-                    { id: 'fees-insights',            label: 'Performance Insights',path: 'fees-insights',            permission: 'FINANCIAL_REPORTS', icon: TrendingUp },
-                    { id: 'fees-pledges',             label: 'Pledges',             path: 'fees-pledges',             permission: 'FEE_MANAGEMENT', icon: Gift        },
-                    { id: 'fees-types',               label: 'Fee Types',           path: 'fees-types',               permission: 'MANAGE_FEE_STRUCTURE', icon: Receipt     },
-                    { id: 'fees-structure',           label: 'Fee Structure',       path: 'fees-structure',           permission: 'MANAGE_FEE_STRUCTURE', icon: Building2   },
-                    { id: 'fees-unmatched',           label: 'Unmatched Payments',  path: 'fees-unmatched',           permission: 'VIEW_UNMATCHED_PAYMENTS', icon: AlertCircle },
+                    {
+                        id: 'group-fees-collect',
+                        label: 'Collect',
+                        type: 'group',
+                        icon: Banknote,
+                        items: [
+                            { id: 'fees-collection',          label: 'Fee Collection',      path: 'fees-collection',          permission: 'VIEW_ALL_BALANCES', icon: Receipt },
+                            { id: 'fees-cashier',             label: 'Take a Payment',      path: 'fees-cashier',             permission: 'RECORD_PAYMENT', icon: CreditCard },
+                            { id: 'fees-unmatched',           label: 'Unmatched Payments',  path: 'fees-unmatched',           permission: 'VIEW_UNMATCHED_PAYMENTS', icon: AlertCircle },
+                            { id: 'fees-refunds',             label: 'Refund Requests',     path: 'fees-refunds',             permission: 'VIEW_REFUND_REQUESTS', icon: RotateCcw },
+                            { id: 'fees-assigned',            label: 'My Learners’ Fee Info',path: 'fees-assigned',            permission: 'VIEW_ASSIGNED_FEE_INFO', icon: Wallet },
+                        ],
+                    },
+                    {
+                        id: 'group-fees-review',
+                        label: 'Review',
+                        type: 'group',
+                        icon: ShieldQuestion,
+                        items: [
+                            { id: 'fees-waivers-pending',     label: 'Pending Waivers',     path: 'fees-waivers-pending',     permission: 'FEE_MANAGEMENT', icon: ShieldQuestion },
+                            { id: 'fees-overpaid-pending',    label: 'Pending Overpaid',    path: 'fees-overpaid-pending',    permission: 'VIEW_ALL_BALANCES', icon: ArrowUpCircle },
+                            { id: 'fees-reversals-pending',   label: 'Pending Reversals',   path: 'fees-reversals-pending',   permission: 'FEE_MANAGEMENT', icon: RotateCcw },
+                            { id: 'fees-followup',            label: 'Follow-up Actions',   path: 'fees-followup',            permission: 'VIEW_ALL_BALANCES', icon: ClipboardList},
+                        ],
+                    },
+                    {
+                        id: 'group-fees-balances',
+                        label: 'Balances',
+                        type: 'group',
+                        icon: Layers,
+                        items: [
+                            // One screen, six populations — the rail inside
+                            // FeeBalancesPage switches between them.
+                            { id: 'fees-balances',            label: 'Fee Balances',        path: 'fees-balances',            permission: 'VIEW_ALL_BALANCES', icon: AlertCircle, params: { bucket: 'owing' } },
+                            // One ledger, three views — the rail inside
+                            // TrackPaymentsPage switches between them.
+                            { id: 'fees-track-term',          label: 'Track Payments By Term',   path: 'fees-track-term',   permission: 'VIEW_ALL_BALANCES', icon: CalendarRange },
+                        ],
+                    },
+                    {
+                        id: 'group-fees-analyse',
+                        label: 'Analyse',
+                        type: 'group',
+                        icon: BarChart3,
+                        items: [
+                            { id: 'fees-collection-summary',  label: 'Collection Summary',  path: 'fees-collection-summary',  permission: 'VIEW_ALL_BALANCES', icon: BarChart3  },
+                            { id: 'fees-insights',            label: 'Performance Insights',path: 'fees-insights',            permission: 'FINANCIAL_REPORTS', icon: TrendingUp },
+                            { id: 'fees-invoices',            label: 'Fee Invoices',        path: 'fees-invoices',            permission: 'VIEW_ALL_BALANCES', icon: FileText   },
+                        ],
+                    },
+                    {
+                        id: 'group-fees-configure',
+                        label: 'Configure',
+                        type: 'group',
+                        icon: Settings,
+                        items: [
+                            { id: 'fees-structure',           label: 'Fee Structure',       path: 'fees-structure',           permission: 'MANAGE_FEE_STRUCTURE', icon: Building2 },
+                            { id: 'fees-types',               label: 'Fee Types',           path: 'fees-types',               permission: 'MANAGE_FEE_STRUCTURE', icon: Receipt     },
+                            { id: 'fees-pledges',             label: 'Pledges',             path: 'fees-pledges',             permission: 'FEE_MANAGEMENT', icon: Gift        },
+                        ],
+                    },
                 ],
             },
             {
@@ -865,6 +967,10 @@ export const useNavigation = () => {
                 'learners-uniform',
                 'learners-id-print',
                 'parents-list',
+                // The registry desk queues — placing learners,
+                // clearing refused applications and restoring archived records.
+                // All four now live behind one "learners-queues" row.
+                'learners-queues',
             ].includes(item.id)) return false;
 
             if (item.app && !isModuleEnabled(item.app)) return false;
@@ -874,9 +980,13 @@ export const useNavigation = () => {
             return true;
         };
 
+        // Recursive on purpose: the fee module nests workflow groups inside
+        // "Fee Management", so a group can hold groups. Filtering only one
+        // level deep would leave a sub-group visible whose own children were
+        // all filtered out — an empty, un-clickable row in the sidebar.
         const processItems = (items) => items.reduce((acc, item) => {
             if (item.type === 'group') {
-                const visible = item.items.filter(isItemVisible);
+                const visible = processItems(item.items || []);
                 if (visible.length > 0) acc.push({ ...item, items: visible });
             } else if (isItemVisible(item)) {
                 acc.push(item);
@@ -985,12 +1095,18 @@ export const useNavigation = () => {
             if (item.path === 'learners-admissions' && isRole('TEACHER')) return true;
 
             // Teachers must NOT see admin-only learner management tabs.
+            // Matched on path, not id — the secondary nav uses "students-*"
+            // ids while the CBC and tertiary navs use "learners-*".
             if (isRole('TEACHER') && [
                 'learners-promotion',
                 'learners-uniform',
                 'learners-id-print',
                 'parents-list',
-            ].includes(item.id)) return false;
+                // The registry desk queues — placing learners,
+                // clearing refused applications and restoring archived records.
+                // All four now live behind one "learners-queues" row.
+                'learners-queues',
+            ].includes(item.path)) return false;
 
             if (item.app && !isModuleEnabled(item.app)) return false;
             if (item.path && !hasPageAccess(accessUser, item.path)) return false;
@@ -999,9 +1115,12 @@ export const useNavigation = () => {
         };
 
         const processItems = (items) => {
+            // Recursive for the same reason as the school nav builder: a group
+            // can contain groups, and permission filtering must reach every
+            // leaf or the sidebar shows rows that lead nowhere.
             return items.reduce((acc, item) => {
                 if (item.type === 'group') {
-                    const visibleChildren = item.items.filter(isItemVisible);
+                    const visibleChildren = processItems(item.items || []);
                     if (visibleChildren.length > 0) {
                         acc.push({ ...item, items: visibleChildren });
                     }
