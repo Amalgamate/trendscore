@@ -208,8 +208,8 @@ export const allNavSections = [
                 icon: UserCheck,
                 items: [
                     { id: 'learners-register', label: 'Register Student',    path: 'learners-admissions', permission: 'CREATE_LEARNER', icon: UserPlus },
-                    { id: 'learners-list',    label: 'Students List',       path: 'learners-list',       permission: 'VIEW_ALL_LEARNERS' },
-                    { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',        permission: 'VIEW_ALL_USERS' },
+                    { id: 'learners-list',    label: 'Students List',       path: 'learners-list',       permission: 'VIEW_ALL_LEARNERS', icon: Users },
+                    { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',        permission: 'VIEW_ALL_USERS', icon: Users2 },
                     { id: 'learners-reports', label: 'Reports',             path: 'learners-reports',    permission: 'VIEW_ALL_LEARNERS', icon: BarChart3 },
                 ],
             },
