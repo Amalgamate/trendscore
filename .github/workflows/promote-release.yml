@@ -23,7 +23,7 @@ on:
         type: string
         default: production
       branch:
-        description: 'Git branch/ref whose sha-<commit> images should be deployed'
+        description: 'Branch whose sha-<commit> images should be deployed. MUST be main for production; feature branches are only accepted for demo/pilot.'
         required: true
         type: string
         default: main

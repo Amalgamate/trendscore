@@ -156,6 +156,24 @@ if (!schoolSlug) fail('school_slug is required');
 if (!environment) fail('environment is required');
 if (!branch) fail('branch is required');
 
+// Production deploys must come from main.
+//
+// Deploying a feature branch straight to production leaves main behind what is
+// actually running: the next deploy from main silently rolls the site backwards
+// to older code. It also skips the review that merging into main implies.
+//
+// So: production => main only. Any other branch is fine for demo/pilot, which
+// exist precisely to try things out.
+const PRODUCTION_BRANCHES = new Set(['main']);
+if (environment === 'production' && !PRODUCTION_BRANCHES.has(branch)) {
+  fail(
+    `refusing to deploy branch '${branch}' to production: production deploys must come from 'main'.\n` +
+      '  Merge your work into main, let Publish Docker Images build sha-<commit>,\n' +
+      '  then re-run this workflow with branch=main.\n' +
+      '  To try a branch out first, deploy it to the demo canary (school_slug=demo, environment=demo).'
+  );
+}
+
 const rawSlug = String(args.schoolSlug || '').trim().toLowerCase();
 const BATCH_SLUGS = new Set(['all_schools', 'all-schools', 'pilot']);
 if (BATCH_SLUGS.has(rawSlug)) {
