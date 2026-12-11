@@ -41,9 +41,9 @@ export const secondaryNavSections = [
       {
         id: 'students-registry', label: 'Registry', type: 'group', items: [
           { id: 'students-register', label: 'Register Student',    path: 'learners-admissions', permission: 'CREATE_LEARNER', icon: UserPlus },
-          { id: 'students-list',    label: 'Students List',       path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS' },
-          { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',      permission: 'VIEW_ALL_USERS' },
-          { id: 'students-reports', label: 'Reports',             path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS' },
+          { id: 'students-list',    label: 'Students List',       path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS', icon: Users },
+          { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',      permission: 'VIEW_ALL_USERS', icon: Users2 },
+          { id: 'students-reports', label: 'Reports',             path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS', icon: BarChart3 },
         ],
       },
       {
