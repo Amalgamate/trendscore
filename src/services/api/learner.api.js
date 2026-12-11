@@ -28,6 +28,30 @@ export const learnerAPI = {
     const queryString = new URLSearchParams(params).toString();
     return fetchWithAuth(`/learners/stats${queryString ? `?${queryString}` : ''}`);
   },
+  getArchived: async (params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/learners/archived${queryString ? `?${queryString}` : ''}`);
+  },
+  getPendingEnrollments: async (params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/learners/pending-enrollments${queryString ? `?${queryString}` : ''}`);
+  },
+  getDeclinedApplications: async (params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/learners/declined-applications${queryString ? `?${queryString}` : ''}`);
+  },
+  getGraduates: async (params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/learners/graduates${queryString ? `?${queryString}` : ''}`);
+  },
+  restore: async (id) => {
+    cacheDelPrefix('learners:');
+    return fetchWithAuth(`/learners/${id}/restore`, { method: 'POST' });
+  },
+  reinstate: async (id) => {
+    cacheDelPrefix('learners:');
+    return fetchWithAuth(`/learners/${id}/reinstate`, { method: 'POST' });
+  },
   getNextAdmissionNumber: async () => fetchWithAuth('/learners/next-admission-number'),
   getById: async (id) => fetchWithAuth(`/learners/${id}`),
   getByAdmissionNumber: async (admissionNumber) =>
@@ -50,9 +74,9 @@ export const learnerAPI = {
     // No EDIT_LEARNER permission required; server verifies parentId ownership
     return fetchWithAuth(`/learners/${id}/parent-update`, { method: 'PATCH', body: JSON.stringify(data) });
   },
-  delete: async (id) => {
+  delete: async (id, { permanent = false } = {}) => {
     cacheDelPrefix('learners:');
-    return fetchWithAuth(`/learners/${id}`, { method: 'DELETE' });
+    return fetchWithAuth(`/learners/${id}${permanent ? '?permanent=true' : ''}`, { method: 'DELETE' });
   },
   uploadPhoto: async (id, photoData) =>
     fetchWithAuth(`/learners/${id}/photo`, { method: 'POST', body: JSON.stringify({ photoData }) }),

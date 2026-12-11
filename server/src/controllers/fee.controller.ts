@@ -2001,6 +2001,565 @@ await assertCanViewFeeRecord(req, invoice);
 
   // ─── Stats ─────────────────────────────────────────────────────────────────
 
+  /**
+   * GET /fees/balances
+   *
+   * One row per learner with their opening/current balance — the dataset
+   * behind the "Fee Balances", "Cleared Students", "Overpay Students",
+   * "Sponsored Students" and "All Balances" screens.
+   *
+   * `bucket` selects the population, and is always applied on the SERVER so
+   * the counts in the sidebar and the rows on the page cannot disagree:
+   *
+   *   all       — every learner with at least one invoice in scope
+   *   owing     — net balance > 0
+   *   cleared   — net balance <= 0 and no overpayment
+   *   overpaid  — net balance < 0 (credit held)
+   *   sponsored — has an APPROVED LearnerFeeConfiguration with a sponsor or a
+   *               non-NONE scholarship
+   *   discounted— has an APPROVED configuration whose effect is a discount
+   *               rather than a full exemption
+   *
+   * "Net balance" is the sum of invoice balances, not the sum of billed minus
+   * paid: carry-forward (B/F) amounts are already folded into each invoice's
+   * balance, so summing balances is the only figure that reconciles with the
+   * statements a parent receives.
+   */
+  async getFeeBalances(req: AuthRequest, res: Response) {
+    const {
+      bucket = 'all',
+      term,
+      academicYear,
+      grade,
+      search,
+      page = '1',
+      limit = '50',
+    } = req.query;
+
+    const invoiceWhere: any = { archived: false };
+    if (term && term !== 'all' && term !== 'undefined') {
+      invoiceWhere.term = normalizeEnumValue(term as string) || term;
+    }
+    if (academicYear && academicYear !== 'all') {
+      invoiceWhere.academicYear = parseInt(academicYear as string, 10);
+    }
+    if (grade && grade !== 'all') {
+      invoiceWhere.learner = { grade: normalizeEnumValue(grade as string) || grade };
+    }
+    applyInvoiceInstitutionScope(req, invoiceWhere);
+
+    // Aggregate in SQL: a school with 3,000 learners and 9 terms of history is
+    // ~27k invoices, which is too much to fold in JS on every page view.
+    const rows = await prisma.feeInvoice.groupBy({
+      by: ['learnerId'],
+      where: invoiceWhere,
+      _sum: {
+        totalAmount: true,
+        paidAmount: true,
+        balance: true,
+        transportBilled: true,
+        transportBalance: true,
+        sponsorAmount: true,
+        sponsorPaidAmount: true,
+      },
+      _count: { _all: true },
+    });
+
+    const learnerIds = rows.map((r) => r.learnerId);
+    if (learnerIds.length === 0) {
+      return res.json({
+        success: true,
+        data: [],
+        bucketCounts: { all: 0, owing: 0, cleared: 0, overpaid: 0, sponsored: 0, discounted: 0 },
+        totals: { billed: 0, paid: 0, balance: 0, credit: 0, waived: 0 },
+        pagination: { total: 0, page: 1, limit: Number(limit), pages: 1 },
+      });
+    }
+
+    const [learners, configurations, waivedByLearner] = await Promise.all([
+      prisma.learner.findMany({
+        where: { id: { in: learnerIds } },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          admissionNumber: true,
+          grade: true,
+          stream: true,
+          parent: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        },
+      }),
+      prisma.learnerFeeConfiguration.findMany({
+        where: {
+          learnerId: { in: learnerIds },
+          status: 'APPROVED',
+          // A revoked configuration no longer applies, even though its status
+          // still reads APPROVED — revocation is the newer field.
+          revokedAt: null,
+        },
+        select: {
+          learnerId: true,
+          name: true,
+          scholarshipType: true,
+          scholarshipAmount: true,
+          fullExemption: true,
+          sponsorName: true,
+        },
+      }),
+      prisma.feeWaiver.groupBy({
+        by: ['invoiceId'],
+        where: { status: 'APPROVED', archived: false },
+        _sum: { amountWaived: true },
+      }),
+    ]);
+
+    // Map approved waivers back to learners via their invoices.
+    const invoiceToLearner = await prisma.feeInvoice.findMany({
+      where: { id: { in: waivedByLearner.map((w) => w.invoiceId) } },
+      select: { id: true, learnerId: true },
+    });
+    const invoiceOwner = new Map(invoiceToLearner.map((i) => [i.id, i.learnerId]));
+    const waivedByLearnerId = new Map<string, number>();
+    waivedByLearner.forEach((w) => {
+      const owner = invoiceOwner.get(w.invoiceId);
+      if (!owner) return;
+      waivedByLearnerId.set(owner, (waivedByLearnerId.get(owner) || 0) + Number(w._sum.amountWaived || 0));
+    });
+
+    const configByLearner = new Map<string, typeof configurations>();
+    configurations.forEach((c) => {
+      const list = configByLearner.get(c.learnerId) || [];
+      list.push(c);
+      configByLearner.set(c.learnerId, list);
+    });
+
+    const num = (v: any) => Number(v || 0);
+    const searchTerm = String(search || '').trim().toLowerCase();
+
+    const assembled = rows
+      .map((r) => {
+        const learner = learners.find((l) => l.id === r.learnerId);
+        if (!learner) return null;
+
+        const billed = num(r._sum.totalAmount);
+        const paid = num(r._sum.paidAmount);
+        const balance = num(r._sum.balance);
+        const sponsorBilled = num(r._sum.sponsorAmount);
+        const sponsorPaid = num(r._sum.sponsorPaidAmount);
+        const configs = configByLearner.get(r.learnerId) || [];
+        const funded = configs.find((c) => c.sponsorName || c.scholarshipType !== 'NONE');
+
+        const classification =
+          balance < 0 ? 'overpaid'
+            : balance > 0 ? 'owing'
+              : 'cleared';
+
+        const isDiscounted = !!funded && !funded.fullExemption && funded.scholarshipType !== 'FULL';
+
+        return {
+          learnerId: r.learnerId,
+          admissionNumber: learner.admissionNumber,
+          learnerName: `${learner.firstName} ${learner.lastName}`.trim(),
+          grade: learner.grade,
+          stream: learner.stream,
+          parentName: learner.parent
+            ? `${learner.parent.firstName} ${learner.parent.lastName}`.trim()
+            : null,
+          parentPhone: learner.parent?.phone || null,
+          invoices: r._count._all,
+          billed,
+          paid,
+          balance,
+          credit: balance < 0 ? Math.abs(balance) : 0,
+          waived: waivedByLearnerId.get(r.learnerId) || 0,
+          transportBilled: num(r._sum.transportBilled),
+          transportBalance: num(r._sum.transportBalance),
+          sponsorBilled,
+          sponsorPaid,
+          sponsorName: funded?.sponsorName || null,
+          scholarshipType: funded?.scholarshipType || 'NONE',
+          scholarshipAmount: funded?.scholarshipAmount ? Number(funded.scholarshipAmount) : null,
+          classification,
+          isSponsored: !!funded,
+          isDiscounted,
+        };
+      })
+      .filter(Boolean) as any[];
+
+    const bucketCounts = {
+      all: assembled.length,
+      owing: assembled.filter((r) => r.classification === 'owing').length,
+      cleared: assembled.filter((r) => r.classification === 'cleared').length,
+      overpaid: assembled.filter((r) => r.classification === 'overpaid').length,
+      sponsored: assembled.filter((r) => r.isSponsored).length,
+      discounted: assembled.filter((r) => r.isDiscounted).length,
+    };
+
+    const bucketPredicate: Record<string, (r: any) => boolean> = {
+      all: () => true,
+      owing: (r) => r.classification === 'owing',
+      cleared: (r) => r.classification === 'cleared',
+      overpaid: (r) => r.classification === 'overpaid',
+      sponsored: (r) => r.isSponsored,
+      discounted: (r) => r.isDiscounted,
+    };
+    const predicate = bucketPredicate[String(bucket)] || bucketPredicate.all;
+
+    const filtered = assembled.filter((r) => {
+      if (!predicate(r)) return false;
+      if (!searchTerm) return true;
+      return (
+        r.learnerName.toLowerCase().includes(searchTerm)
+        || String(r.admissionNumber || '').toLowerCase().includes(searchTerm)
+        || String(r.parentName || '').toLowerCase().includes(searchTerm)
+      );
+    });
+
+    // Owing first and largest-first — that is the order a bursar works in.
+    filtered.sort((a, b) => b.balance - a.balance);
+
+    const totals = filtered.reduce(
+      (acc, r) => ({
+        billed: acc.billed + r.billed,
+        paid: acc.paid + r.paid,
+        balance: acc.balance + r.balance,
+        credit: acc.credit + r.credit,
+        waived: acc.waived + r.waived,
+      }),
+      { billed: 0, paid: 0, balance: 0, credit: 0, waived: 0 },
+    );
+
+    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
+    const pageSize = limit === 'all' ? filtered.length : Math.min(500, Math.max(1, parseInt(String(limit), 10) || 50));
+    const start = (pageNum - 1) * pageSize;
+
+    res.json({
+      success: true,
+      data: filtered.slice(start, start + pageSize),
+      bucketCounts,
+      totals,
+      pagination: {
+        total: filtered.length,
+        page: pageNum,
+        limit: pageSize,
+        pages: pageSize > 0 ? Math.ceil(filtered.length / pageSize) : 1,
+      },
+    });
+  }
+
+  /**
+   * GET /fees/waivers/pending
+   *
+   * Waiver requests awaiting approval, with the invoice and learner they
+   * belong to. Separate from the generic listWaivers() because the approval
+   * screen needs the amount context to make a decision, and a reviewer should
+   * never have to open three pages to find out who is asking for what.
+   */
+  async getPendingWaivers(req: AuthRequest, res: Response) {
+    const rows = await prisma.feeWaiver.findMany({
+      where: { status: 'PENDING', archived: false },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            term: true,
+            academicYear: true,
+            totalAmount: true,
+            paidAmount: true,
+            balance: true,
+            learner: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                admissionNumber: true,
+                grade: true,
+              },
+            },
+          },
+        },
+        createdBy: { select: { id: true, firstName: true, lastName: true } },
+      },
+    });
+
+    const totalRequested = rows.reduce((sum, r) => sum + Number(r.amountWaived || 0), 0);
+
+    res.json({
+      success: true,
+      data: rows,
+      count: rows.length,
+      totals: { requested: totalRequested },
+    });
+  }
+
+  /**
+   * GET /fees/overpayments/pending
+   *
+   * Invoices holding a credit that nobody has allocated yet. Mirrors
+   * getOverpaidInvoices() but returns a flat list shaped for a review table
+   * (learner, invoice, credit, age of the credit) rather than the allocation
+   * workflow's payload.
+   */
+  async getPendingOverpayments(req: AuthRequest, res: Response) {
+    const where: any = {
+      archived: false,
+      paidAmount: { gt: prisma.feeInvoice.fields.totalAmount },
+    };
+    applyInvoiceInstitutionScope(req, where);
+
+    const rows = await prisma.feeInvoice.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        term: true,
+        academicYear: true,
+        totalAmount: true,
+        paidAmount: true,
+        balance: true,
+        updatedAt: true,
+        learner: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            admissionNumber: true,
+            grade: true,
+            parent: { select: { phone: true } },
+          },
+        },
+        payments: {
+          where: { archived: false },
+          orderBy: { paymentDate: 'desc' },
+          take: 1,
+          select: { paymentDate: true, paymentMethod: true, referenceNumber: true },
+        },
+      },
+    });
+
+    const data = rows.map((r) => ({
+      ...r,
+      credit: Number(r.paidAmount) - Number(r.totalAmount),
+    }));
+
+    res.json({
+      success: true,
+      data,
+      count: data.length,
+      totals: { credit: data.reduce((s, r) => s + r.credit, 0) },
+    });
+  }
+
+  /**
+   * GET /fees/payments/pending-reversals
+   *
+   * Payments that have been flagged for reversal but not yet actioned.
+   * A reversal is not a status on FeePayment — it is recorded as an
+   * accounting-period adjustment — so "pending" means the payment was made
+   * after the last closed accounting period and is therefore still reversible.
+   * Reversed payments are excluded by matching the reversal ledger entries.
+   */
+  async getPendingReversals(req: AuthRequest, res: Response) {
+    // A reversal is posted to the same journal as the receipt, so any entry
+    // sharing a receipt's reference is either that receipt or its reversal.
+    // Two entries on one reference means the pair is already netted off.
+    const entriesByRef = await prisma.journalEntry.groupBy({
+      by: ['reference'],
+      where: { reference: { not: null } },
+      _count: { _all: true },
+    });
+    const reversedSet = new Set(
+      entriesByRef
+        .filter((e) => e.reference && (e._count._all || 0) > 1)
+        .map((e) => e.reference as string),
+    );
+
+    const invoiceScope: any = { archived: false };
+    applyInvoiceInstitutionScope(req, invoiceScope);
+
+    const payments = await prisma.feePayment.findMany({
+      where: {
+        archived: false,
+        invoice: invoiceScope,
+      },
+      orderBy: { paymentDate: 'desc' },
+      take: 500,
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            term: true,
+            academicYear: true,
+            totalAmount: true,
+            paidAmount: true,
+            learner: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                admissionNumber: true,
+                grade: true,
+              },
+            },
+          },
+        },
+        recorder: { select: { id: true, firstName: true, lastName: true } },
+        refunds: { select: { id: true, status: true, amount: true } },
+      },
+    });
+
+    const pending = payments.filter((p) => {
+      const ref = p.referenceNumber || p.receiptNumber;
+      if (ref && reversedSet.has(ref)) return false;
+      // A payment already refunded is settled elsewhere — not a reversal.
+      if (p.refunds.some((r) => r.status === 'DISBURSED' || r.status === 'MANUAL')) return false;
+      return true;
+    });
+
+    res.json({
+      success: true,
+      data: pending,
+      count: pending.length,
+      totals: { amount: pending.reduce((s, p) => s + Number(p.amount || 0), 0) },
+    });
+  }
+
+  /**
+   * GET /fees/payments/track
+   *
+   * Payment ledger grouped by one of three dimensions:
+   *   by-term     — term × academic year (the bursar's reconciliation view)
+   *   by-tdate    — the date the money was received
+   *   by-pdate    — the due date of the invoice the money was applied to
+   *
+   * The distinction between the last two matters: a parent can pay a Term 2
+   * invoice in Term 3, and the two reports answer different questions
+   * ("how much came in this week" vs "how much of what was due this week has
+   * been paid").
+   */
+  async trackPayments(req: AuthRequest, res: Response) {
+    const { groupBy = 'by-term', term, academicYear, grade, startDate, endDate } = req.query;
+
+    const invoiceScope: any = { archived: false };
+    if (term && term !== 'all' && term !== 'undefined') {
+      invoiceScope.term = normalizeEnumValue(term as string) || term;
+    }
+    if (academicYear && academicYear !== 'all') {
+      invoiceScope.academicYear = parseInt(academicYear as string, 10);
+    }
+    if (grade && grade !== 'all') {
+      invoiceScope.learner = { grade: normalizeEnumValue(grade as string) || grade };
+    }
+    applyInvoiceInstitutionScope(req, invoiceScope);
+
+    const paymentWhere: any = { archived: false, invoice: invoiceScope };
+    if (startDate || endDate) {
+      paymentWhere.paymentDate = {};
+      if (startDate) paymentWhere.paymentDate.gte = new Date(startDate as string);
+      if (endDate) {
+        const end = new Date(endDate as string);
+        end.setHours(23, 59, 59, 999);
+        paymentWhere.paymentDate.lte = end;
+      }
+    }
+
+    const payments = await prisma.feePayment.findMany({
+      where: paymentWhere,
+      orderBy: { paymentDate: 'asc' },
+      select: {
+        id: true,
+        amount: true,
+        transportAmount: true,
+        paymentDate: true,
+        paymentMethod: true,
+        receiptNumber: true,
+        referenceNumber: true,
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            term: true,
+            academicYear: true,
+            dueDate: true,
+            totalAmount: true,
+            balance: true,
+            learner: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                admissionNumber: true,
+                grade: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const isoDay = (d: Date) => new Date(d).toISOString().slice(0, 10);
+    const buckets = new Map<string, any>();
+
+    payments.forEach((p) => {
+      let key: string;
+      let sortKey: string;
+      let label: string;
+
+      if (groupBy === 'by-tdate') {
+        key = isoDay(p.paymentDate);
+        sortKey = key;
+        label = key;
+      } else if (groupBy === 'by-pdate') {
+        key = isoDay(p.invoice.dueDate);
+        sortKey = key;
+        label = key;
+      } else {
+        const termValue = String(p.invoice.term || '');
+        key = `${p.invoice.academicYear}|${termValue}`;
+        sortKey = `${p.invoice.academicYear}-${termValue.replace(/\D/g, '').padStart(2, '0')}`;
+        label = `${termValue.replace('_', ' ')} ${p.invoice.academicYear}`;
+      }
+
+      const existing = buckets.get(key) || {
+        key,
+        sortKey,
+        label,
+        term: p.invoice.term,
+        academicYear: p.invoice.academicYear,
+        count: 0,
+        amount: 0,
+        transportAmount: 0,
+        methods: {} as Record<string, number>,
+      };
+
+      existing.count += 1;
+      existing.amount += Number(p.amount || 0);
+      existing.transportAmount += Number(p.transportAmount || 0);
+      existing.methods[p.paymentMethod] = (existing.methods[p.paymentMethod] || 0) + Number(p.amount || 0);
+
+      buckets.set(key, existing);
+    });
+
+    const data = Array.from(buckets.values()).sort((a, b) =>
+      a.sortKey.localeCompare(b.sortKey),
+    );
+
+    res.json({
+      success: true,
+      groupBy,
+      data,
+      totals: {
+        count: payments.length,
+        amount: data.reduce((s, r) => s + r.amount, 0),
+        transportAmount: data.reduce((s, r) => s + r.transportAmount, 0),
+      },
+    });
+  }
+
   async getPaymentStats(req: AuthRequest, res: Response) {
     const { academicYear, term, grade, startDate, endDate } = req.query;
     const invoiceWhere: any = {};

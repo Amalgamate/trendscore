@@ -56,13 +56,55 @@ router.get('/grade/:grade',
   asyncHandler(learnerController.getLearnersByGrade.bind(learnerController))
 );
 
-router.get('/admission/:admissionNumber', 
-  requirePermission('VIEW_ALL_LEARNERS'), 
+router.get('/admission/:admissionNumber',
+  requirePermission('VIEW_ALL_LEARNERS'),
   rateLimit({ windowMs: 60_000, maxRequests: 50 }),
   asyncHandler(learnerController.getLearnerByAdmissionNumber.bind(learnerController))
 );
 
-router.get('/:id', 
+// ── Student operations views ──────────────────────────────────────────────
+// These must stay ABOVE the `/:id` route, otherwise Express matches
+// "archived" / "pending-enrollments" as a learner id.
+
+router.get('/archived',
+  requirePermission('VIEW_ALL_LEARNERS'),
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  asyncHandler(learnerController.getArchivedLearners.bind(learnerController))
+);
+
+router.get('/pending-enrollments',
+  requirePermission('VIEW_ALL_LEARNERS'),
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  asyncHandler(learnerController.getPendingEnrollments.bind(learnerController))
+);
+
+router.get('/declined-applications',
+  requirePermission('VIEW_ALL_LEARNERS'),
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  asyncHandler(learnerController.getDeclinedApplications.bind(learnerController))
+);
+
+router.get('/graduates',
+  requirePermission('VIEW_ALL_LEARNERS'),
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  asyncHandler(learnerController.getGraduates.bind(learnerController))
+);
+
+router.post('/:id/restore',
+  requirePermission('EDIT_LEARNER'),
+  rateLimit({ windowMs: 60_000, maxRequests: 20 }),
+  auditLog('RESTORE_LEARNER'),
+  asyncHandler(learnerController.restoreArchivedLearner.bind(learnerController))
+);
+
+router.post('/:id/reinstate',
+  requirePermission('EDIT_LEARNER'),
+  rateLimit({ windowMs: 60_000, maxRequests: 20 }),
+  auditLog('REINSTATE_LEARNER'),
+  asyncHandler(learnerController.reinstateDeclinedApplication.bind(learnerController))
+);
+
+router.get('/:id',
   requireAnyPermission(['VIEW_ALL_LEARNERS', 'VIEW_OWN_CHILDREN']),
   ResourceAccessControl.canAccessLearner(),
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),

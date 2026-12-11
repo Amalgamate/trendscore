@@ -132,7 +132,15 @@ export const useLearners = (options = {}) => {
 
       if (response?.success) {
         await fetchLearners();
-        return { success: true, data: response.data };
+        // `portalAccounts` carries one-time plaintext credentials for a
+        // freshly provisioned parent/student login. It exists only on this
+        // response — pass it straight through so the admissions screen can
+        // show it once.
+        return {
+          success: true,
+          data: response.data,
+          portalAccounts: response.portalAccounts || null,
+        };
       } else {
         const errorMsg = response?.message || 'Unknown error creating learner';
         console.error('❌ API returned error:', errorMsg);

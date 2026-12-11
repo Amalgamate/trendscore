@@ -13,6 +13,8 @@ import { feeService } from '../services/fee.service';
 import { SmsService } from '../services/sms.service';
 import { EmailService } from '../services/email.service';
 import { parentService } from '../services/parent.service';
+import { PARENT_CREDENTIALS } from '../services/parent.service';
+import type { ParentAccountCredentials, ParentWithCredentials } from '../services/parent.service';
 import { parentAccessService } from '../services/parent-access.service';
 import { assertLearnerRecordAccess, assertTeacherClassAccess, getStudentLearnerIds, getTeacherLearnerScope } from '../services/learner-record-access.service';
 import { ensureStudentAccountForLearner } from '../services/studentAccount.service';
@@ -76,6 +78,17 @@ const applyInstitutionGradeScope = (
     ]
   };
   return whereClause;
+};
+
+/**
+ * Shape of a one-time credential block in the create response. `tempPassword`
+ * is plaintext and exists only in this response — it is never persisted or
+ * retrievable afterwards.
+ */
+type PortalCredentialsPayload = {
+  loginId: string | null;
+  tempPassword: string;
+  delivery: { delivered: boolean; channel: 'SMS' | 'EMAIL' | null; destination: string | null } | null;
 };
 
 const ensureLearnerClassEnrollment = async (learner: {
@@ -281,6 +294,327 @@ export class LearnerController {
     }
   }
 
+  /**
+   * Archived learners — soft-deleted records (archived = true).
+   * Excluded from every other learner listing by default, so the only way
+   * back to them is this endpoint (or a direct restore call).
+   */
+  async getArchivedLearners(req: AuthRequest, res: Response) {
+    const institutionType = getInstitutionType(req);
+    const { search, page = 1, limit = 50 } = req.query;
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const whereClause: any = { archived: true, institutionType };
+    if (search) {
+      whereClause.OR = [
+        { firstName:       { contains: search as string, mode: 'insensitive' } },
+        { lastName:        { contains: search as string, mode: 'insensitive' } },
+        { middleName:      { contains: search as string, mode: 'insensitive' } },
+        { admissionNumber: { contains: search as string, mode: 'insensitive' } },
+      ];
+    }
+
+    const [learners, total] = await Promise.all([
+      prisma.learner.findMany({
+        where: whereClause,
+        select: {
+          id: true, firstName: true, lastName: true, middleName: true,
+          admissionNumber: true, grade: true, stream: true, status: true,
+          photoUrl: true, gender: true, admissionDate: true,
+          exitDate: true, exitReason: true,
+          archivedAt: true, archivedBy: true, createdAt: true,
+          guardianName: true, guardianPhone: true,
+          primaryContactName: true, primaryContactPhone: true,
+        },
+        orderBy: [{ archivedAt: 'desc' }, { lastName: 'asc' }],
+        skip, take: Number(limit),
+      }),
+      prisma.learner.count({ where: whereClause }),
+    ]);
+
+    res.json({
+      success: true,
+      data: learners,
+      pagination: { total, page: Number(page), limit: Number(limit), pages: Math.ceil(total / Number(limit)) },
+    });
+  }
+
+  /**
+   * Graduates Registry — learners who completed their final grade.
+   *
+   * When a learner is promoted past their last grade (PLAYGROUP → … → GRADE_9
+   * for CBC, GRADE_12 for secondary) the promotion writes status = GRADUATED
+   * and stamps graduationYear with the destination academic year. They leave
+   * the active register, so this endpoint is where they stay visible.
+   *
+   * Records are grouped by cohort ("Class of 2026"). The cohort is read from
+   * graduationYear; for older records graduated before the column existed we
+   * fall back to the exitDate calendar year so nobody silently disappears.
+   */
+  async getGraduates(req: AuthRequest, res: Response) {
+    const institutionType = getInstitutionType(req);
+    const { search, cohort, page = 1, limit = 50 } = req.query;
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const whereClause: any = {
+      archived: false,
+      status: 'GRADUATED',
+      institutionType,
+    };
+
+    if (search) {
+      whereClause.OR = [
+        { firstName:       { contains: search as string, mode: 'insensitive' } },
+        { lastName:        { contains: search as string, mode: 'insensitive' } },
+        { middleName:      { contains: search as string, mode: 'insensitive' } },
+        { admissionNumber: { contains: search as string, mode: 'insensitive' } },
+      ];
+    }
+
+    // Fetch the whole graduated population once — it is small (one cohort per
+    // year) and we need it in full to build the cohort rail and the counts.
+    const allGraduates = await prisma.learner.findMany({
+      where: whereClause,
+      select: {
+        id: true, firstName: true, lastName: true, middleName: true,
+        admissionNumber: true, grade: true, stream: true, status: true,
+        photoUrl: true, gender: true, admissionDate: true, dateOfBirth: true,
+        exitDate: true, exitReason: true, graduationYear: true,
+        guardianName: true, guardianPhone: true, guardianEmail: true,
+        primaryContactName: true, primaryContactPhone: true,
+        createdAt: true,
+      },
+      orderBy: [{ graduationYear: 'desc' }, { lastName: 'asc' }, { firstName: 'asc' }],
+    });
+
+    // Attach the effective cohort to each row. Prefer the stamped year;
+    // fall back to the exitDate calendar year for legacy rows.
+    const decorated = allGraduates.map((learner: any) => ({
+      ...learner,
+      cohort: learner.graduationYear ?? (learner.exitDate ? new Date(learner.exitDate).getFullYear() : null),
+    }));
+
+    // Cohort rail: every year that has at least one graduate, newest first.
+    const cohortMap = new Map<number, number>();
+    decorated.forEach((learner: any) => {
+      if (learner.cohort) cohortMap.set(learner.cohort, (cohortMap.get(learner.cohort) || 0) + 1);
+    });
+    const cohorts = Array.from(cohortMap.entries())
+      .map(([year, count]) => ({ year, count }))
+      .sort((a, b) => b.year - a.year);
+
+    // Optional cohort filter (the rail) — "all" or blank means every cohort.
+    const requestedCohort = cohort && String(cohort).toLowerCase() !== 'all' ? Number(cohort) : null;
+    const filtered = requestedCohort
+      ? decorated.filter((learner: any) => learner.cohort === requestedCohort)
+      : decorated;
+
+    const total = filtered.length;
+    const pageRows = filtered.slice(skip, skip + Number(limit));
+
+    res.json({
+      success: true,
+      data: pageRows,
+      cohorts,
+      pagination: { total, page: Number(page), limit: Number(limit), pages: Math.ceil(total / Number(limit)) || 1 },
+    });
+  }
+
+  /**
+   * Pending enrollments — ACTIVE learners with no active class enrollment.
+   * A learner is "pending" the moment they are registered but not yet placed
+   * in a class, so the registry team can finish the placement.
+   */
+  async getPendingEnrollments(req: AuthRequest, res: Response) {
+    const institutionType = getInstitutionType(req);
+    const { search, grade, page = 1, limit = 50 } = req.query;
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const whereClause: any = {
+      archived: false,
+      status: 'ACTIVE',
+      institutionType,
+      enrollments: { none: { active: true, archived: false } },
+    };
+    if (grade && String(grade).toLowerCase() !== 'all') {
+      whereClause.grade = { equals: String(grade).trim(), mode: 'insensitive' };
+    }
+    if (search) {
+      whereClause.AND = [
+        {
+          OR: [
+            { firstName:       { contains: search as string, mode: 'insensitive' } },
+            { lastName:        { contains: search as string, mode: 'insensitive' } },
+            { middleName:      { contains: search as string, mode: 'insensitive' } },
+            { admissionNumber: { contains: search as string, mode: 'insensitive' } },
+          ],
+        },
+      ];
+    }
+
+    const [learners, total] = await Promise.all([
+      prisma.learner.findMany({
+        where: whereClause,
+        select: {
+          id: true, firstName: true, lastName: true, middleName: true,
+          admissionNumber: true, grade: true, stream: true, status: true,
+          photoUrl: true, gender: true, admissionDate: true,
+          guardianName: true, guardianPhone: true,
+          primaryContactName: true, primaryContactPhone: true,
+        },
+        orderBy: [{ grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
+        skip, take: Number(limit),
+      }),
+      prisma.learner.count({ where: whereClause }),
+    ]);
+
+    res.json({
+      success: true,
+      data: learners,
+      pagination: { total, page: Number(page), limit: Number(limit), pages: Math.ceil(total / Number(limit)) },
+    });
+  }
+
+  /**
+   * Declined applications — learners whose admission was refused.
+   *
+   * The registry does not keep a dedicated "application" table: a declined
+   * application is a learner record parked with status SUSPENDED (held back
+   * from the register) or DROPPED_OUT (refused), with the staff note kept in
+   * exitReason. Only records that actually carry a decline reason count, so
+   * genuine transfers and graduations are not swept into this list.
+   */
+  async getDeclinedApplications(req: AuthRequest, res: Response) {
+    const institutionType = getInstitutionType(req);
+    const { search, page = 1, limit = 50 } = req.query;
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const whereClause: any = {
+      archived: false,
+      institutionType,
+      status: { in: ['SUSPENDED', 'DROPPED_OUT'] },
+      NOT: { exitReason: null },
+    };
+    if (search) {
+      whereClause.AND = [
+        {
+          OR: [
+            { firstName:       { contains: search as string, mode: 'insensitive' } },
+            { lastName:        { contains: search as string, mode: 'insensitive' } },
+            { middleName:      { contains: search as string, mode: 'insensitive' } },
+            { admissionNumber: { contains: search as string, mode: 'insensitive' } },
+            { exitReason:      { contains: search as string, mode: 'insensitive' } },
+          ],
+        },
+      ];
+    }
+
+    const [learners, total] = await Promise.all([
+      prisma.learner.findMany({
+        where: whereClause,
+        select: {
+          id: true, firstName: true, lastName: true, middleName: true,
+          admissionNumber: true, grade: true, stream: true, status: true,
+          photoUrl: true, gender: true, admissionDate: true,
+          exitDate: true, exitReason: true,
+          guardianName: true, guardianPhone: true,
+          primaryContactName: true, primaryContactPhone: true,
+          createdAt: true,
+        },
+        orderBy: [{ updatedAt: 'desc' }],
+        skip, take: Number(limit),
+      }),
+      prisma.learner.count({ where: whereClause }),
+    ]);
+
+    res.json({
+      success: true,
+      data: learners,
+      pagination: { total, page: Number(page), limit: Number(limit), pages: Math.ceil(total / Number(limit)) },
+    });
+  }
+
+  /**
+   * Restore an archived learner back onto the active register.
+   */
+  async restoreArchivedLearner(req: AuthRequest, res: Response) {
+    const { id } = req.params;
+    const institutionType = getInstitutionType(req);
+
+    const learner = await prisma.learner.findFirst({ where: { id, institutionType } });
+    if (!learner) throw new ApiError(404, 'Learner not found');
+    if (!learner.archived) throw new ApiError(400, 'Learner is not archived');
+
+    const restored = await prisma.learner.update({
+      where: { id },
+      data: {
+        archived: false,
+        archivedAt: null,
+        archivedBy: null,
+        status: 'ACTIVE',
+        exitDate: null,
+        exitReason: null,
+        updatedBy: req.user!.userId,
+      },
+    });
+
+    await auditService.logChange({
+      userId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Learner',
+      entityId: id,
+      field: 'archived',
+      oldValue: 'true',
+      newValue: 'false',
+      reason: 'Restored from archive',
+    }).catch(() => undefined);
+
+    res.json({ success: true, message: 'Learner restored to the active register', data: restored });
+  }
+
+  /**
+   * Reinstate a declined application back onto the active register.
+   *
+   * The generic learner update contract treats exitReason as an optional
+   * string, so it cannot be nulled out through that path. Reinstatement has
+   * to clear the decline note outright, so it gets its own endpoint rather
+   * than leaving a stale "declined" reason attached to an active student.
+   */
+  async reinstateDeclinedApplication(req: AuthRequest, res: Response) {
+    const { id } = req.params;
+    const institutionType = getInstitutionType(req);
+
+    const learner = await prisma.learner.findFirst({ where: { id, institutionType } });
+    if (!learner) throw new ApiError(404, 'Learner not found');
+    if (learner.archived) throw new ApiError(400, 'Archived learners must be restored before they can be reinstated');
+    if (!['SUSPENDED', 'DROPPED_OUT'].includes(learner.status)) {
+      throw new ApiError(400, 'Only declined or on-hold applications can be reinstated');
+    }
+
+    const reinstated = await prisma.learner.update({
+      where: { id },
+      data: {
+        status: 'ACTIVE',
+        exitDate: null,
+        exitReason: null,
+        updatedBy: req.user!.userId,
+      },
+    });
+
+    await auditService.logChange({
+      userId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Learner',
+      entityId: id,
+      field: 'status',
+      oldValue: learner.status,
+      newValue: 'ACTIVE',
+      reason: 'Declined application reinstated',
+    }).catch(() => undefined);
+
+    res.json({ success: true, message: 'Application reinstated on the active register', data: reinstated });
+  }
+
   async getLearnerById(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const institutionType = getInstitutionType(req);
@@ -378,6 +712,10 @@ export class LearnerController {
 
     try {
       // ── Automatic Parent Account Registration ────────────────────────────────
+      // Credentials for a newly created parent account are captured here and
+      // surfaced once in the 201 response. Without this, a bounced SMS leaves
+      // the parent with a portal account nobody can sign into.
+      let parentCredentials: ParentAccountCredentials | null = null;
       if (!parentId) {
         const pPhone = guardianPhone || primaryContactPhone;
         const pName  = guardianName  || primaryContactName || 'Parent';
@@ -387,7 +725,11 @@ export class LearnerController {
             phone: pPhone,
             name: pName
           });
-          if (parent) parentId = parent.id;
+          if (parent) {
+            parentId = parent.id;
+            parentCredentials =
+              (parent as ParentWithCredentials)[PARENT_CREDENTIALS] ?? null;
+          }
         }
       }
 
@@ -505,8 +847,9 @@ export class LearnerController {
       }
 
       // ── Create student system user by default ────────────────────────────────
+      let studentCredentials: PortalCredentialsPayload | null = null;
       try {
-        await ensureStudentAccountForLearner({
+        const studentAccount = await ensureStudentAccountForLearner({
           learnerId: learner.id,
           admissionNumber,
           firstName,
@@ -529,6 +872,13 @@ export class LearnerController {
               null,
           },
         });
+        if (studentAccount.created && studentAccount.tempPassword) {
+          studentCredentials = {
+            loginId: studentAccount.loginId,
+            tempPassword: studentAccount.tempPassword,
+            delivery: studentAccount.delivery,
+          };
+        }
       } catch (userError) {
         logger.error('Failed to create student system user:', userError);
       }
@@ -561,7 +911,14 @@ export class LearnerController {
       res.status(201).json({
         success: true,
         data: learner,
-        message: `Learner created successfully.${invoiceMessage}`
+        message: `Learner created successfully.${invoiceMessage}`,
+        // One-time only. Never returned by GET, never logged. The registrar
+        // gets exactly one chance to hand these over, so a failed SMS does not
+        // strand a portal account nobody can access.
+        portalAccounts: {
+          parent: parentCredentials,
+          student: studentCredentials,
+        },
       });
     } catch (createError: any) {
       logger.error('[createLearner] Full error:', createError);
@@ -1110,7 +1467,16 @@ export class LearnerController {
         await tx.classEnrollment.updateMany({ where: { learnerId: { in: learnerIds }, active: true }, data: { active: false } });
         await tx.learner.updateMany({
           where: { id: { in: learnerIds } },
-          data: { status: 'GRADUATED', exitDate: new Date(), exitReason: 'Graduated', updatedBy: userId },
+          // graduationYear is the cohort stamp the Graduates Registry groups on
+          // ("Class of 2026"). It comes from the destination academic year the
+          // promotion was made into, not from the wall-clock exit date.
+          data: {
+            status: 'GRADUATED',
+            exitDate: new Date(),
+            exitReason: 'Graduated',
+            graduationYear: preview.destination.academicYear,
+            updatedBy: userId,
+          },
         });
         for (const placement of preview.placements as any[]) {
           await tx.changeHistory.create({

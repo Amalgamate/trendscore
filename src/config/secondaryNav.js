@@ -4,10 +4,11 @@
  */
 
 import {
-  Home, Mail, Calendar, Users, GraduationCap, UserCheck,
-  TrendingUp, Settings, BookOpen, Users2, Truck, Fingerprint,
-  CreditCard, PieChart, Package, HelpCircle, Receipt, FileText,
-  ClipboardList, BarChart3, Award, BookMarked, Activity, Wrench, Brain
+  Home, Mail, Calendar, Users, GraduationCap,
+  TrendingUp, Settings, BookOpen, Users2, Truck,
+  CreditCard, PieChart, Package, Receipt, FileText,
+  ClipboardList, BarChart3, Award, BookMarked, Activity, Wrench, Brain,
+  UserPlus
 } from 'lucide-react';
 
 export const secondaryNavSections = [
@@ -37,17 +38,29 @@ export const secondaryNavSections = [
     icon: Users,
     permission: null,
     items: [
-      { id: 'students-list',       label: 'Students List',       path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS' },
-      { id: 'parents-list',        label: 'Parents & Guardians', path: 'parents-list',      permission: 'VIEW_ALL_USERS' },
-      { id: 'students-promotion',  label: 'Promotion',           path: 'learners-promotion', permission: 'PROMOTE_LEARNER', app: 'planner' },
       {
-        id: 'students-services', label: 'Student Services', type: 'group', items: [
-          { id: 'students-uniform', label: 'Uniform Allocation', path: 'learners-uniform', permission: 'VIEW_ALL_LEARNERS', app: 'inventory' },
-          { id: 'students-id-print', label: 'ID Card Printing', path: 'learners-id-print', permission: 'VIEW_ALL_LEARNERS', icon: CreditCard },
-          { id: 'students-documents', label: 'Student Documents', path: 'docs-center', params: { category: 'students' }, permission: 'VIEW_ALL_LEARNERS', icon: FileText },
+        id: 'students-registry', label: 'Registry', type: 'group', items: [
+          { id: 'students-register', label: 'Register Student',    path: 'learners-admissions', permission: 'CREATE_LEARNER', icon: UserPlus },
+          { id: 'students-list',    label: 'Students List',       path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS' },
+          { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',      permission: 'VIEW_ALL_USERS' },
+          { id: 'students-reports', label: 'Reports',             path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS' },
         ],
       },
-      { id: 'students-reports',    label: 'Reports',             path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS' },
+      {
+        // The four registry desk queues collapsed into one screen with a tab
+        // rail (StudentQueuesPage). One sidebar row, four tabs.
+        id: 'students-queues', label: 'Queues', type: 'group', items: [
+          { id: 'students-queues-list', label: 'Student Queues', path: 'learners-queues', permission: 'VIEW_ALL_LEARNERS', icon: ClipboardList },
+        ],
+      },
+      {
+        id: 'students-services', label: 'Services', type: 'group', items: [
+          { id: 'students-promotion',  label: 'Promotion',          path: 'learners-promotion',  permission: 'PROMOTE_LEARNER', app: 'planner' },
+          { id: 'students-uniform',    label: 'Uniform Allocation', path: 'learners-uniform',    permission: 'VIEW_ALL_LEARNERS', app: 'inventory' },
+          { id: 'students-id-print',   label: 'ID Card Printing',   path: 'learners-id-print',   permission: 'VIEW_ALL_LEARNERS', icon: CreditCard },
+          { id: 'students-documents',  label: 'Student Documents',  path: 'docs-center', params: { category: 'students' }, permission: 'VIEW_ALL_LEARNERS', icon: FileText },
+        ],
+      },
     ],
   },
   {

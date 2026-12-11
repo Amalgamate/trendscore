@@ -32,6 +32,7 @@ const AttendanceSettingsPage = lazy(() => import('../pages/attendance/Attendance
 const AdmissionsPage = lazy(() => import('../pages/AdmissionsPage'));
 const TransfersInPage = lazy(() => import('../pages/TransfersInPage'));
 const ExitedLearnersPage = lazy(() => import('../pages/ExitedLearnersPage'));
+const StudentQueuesPage = lazy(() => import('../pages/StudentQueuesPage'));
 const FormativeAssessment = lazy(() => import('../pages/FormativeAssessment'));
 const FormativeReport = lazy(() => import('../pages/FormativeReport'));
 const MobileAssessmentsDashboard = lazy(() => import('../pages/MobileAssessmentsDashboard'));
@@ -82,6 +83,13 @@ const FeeReportsPage = lazy(() => import('../pages/FeeReportsPage'));
 const WaiversPage = lazy(() => import('../pages/WaiversPage'));
 const StudentStatementsPage = lazy(() => import('../pages/StudentStatementsPage'));
 const UnmatchedPaymentsPanel = lazy(() => import('../pages/fees/UnmatchedPaymentsPanel'));
+// Fee Management screens (balances, tracking, review queues). Lazy like the
+// rest of the fee suite — a bursar lands on one of these, not all of them.
+const FeeBalancesPage = lazy(() => import('../pages/fees/FeeBalancesPage'));
+const TrackPaymentsPage = lazy(() => import('../pages/fees/TrackPaymentsPage'));
+const PendingWaiversPage = lazy(() => import('../pages/fees/PendingWaiversPage'));
+const PendingOverpaymentsPage = lazy(() => import('../pages/fees/PendingOverpaymentsPage'));
+const PendingReversalsPage = lazy(() => import('../pages/fees/PendingReversalsPage'));
 const DocumentCenter = lazy(() => import('../pages/DocumentCenter'));
 const SystemMaintenancePage = lazy(() => import('../pages/SystemMaintenancePage'));
 const LearnerProfile = lazy(() => import('../pages/profiles/LearnerProfile'));
@@ -327,6 +335,19 @@ const PARENT_PORTAL_TITLES = {
   'parent-portal-school-today':   'School Today',
   'parent-portal-suggestion':     'Share Feedback',
   'fees-statements':              'Student Statements',
+  'fees-collection':              'Fee Collection',
+  'fees-balances':                'Fee Balances',
+  'fees-cleared':                 'Cleared Students',
+  'fees-overpay-students':        'Overpay Students',
+  'fees-sponsored':               'Sponsored Students',
+  'fees-discounted':              'Discounted Students',
+  'fees-all-balances':            'All Balances',
+  'fees-track-term':              'Track Payments By Term',
+  'fees-track-tdate':             'Track Payments By T.Date',
+  'fees-track-pdate':             'Track Payments By P.Date',
+  'fees-waivers-pending':         'Pending Waivers',
+  'fees-overpaid-pending':        'Pending Overpaid',
+  'fees-reversals-pending':       'Pending Reversals',
 };
 
 const PageRouter = ({
@@ -558,6 +579,14 @@ const PageRouter = ({
             );
           case 'learners-transfers-in': return <TransfersInPage />;
           case 'learners-exited': return <ExitedLearnersPage />;
+          // The four registry desk queues now share one screen with a tab rail.
+          // The legacy paths stay routed so old bookmarks and deep links still
+          // land on the right tab instead of a dead end.
+          case 'learners-queues': return <StudentQueuesPage initialTab="pending" />;
+          case 'learners-pending-enrollments': return <StudentQueuesPage initialTab="pending" />;
+          case 'learners-declined-applications': return <StudentQueuesPage initialTab="declined" />;
+          case 'learners-archived': return <StudentQueuesPage initialTab="archived" />;
+          case 'learners-graduates': return <StudentQueuesPage initialTab="graduates" />;
           case 'learners-promotion':
             return <PromotionPage learners={learners} onPromote={handlePromoteLearners} showNotification={showSuccess} showError={showError} />;
           case 'learners-transfer-out':
@@ -921,7 +950,23 @@ const PageRouter = ({
             ? <MobileFeesPage onNavigate={handleNavigate} />
             : <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="invoices" />;
           case 'fees-collection-summary': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="collection-summary" />;
-          case 'fees-balances': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="balances" />;
+
+          // ── Fee Management ───────────────────────────────────────────────
+          // One balances screen serves six sidebar entries; the bucket picks
+          // the population. Same for the three payment-tracking ledgers.
+          case 'fees-balances': return <FeeBalancesPage bucket="owing" />;
+          case 'fees-cleared': return <FeeBalancesPage bucket="cleared" />;
+          case 'fees-overpay-students': return <FeeBalancesPage bucket="overpaid" />;
+          case 'fees-sponsored': return <FeeBalancesPage bucket="sponsored" />;
+          case 'fees-discounted': return <FeeBalancesPage bucket="discounted" />;
+          case 'fees-all-balances': return <FeeBalancesPage bucket="all" />;
+          case 'fees-track-term': return <TrackPaymentsPage groupBy="by-term" />;
+          case 'fees-track-tdate': return <TrackPaymentsPage groupBy="by-tdate" />;
+          case 'fees-track-pdate': return <TrackPaymentsPage groupBy="by-pdate" />;
+          case 'fees-waivers-pending': return <PendingWaiversPage />;
+          case 'fees-overpaid-pending': return <PendingOverpaymentsPage />;
+          case 'fees-reversals-pending': return <PendingReversalsPage />;
+
           case 'fees-followup': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="followup" />;
           case 'fees-insights': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="insights" />;
           case 'fees-invoice-detail': return <InvoiceDetailPage invoice={pageParams.invoice} />;

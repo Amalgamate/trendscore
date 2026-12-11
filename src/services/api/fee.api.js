@@ -177,5 +177,33 @@ export const feeAPI = {
     fetchWithAuth(`/fees/waivers/${id}`, { method: 'DELETE' }),
 
   resetAllAccounting: async (data) =>
-    fetchWithAuth('/fees/maintenance/reset-all', { method: 'POST', body: JSON.stringify(data) })
+    fetchWithAuth('/fees/maintenance/reset-all', { method: 'POST', body: JSON.stringify(data) }),
+
+  // --- Balances & tracking (Fee Management menu) ---
+
+  /**
+   * Per-learner balances. `bucket` ∈ all | owing | cleared | overpaid |
+   * sponsored | discounted — applied server-side so the sidebar counts and the
+   * table rows always agree.
+   */
+  getFeeBalances: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    ).toString();
+    return fetchWithAuth(`/fees/balances${query ? `?${query}` : ''}`);
+  },
+
+  getPendingWaivers: async () => fetchWithAuth('/fees/waivers/pending'),
+
+  getPendingOverpayments: async () => fetchWithAuth('/fees/overpayments/pending'),
+
+  getPendingReversals: async () => fetchWithAuth('/fees/payments/pending-reversals'),
+
+  /** `groupBy` ∈ by-term | by-tdate | by-pdate */
+  trackPayments: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    ).toString();
+    return fetchWithAuth(`/fees/payments/track${query ? `?${query}` : ''}`);
+  },
 };
