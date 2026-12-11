@@ -16,14 +16,21 @@ Use the **Promote Release** workflow (`workflow_dispatch`):
 |-------|-------------|
 | `school_slug` | Typed school slug, alias, compose project, or domain prefix. Examples: `demo`, `lions-complex`, `zawadi-junior` |
 | `environment` | Typed environment such as `demo`, `pilot`, or `production` |
-| `branch` | Branch/ref whose `sha-<commit>` image tag should be deployed |
+| `branch` | Branch whose `sha-<commit>` image tag should be deployed. **Must be `main` for `production`.** |
+
+> **Production deploys always come from `main`.** The validator rejects any other branch when `environment=production`. If you want to try a branch out first, deploy it to the demo canary (`school_slug=demo`, `environment=demo`) — that is what it is for.
+
+Why this is enforced rather than left to discipline: deploying a feature branch to production leaves `main` behind whatever is actually running, so the *next* deploy from `main` silently rolls the site backwards to older code. It also skips the review that merging into `main` implies.
+
+To ship: merge into `main` → wait for **Publish Docker Images** to build `sha-<commit>` → run this workflow with `branch=main`.
 
 The workflow runs `scripts/validate-deployment-target.js` before SSH deployment. Validation checks `deploy/instances.manifest.json` and stops immediately if:
 
 - the school slug is unknown,
 - the school is inactive,
 - deployment is disabled for the school,
-- the requested environment does not match the target manifest entry.
+- the requested environment does not match the target manifest entry,
+- `environment=production` and `branch` is not `main`.
 
 The workflow prints the matched school name, domain, server/container name, environment, branch, commit, and image tag before deployment. It then deploys only the matched school ID using `DEPLOY_TARGET=school`.
 

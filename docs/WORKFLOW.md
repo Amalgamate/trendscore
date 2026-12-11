@@ -37,7 +37,11 @@ Typed inputs:
 | --- | --- | --- |
 | `school_slug` | `demo`, `lions-complex`, `zawadi-junior` | Free text. No static school dropdown is maintained in YAML. |
 | `environment` | `demo`, `pilot`, `production` | Must match the school entry in `deploy/instances.manifest.json`. |
-| `branch` | `main` | The workflow deploys the `sha-<commit>` image for this branch/ref. |
+| `branch` | `main` | The workflow deploys the `sha-<commit>` image for this branch. **`main` is mandatory when `environment=production`.** |
+
+> **Rule: production deploys come from `main`, always.** The validator hard-fails any other branch for `environment=production`. Use the demo canary (`school_slug=demo`, `environment=demo`) to try a branch out first.
+>
+> This is enforced because a production deploy from a feature branch leaves `main` behind what is actually running — the next `main` deploy then rolls the site back to older code without anyone noticing. Merging to `main` also gives you the review step.
 
 Validation runs before SSH deployment:
 
@@ -54,7 +58,8 @@ The script confirms:
 2. the school is active,
 3. deployment is allowed,
 4. the requested environment matches the manifest,
-5. the exact school/container/domain details can be resolved.
+5. production deploys come from `main`,
+6. the exact school/container/domain details can be resolved.
 
 If validation fails, deployment stops immediately.
 
