@@ -730,6 +730,11 @@ model Learner {
   admissionDate          DateTime                       @default(now())
   exitDate               DateTime?
   exitReason             String?
+  /// The cohort a graduated learner belongs to, e.g. 2026 => "Class of 2026".
+  /// Set when a learner is promoted out of the final grade. Kept separate from
+  /// exitDate so the cohort year reflects the academic year they completed in,
+  /// not the calendar month the record was written.
+  graduationYear         Int?
   previousSchool         String?
   nationality            String?
   religion               String?

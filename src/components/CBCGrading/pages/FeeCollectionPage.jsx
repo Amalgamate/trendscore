@@ -38,6 +38,7 @@ import FeeOverviewDashboard, {
   FeeInsightsPage,
 } from './fees/FeeOverviewDashboard';
 import FeePledgesPage from './fees/FeePledgesPage';
+import FeeTabBar from './fees/FeeTabBar';
 import FeeTypesPage from './FeeTypesPage';
 import FeeStructurePage from './FeeStructurePage';
 import { useBootstrapStore } from '../../../store/useBootstrapStore';
@@ -98,7 +99,9 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
   const [loading, setLoading] = useState(false);
   const [statsLoading, setStatsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(initialTab); // 'overview' | 'invoices' | 'types' | 'structure' | 'unmatched'
-  const [, setUnmatchedCount] = useState(0);
+  // Read as well as written: the count drives the "Unmatched" tab badge, so a
+  // bursar sees there is something waiting without opening the tab first.
+  const [unmatchedCount, setUnmatchedCount] = useState(0);
   const [whatsappStatus, setWhatsappStatus] = useState({ status: 'fetching', qrCode: null });
   const [allLearners, setAllLearners] = useState([]);
   const [searchLearnerId, setSearchLearnerId] = useState(learnerId || null);
@@ -1445,6 +1448,13 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
 
   return (
     <div className="space-y-6">
+      {/* ── In-page navigation ────────────────────────────────────────────
+          This strip is what lets the nine fee screens live behind one sidebar
+          row. Before it existed, `activeTab` could only be set by the
+          `initialTab` prop, so every screen needed its own sidebar entry and
+          moving between them meant leaving the page entirely. */}
+      <FeeTabBar activeTab={activeTab} onChange={setActiveTab} counts={unmatchedCount > 0 ? { unmatched: unmatchedCount } : {}} />
+
       {/* Unmatched Payments Tab */}
       {activeTab === 'unmatched' && (
         <UnmatchedPaymentsPanel onCountChange={setUnmatchedCount} />

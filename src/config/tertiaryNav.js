@@ -4,11 +4,12 @@
  */
 
 import {
-  Home, Mail, Users, GraduationCap, UserCheck,
-  TrendingUp, Settings, BookOpen, Users2, Truck,
-  CreditCard, PieChart, Package, HelpCircle, FileText, Receipt,
-  ClipboardList, BarChart3, Building2,
-  Award, Fingerprint, BookMarked, Activity, Wrench, Calendar
+  Home, Mail, Users, GraduationCap,
+  TrendingUp, Settings, BookOpen, Users2,
+  CreditCard, PieChart, Package, Receipt, FileText,
+  ClipboardList, BarChart3,
+  Award, Fingerprint, BookMarked, Activity, Wrench, Calendar,
+  UserPlus
 } from 'lucide-react';
 
 export const tertiaryNavSections = [
@@ -38,10 +39,22 @@ export const tertiaryNavSections = [
     icon: Users,
     permission: null,
     items: [
-      { id: 'students-overview',   label: 'Students Overview', path: 'learners-overview', permission: 'VIEW_ALL_LEARNERS' },
-      { id: 'students-list',       label: 'Students List',     path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS' },
-      { id: 'students-admissions', label: 'Admissions',        path: 'learners-admissions', permission: 'CREATE_LEARNER' },
-      { id: 'students-reports',    label: 'Student Reports',   path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS' },
+      {
+        id: 'students-registry', label: 'Registry', type: 'group', items: [
+          { id: 'students-overview', label: 'Students Overview', path: 'learners-overview', permission: 'VIEW_ALL_LEARNERS' },
+          { id: 'students-register', label: 'Register Student',  path: 'learners-admissions', permission: 'CREATE_LEARNER', icon: UserPlus },
+          { id: 'students-list',    label: 'Students List',     path: 'learners-list',     permission: 'VIEW_ALL_LEARNERS' },
+          { id: 'students-reports', label: 'Student Reports',   path: 'learners-reports',  permission: 'VIEW_ALL_LEARNERS' },
+          { id: 'parents-list',     label: 'Parents & Guardians', path: 'parents-list',    permission: 'VIEW_ALL_USERS' },
+        ],
+      },
+      {
+        // The four registry desk queues collapsed into one screen with a tab
+        // rail (StudentQueuesPage). One sidebar row, four tabs.
+        id: 'students-queues', label: 'Queues', type: 'group', items: [
+          { id: 'students-queues-list', label: 'Student Queues', path: 'learners-queues', permission: 'VIEW_ALL_LEARNERS', icon: ClipboardList },
+        ],
+      },
       {
         id: 'students-transfers', label: 'Transfers & Exits', type: 'group', items: [
           { id: 'students-transfers-in', label: 'Incoming Transfers', path: 'learners-transfers-in', permission: 'VIEW_ALL_LEARNERS' },
@@ -50,12 +63,11 @@ export const tertiaryNavSections = [
         ],
       },
       {
-        id: 'students-services', label: 'Student Services', type: 'group', items: [
+        id: 'students-services', label: 'Services', type: 'group', items: [
           { id: 'students-id-print', label: 'ID Card Printing', path: 'learners-id-print', permission: 'VIEW_ALL_LEARNERS', icon: CreditCard },
           { id: 'students-documents', label: 'Student Documents', path: 'docs-center', params: { category: 'students' }, permission: 'VIEW_ALL_LEARNERS', icon: FileText },
         ],
       },
-      { id: 'parents-list', label: 'Parents & Guardians', path: 'parents-list', permission: 'VIEW_ALL_USERS' },
     ],
   },
   {

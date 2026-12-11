@@ -26,6 +26,46 @@ const SIDEBAR_COLLAPSED_W = 64;
 const SIDEBAR_EXPANDED_W  = 224;
 const HEADER_H            = 72;
 
+/*
+ * ─── Sidebar type scale ──────────────────────────────────────────────────────
+ *
+ * Every size here is a *token name* from the platform scale
+ * (src/design-system/typography.css → tailwind.config.js `fontSize`). Nothing
+ * in this file picks a pixel value; change the scale and the sidebar follows.
+ *
+ * The old sidebar ran on `text-[9px]` / `text-[10px]` / `text-[11px]` with
+ * `font-extrabold` on almost every row. At 9–10px Outfit's counters close up
+ * and the uppercase group headers read as a grey smear, so the rail looked
+ * "tiny and irregular" next to the page content it sat beside. Three rules fix
+ * that, and they mirror the design system's own note:
+ *
+ *   1. Nothing below `label` (11px). `micro` is reserved for badges and dense
+ *      calendar chips — it is never a navigation label.
+ *   2. Row text is `body-sm` (13px) at weight 500. Navigation is a list of
+ *      peers; 600 everywhere flattens the hierarchy and adds weight the
+ *      letterforms cannot carry at this size.
+ *   3. Uppercase eyebrows use `label` + 0.08em tracking, not 0.18em. Wide
+ *      tracking on 10px uppercase is the single biggest source of the
+ *      "irregular" look — the letters stop reading as words.
+ */
+const TYPE = {
+  // 1st-level section rows ("Scholars", "Tutors")
+  section:      'text-body-sm font-medium',
+  sectionActive: 'text-body-sm font-semibold',
+  // 3rd-level leaves inside an open section
+  leaf:         'text-body-sm font-normal',
+  leafActive:   'text-body-sm font-medium',
+  // Group headers ("FINANCE", "SCHOLARS") and nested group toggles
+  eyebrow:      'text-label font-medium uppercase tracking-[0.08em]',
+  groupToggle:  'text-body-sm font-medium',
+  // Institution name in the header
+  brand:        'text-body-sm font-semibold uppercase tracking-[0.04em]',
+  // Badges / counters — the one place `micro` is legitimate
+  badge:        'text-micro font-medium tracking-[0.02em]',
+  // Footer utility row
+  footer:       'text-body-sm font-normal',
+};
+
 // ─── Branding-driven sidebar palette ─────────────────────────────────────────
 const normalizeHexColor = (value) => {
   if (typeof value !== 'string') return null;
@@ -125,10 +165,10 @@ const getSectionBadgeClass = (section, collapsed = false) => {
     ? 'bg-emerald-500 text-white shadow-[0_0_8px_rgba(16,185,129,0.5)]'
     : 'bg-red-500 text-white shadow-sm';
   const size = collapsed
-    ? 'px-1 py-0.5 text-[9px]'
-    : 'px-1.5 py-0.5 text-[9px]';
+    ? 'px-1.5 py-[1px]'
+    : 'px-1.5 py-[1px]';
 
-  return `rounded ${tone} ${size} font-black tracking-wide`;
+  return `rounded ${tone} ${size} ${TYPE.badge}`;
 };
 
 // ─── Route → chunk prefetch map ──────────────────────────────────────────────
@@ -145,7 +185,6 @@ const PREFETCH_MAP = {
   'fees-invoices':        () => import('../pages/FeeCollectionPage'),
   'fees-collection':      () => import('../pages/FeeCollectionPage'),
   'fees-collection-summary': () => import('../pages/FeeCollectionPage'),
-  'fees-balances':        () => import('../pages/FeeCollectionPage'),
   'fees-followup':        () => import('../pages/FeeCollectionPage'),
   'fees-insights':        () => import('../pages/FeeCollectionPage'),
   'fees-pledges':         () => import('../pages/FeeCollectionPage'),
@@ -154,6 +193,18 @@ const PREFETCH_MAP = {
   'fees-statements':      () => import('../pages/FeeCollectionPage'),
   'fees-types':           () => import('../pages/FeeCollectionPage'),
   'fees-structure':       () => import('../pages/FeeCollectionPage'),
+  'fees-balances':        () => import('../pages/fees/FeeBalancesPage'),
+  'fees-cleared':         () => import('../pages/fees/FeeBalancesPage'),
+  'fees-overpay-students':() => import('../pages/fees/FeeBalancesPage'),
+  'fees-sponsored':       () => import('../pages/fees/FeeBalancesPage'),
+  'fees-discounted':      () => import('../pages/fees/FeeBalancesPage'),
+  'fees-all-balances':    () => import('../pages/fees/FeeBalancesPage'),
+  'fees-track-term':      () => import('../pages/fees/TrackPaymentsPage'),
+  'fees-track-tdate':     () => import('../pages/fees/TrackPaymentsPage'),
+  'fees-track-pdate':     () => import('../pages/fees/TrackPaymentsPage'),
+  'fees-waivers-pending': () => import('../pages/fees/PendingWaiversPage'),
+  'fees-overpaid-pending':() => import('../pages/fees/PendingOverpaymentsPage'),
+  'fees-reversals-pending':() => import('../pages/fees/PendingReversalsPage'),
   'fees-reports':         () => import('../pages/FeeReportsPage'),
   'reports-center':       () => import('../pages/ReportsCenterPage'),
   'comm-notices':         () => import('../pages/NoticesPage'),
@@ -247,6 +298,47 @@ const Sidebar = React.memo(({
     return groupNavigationByCategory(navData);
   }, [navData]);
 
+  // ── Accordion state ──────────────────────────────────────────────────────
+  // Only one section (1st-level menu, e.g. "Scholars") may be open at a time.
+  // Everything starts collapsed so the sidebar opens showing just the
+  // top-level rows. Clicking a header opens it and closes the rest.
+  const [openSectionId, setOpenSectionId] = useState(null);
+
+  // When the sidebar opens on a page, reveal that page's section once. This
+  // is deliberately keyed on the open/close transition rather than on every
+  // page change, so navigating between two pages inside the same section
+  // does not fight the user's own collapse.
+  const wasOpenRef = useRef(sidebarOpen);
+  useEffect(() => {
+    if (sidebarOpen && !wasOpenRef.current) {
+      const group = groupedNav.find((g) =>
+        g.items.some((section) => sectionContainsPage(section, currentPage))
+      );
+      const activeSection = group?.items.find((section) => sectionContainsPage(section, currentPage));
+      setOpenSectionId(activeSection?.id ?? null);
+    }
+    wasOpenRef.current = sidebarOpen;
+  }, [sidebarOpen, groupedNav, currentPage]);
+
+  const toggleSection = useCallback((sectionId) => {
+    setOpenSectionId((current) => (current === sectionId ? null : sectionId));
+  }, []);
+
+  /**
+   * A section header does two things at once:
+   *   1. opens the section (closing any other one) — the accordion behaviour
+   *   2. navigates straight to the section's first menu item, so clicking
+   *      "Scholars" lands you on Register Student / Students List without a
+   *      second click.
+   * Clicking the already-open section's header just collapses it.
+   */
+  const handleSectionHeaderClick = useCallback((section) => {
+    toggleSection(section.id);
+    if (openSectionId === section.id) return;
+    const path = findDefaultPath(section.items);
+    if (path) onNavigate(path);
+  }, [openSectionId, onNavigate, toggleSection]);
+
   const handleSectionClick = useCallback((section) => {
     const path = findDefaultPath(section.items);
     if (path) onNavigate(path);
@@ -325,12 +417,12 @@ const Sidebar = React.memo(({
         >
           {sidebarOpen ? (
             <div className="min-w-0 text-left">
-              <p className="truncate text-[14px] font-extrabold uppercase leading-tight tracking-wide text-white">
+              <p className={`truncate leading-tight text-white ${TYPE.brand}`}>
                 {schoolDisplayName}
               </p>
             </div>
           ) : (
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-sm font-extrabold tracking-wide text-white shadow-inner">
+            <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white shadow-inner ${TYPE.brand}`}>
               {showSchoolLogo ? (
                 <img
                   src={schoolLogo}
@@ -349,7 +441,7 @@ const Sidebar = React.memo(({
           {accountantNavGroups.map((group) => (
             <div key={group.label} className="mb-4 last:mb-0">
               {sidebarOpen && (
-                <div className="px-2 pb-2 pt-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-white/55">
+                <div className={`px-3 pb-1.5 pt-1 text-white/50 ${TYPE.eyebrow}`}>
                   {group.label}
                 </div>
               )}
@@ -375,7 +467,7 @@ const Sidebar = React.memo(({
                         <Icon size={17} strokeWidth={1.9} />
                       </span>
                       {sidebarOpen && (
-                        <span className="min-w-0 truncate text-[13px] font-bold">
+                        <span className={`min-w-0 truncate ${isActive ? TYPE.sectionActive : TYPE.section}`}>
                           {item.label}
                         </span>
                       )}
@@ -394,7 +486,7 @@ const Sidebar = React.memo(({
             className="mb-2 flex h-11 w-full items-center gap-3 rounded-[10px] border border-white/10 px-3 text-white/80 transition-colors hover:bg-white/10 hover:text-white"
           >
             <HelpCircle size={17} />
-            {sidebarOpen && <span className="text-xs font-extrabold">Help & Support</span>}
+            {sidebarOpen && <span className={`${TYPE.footer} font-medium`}>Help & Support</span>}
           </button> */}
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -402,7 +494,7 @@ const Sidebar = React.memo(({
             title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           >
             {sidebarOpen ? <X size={17} /> : <Menu size={17} />}
-            {sidebarOpen && <span className="text-xs font-bold">Collapse</span>}
+            {sidebarOpen && <span className={TYPE.footer}>Collapse</span>}
           </button>
         </footer>
       </aside>
@@ -421,12 +513,12 @@ const Sidebar = React.memo(({
       >
         {sidebarOpen ? (
           <div className="min-w-0 text-left">
-            <p className="truncate text-[14px] font-extrabold uppercase leading-tight tracking-wide text-white">
+            <p className={`truncate leading-tight text-white ${TYPE.brand}`}>
               {schoolDisplayName}
             </p>
           </div>
         ) : (
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-sm font-extrabold tracking-wide text-white shadow-inner">
+          <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white shadow-inner ${TYPE.brand}`}>
             {showSchoolLogo ? (
               <img
                 src={schoolLogo}
@@ -445,9 +537,21 @@ const Sidebar = React.memo(({
       <nav ref={navScrollRef} className={`flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-0.5 ${sidebarOpen ? 'custom-scrollbar' : 'hide-scrollbar-completely'}`}>
         {groupedNav.map((group) => (
           <div key={group.id}>
-            {sidebarOpen && group.items.length > 0 && (
-              <div className="px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-white/55 flex items-center gap-2">
-                {group.icon && <group.icon size={14} className="flex-shrink-0" />}
+            {/* ── Category band ──────────────────────────────────────────────
+                The bands (ACADEMICS / LEARNER PRESENCE & MOVEMENT / FINANCE /
+                OPERATIONS / COMMUNICATION) were removed by request: the
+                sections underneath already name themselves, and "FINANCE"
+                sitting directly above a "Finance" row read as clutter rather
+                than as hierarchy. The band element is kept for `more` only,
+                because that one is a genuine catch-all with no self-naming
+                section beneath it.
+
+                The rule below still runs for every group, so sections keep
+                their visual separation — it is the *label* that goes, not the
+                grouping. */}
+            {sidebarOpen && group.items.length > 0 && group.id === 'more' && (
+              <div className={`px-3 pb-1.5 pt-3 flex items-center gap-2 text-white/50 ${TYPE.eyebrow}`}>
+                {group.icon && <group.icon size={13} strokeWidth={1.8} className="flex-shrink-0" />}
                 <span>{group.label}</span>
               </div>
             )}
@@ -463,6 +567,8 @@ const Sidebar = React.memo(({
                   <NavSection
                     section={section}
                     handleSectionClick={handleSectionClick}
+                    onSectionHeaderClick={handleSectionHeaderClick}
+                    isOpen={openSectionId === section.id}
                     sidebarOpen={sidebarOpen}
                     currentPage={currentPage}
                     onNavigate={onNavigate}
@@ -494,7 +600,7 @@ const Sidebar = React.memo(({
           <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 20 }}>
             {sidebarOpen ? <X size={17} /> : <Menu size={17} />}
           </span>
-          {sidebarOpen && <span className="text-xs font-semibold">Collapse</span>}
+          {sidebarOpen && <span className={`${TYPE.footer} text-white/60`}>Collapse</span>}
         </button>
       </footer>
     </aside>
@@ -512,9 +618,9 @@ const SingleItem = ({ section, currentPage, onNavigate, sidebarOpen, accentColor
       title={!sidebarOpen ? section.label : undefined}
       className={`
         relative w-full flex items-center gap-3 px-3 rounded-lg transition-all duration-300 group
-        ${isActive && sidebarOpen  ? 'bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/20'
+        ${isActive && sidebarOpen  ? `bg-white/15 text-white ${TYPE.sectionActive} shadow-sm ring-1 ring-white/20`
         : isActive && !sidebarOpen ? 'bg-white/10'
-        : 'text-white/60 hover:text-white hover:bg-white/8'}
+        : 'text-white/65 hover:text-white hover:bg-white/8'}
         ${section.greyedOut ? 'opacity-40 cursor-not-allowed' : ''}
       `}
       style={{ height: 44 }}
@@ -526,9 +632,9 @@ const SingleItem = ({ section, currentPage, onNavigate, sidebarOpen, accentColor
         />
       )}
       <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 20 }}>
-        <section.icon size={18} className={!sidebarOpen ? `${getCollapsedIconColor(section.id, isActive)} transition-all duration-300` : ''} />
+        <section.icon size={18} strokeWidth={1.9} className={!sidebarOpen ? `${getCollapsedIconColor(section.id, isActive)} transition-all duration-300` : ''} />
       </span>
-      {sidebarOpen && <span className="text-sm font-semibold truncate">{section.label}</span>}
+      {sidebarOpen && <span className={`truncate ${TYPE.section}`}>{section.label}</span>}
       {section.badge && (
         <span className={sidebarOpen
           ? `ml-auto ${getSectionBadgeClass(section)}`
@@ -541,10 +647,120 @@ const SingleItem = ({ section, currentPage, onNavigate, sidebarOpen, accentColor
   );
 };
 
+// ─── NavGroup ─────────────────────────────────────────────────────────────────
+// Collapsible 3rd-level group (e.g. "Student Services", "Fee Management").
+// Expansion is controlled by NavSection so only one sub-group is open at a
+// time — the same space-saving rule the 1st-level menus follow.
+//
+// A group may itself contain sub-groups (the fee module groups five workflow
+// buckets under "Fee Management"). Those nest one level deeper and follow the
+// same one-open-at-a-time rule *within* their parent, so opening "Balances"
+// inside "Fee Management" closes "Collect" but leaves "Fee Management" open
+// inside the Finance section.
+const NavGroup = ({
+  item,
+  isPrimaryGroup = false,
+  isOpen = false,
+  onToggle,
+  currentPage,
+  onNavigate,
+  accentColor,
+}) => {
+  const expanded = isOpen;
+  // Nested group toggles read as body text, not as eyebrows: they sit *inside*
+  // a section, and the section header above already carries the uppercase
+  // weight of the hierarchy. Only the amber assessment groups keep the label
+  // treatment, because they are the one case where a group outranks a row.
+  const labelClass = isPrimaryGroup
+    ? `${TYPE.eyebrow} text-amber-400`
+    : `${TYPE.groupToggle} text-white/55`;
+
+  const children = item.items || [];
+  const hasSubGroups = children.some((sub) => sub.type === 'group');
+
+  // Sub-groups inside this group keep their own one-open-at-a-time state.
+  const [openSubGroupId, setOpenSubGroupId] = React.useState(null);
+
+  // When the group opens, reveal whichever sub-group holds the current page,
+  // so the active item is never hidden behind a closed sub-group.
+  React.useEffect(() => {
+    if (!expanded) return;
+    const holder = children.find(
+      (sub) => sub.type === 'group'
+        && (sub.items || []).some((leaf) => leaf.path === currentPage),
+    );
+    if (holder) setOpenSubGroupId(holder.id);
+  }, [expanded, currentPage, children]);
+
+  const toggleSubGroup = React.useCallback((groupId) => {
+    setOpenSubGroupId((current) => (current === groupId ? null : groupId));
+  }, []);
+
+  return (
+    <div className="mb-1.5 last:mb-0">
+      <button
+        type="button"
+        onClick={() => onToggle?.(item.id)}
+        aria-expanded={expanded}
+        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors duration-150 hover:bg-white/5 hover:text-white ${labelClass}`}
+      >
+        {item.icon && (
+          <item.icon size={12} strokeWidth={1.9} className={`${isPrimaryGroup ? 'text-amber-400' : 'opacity-70'} flex-shrink-0`} />
+        )}
+        <span className="truncate flex-1 text-left">{item.label}</span>
+        <ChevronDown
+          size={13}
+          className={`flex-shrink-0 opacity-50 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {expanded && (
+        <div className="ml-[9px] border-l border-white/10 pl-2.5 space-y-0.5 pt-0.5">
+          {children.map(sub => {
+            // A sub-group inside a group: render it as another collapsible
+            // row so the fee module's five workflow buckets nest cleanly.
+            if (sub.type === 'group') {
+              const subExpanded = openSubGroupId === sub.id;
+              return (
+                <div key={sub.id} className="mb-1 last:mb-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleSubGroup(sub.id)}
+                    aria-expanded={subExpanded}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors duration-150 hover:bg-white/5 hover:text-white text-body-sm font-medium text-white/75"
+                  >
+                    {sub.icon && <sub.icon size={12} strokeWidth={1.9} className="opacity-70 flex-shrink-0" />}
+                    <span className="truncate flex-1 text-left">{sub.label}</span>
+                    <ChevronDown
+                      size={13}
+                      className={`flex-shrink-0 opacity-50 transition-transform duration-200 ${subExpanded ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {subExpanded && (
+                    <div className="ml-[9px] border-l border-white/10 pl-2.5 space-y-0.5 pt-0.5">
+                      {(sub.items || []).map(leaf => (
+                        <LeafItem key={leaf.id} item={leaf} currentPage={currentPage} onNavigate={onNavigate} accentColor={accentColor} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            return <LeafItem key={sub.id} item={sub} currentPage={currentPage} onNavigate={onNavigate} accentColor={accentColor} />;
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ─── NavSection ───────────────────────────────────────────────────────────────
+// A 1st-level menu ("Scholars", "Tutors", …). Expansion is fully controlled by
+// the parent so the sidebar can enforce "only one open at a time".
 const NavSection = React.memo(({
   section,
   handleSectionClick,
+  onSectionHeaderClick,
+  isOpen = false,
   sidebarOpen,
   currentPage,
   onNavigate,
@@ -565,13 +781,27 @@ const NavSection = React.memo(({
 
   const isActive     = currentPage === section.id || isChildActive;
   const isAssessment = section.id === 'assessment';
-  const isSettings   = section.id === 'settings';
 
-  const [isExpanded, setIsExpanded] = useState(isActive);
+  // `isOpen` drives rendering; `isActive` only drives highlighting, so a
+  // collapsed section containing the current page still shows an accent bar.
+  const isExpanded = isOpen;
+
+  // Sub-groups inside this section follow the same one-open-at-a-time rule.
+  // They start closed, except the one holding the current page.
+  const [openGroupId, setOpenGroupId] = useState(null);
 
   useEffect(() => {
-    if (isChildActive && isSettings) setIsExpanded(true);
-  }, [isChildActive, isSettings]);
+    if (!isExpanded) return;
+    const groupHoldingPage = (section.items || []).find(
+      (item) => item.type === 'group'
+        && (item.items || []).some((sub) => sub.path === currentPage),
+    );
+    if (groupHoldingPage) setOpenGroupId(groupHoldingPage.id);
+  }, [isExpanded, currentPage, section.items]);
+
+  const toggleGroup = useCallback((groupId) => {
+    setOpenGroupId((current) => (current === groupId ? null : groupId));
+  }, []);
 
   if (!hasChildren || hideChildrenInSidebar) {
     return (
@@ -601,17 +831,16 @@ const NavSection = React.memo(({
           const isPrimaryGroup =
             section.id === 'assessment' && (item.id === 'group-summative' || item.id === 'group-formative');
           return (
-            <div key={item.id} className="mb-2 last:mb-0">
-              <div className={`flex items-center gap-1.5 px-2 py-1 tracking-wide ${isPrimaryGroup ? 'text-[11px] font-semibold text-amber-400 tracking-normal' : 'text-[9px] font-semibold text-white/45 uppercase'}`}>
-                {item.icon && <item.icon size={11} className={`${isPrimaryGroup ? 'text-amber-400' : 'opacity-70'} flex-shrink-0`} />}
-                <span>{item.label}</span>
-              </div>
-              <div className="ml-1 border-l border-white/10 pl-2 space-y-0.5 pt-0.5">
-                {(item.items || []).map(sub => (
-                  <LeafItem key={sub.id} item={sub} currentPage={currentPage} onNavigate={onNavigate} accentColor={accentColor} />
-                ))}
-              </div>
-            </div>
+            <NavGroup
+              key={item.id}
+              item={item}
+              isPrimaryGroup={isPrimaryGroup}
+              isOpen={openGroupId === item.id}
+              onToggle={toggleGroup}
+              currentPage={currentPage}
+              onNavigate={onNavigate}
+              accentColor={accentColor}
+            />
           );
         }
         return <LeafItem key={item.id} item={item} currentPage={currentPage} onNavigate={onNavigate} accentColor={accentColor} />;
@@ -651,11 +880,18 @@ const NavSection = React.memo(({
       {sidebarOpen ? (
         <>
           <div
-            className={`${headerClass} ${isSettings ? 'cursor-pointer' : 'pointer-events-none'}`}
+            className={`${headerClass} ${section.greyedOut ? 'pointer-events-none' : 'cursor-pointer'}`}
             style={{ height: 40 }}
-            onClick={() => isSettings && setIsExpanded(!isExpanded)}
-            role={isSettings ? 'button' : undefined}
-            tabIndex={isSettings ? 0 : -1}
+            onClick={() => onSectionHeaderClick?.(section)}
+            role="button"
+            aria-expanded={isExpanded}
+            tabIndex={section.greyedOut ? -1 : 0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSectionHeaderClick?.(section);
+              }
+            }}
           >
             {isActive && (
               <span
@@ -665,20 +901,21 @@ const NavSection = React.memo(({
             )}
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 20 }}>
-                <section.icon size={18} className={isSettings ? 'text-white' : undefined} />
+                <section.icon size={18} className={isAssessment ? 'text-amber-400' : undefined} />
               </span>
-              <span className="text-sm font-semibold truncate text-left flex-1">{section.label}</span>
+              <span className={`truncate text-left flex-1 ${TYPE.section}`}>{section.label}</span>
               {section.badge && (
                 <span className={getSectionBadgeClass(section)}>
                   {section.badge}
                 </span>
               )}
-              {isSettings && (
-                <ChevronDown size={14} className={`transition-transform duration-200 text-white/40 ${isExpanded ? 'rotate-180' : ''}`} />
-              )}
+              <ChevronDown
+                size={15}
+                className={`transition-transform duration-200 text-white/40 ${isExpanded ? 'rotate-180' : ''}`}
+              />
             </div>
           </div>
-          {(!isSettings || isExpanded) && sectionItemsBlock}
+          {isExpanded && sectionItemsBlock}
         </>
       ) : (
         <button
@@ -724,20 +961,20 @@ const LeafItem = ({ item, currentPage, onNavigate }) => {
       onMouseEnter={() => prefetch(item.path)}
       disabled={!!(item.greyedOut || item.comingSoon)}
       className={`
-        w-full text-left flex items-center justify-between px-2 py-1.5 rounded-md text-xs transition-all duration-150
+        w-full text-left flex items-center justify-between px-2 py-[5px] rounded-md transition-all duration-150
         ${item.greyedOut || item.comingSoon
           ? 'text-white/25 cursor-not-allowed'
           : isActive
-            ? 'text-white font-semibold bg-white/10'
-            : 'text-white/55 hover:text-white hover:bg-white/5'}
+            ? `text-white ${TYPE.leafActive} bg-white/10`
+            : `text-white/60 hover:text-white hover:bg-white/5 ${TYPE.leaf}`}
       `}
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        {item.icon && <item.icon size={13} className="shrink-0 opacity-80" />}
+        {item.icon && <item.icon size={13} strokeWidth={1.9} className="shrink-0 opacity-75" />}
         <span className="truncate">{item.label}</span>
       </span>
       {item.comingSoon && (
-        <span className="ml-2 flex-shrink-0 text-[9px] bg-amber-400/15 text-amber-400 px-1.5 py-0.5 rounded font-semibold uppercase border border-amber-400/25 tracking-wide">
+        <span className={`ml-2 flex-shrink-0 rounded border border-amber-400/25 bg-amber-400/15 px-1.5 py-[1px] uppercase text-amber-400 ${TYPE.badge}`}>
           Soon
         </span>
       )}
@@ -748,5 +985,6 @@ const LeafItem = ({ item, currentPage, onNavigate }) => {
 // ─── display names ────────────────────────────────────────────────────────────
 Sidebar.displayName    = 'Sidebar';
 NavSection.displayName = 'NavSection';
+NavGroup.displayName   = 'NavGroup';
 
 export default Sidebar;

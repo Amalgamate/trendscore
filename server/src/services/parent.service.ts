@@ -6,6 +6,7 @@ import { EmailService } from './email.service';
 import { UserStatus } from '@prisma/client';
 import { PRODUCT_EMAIL_DOMAIN, PRODUCT_PARENT_PORTAL_URL } from '../config/productIdentity';
 import { invalidateAuthLookupCache } from './auth-cache.service';
+import type { PasswordDeliveryResult } from './studentPasswordIssuance.service';
 
 export const normalizeParentPhoneForLogin = (phone?: string | null): string | null => {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -51,6 +52,22 @@ export const buildParentLoginEmail = (phone?: string | null): string | null => {
   return normalizedPhone ? `${normalizedPhone}@${PRODUCT_EMAIL_DOMAIN}` : null;
 };
 
+/**
+ * Mask a phone/email for display so the registrar can confirm *where* the
+ * credentials were sent without echoing the full contact detail back.
+ *   `0712345678` → `071•••678`   ·   `brian@x.com` → `b•••@x.com`
+ */
+export const maskDeliveryDestination = (value?: string | null): string | null => {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  if (raw.includes('@')) {
+    const [local, domain] = raw.split('@');
+    return `${local.slice(0, 1) || ''}•••@${domain}`;
+  }
+  if (raw.length <= 4) return raw;
+  return `${raw.slice(0, 3)}•••${raw.slice(-3)}`;
+};
+
 const buildParentCodeEmail = (parentCode: string): string =>
   `${parentCode.toLowerCase()}@${PRODUCT_EMAIL_DOMAIN}`;
 
@@ -74,6 +91,25 @@ export interface CreateOrGetParentArgs {
   status?: UserStatus;
   skipNotifications?: boolean;
 }
+
+/**
+ * Credential metadata for a parent account, produced only when this call
+ * actually created the account. Callers surface this to the registrar so a
+ * failed SMS doesn't silently lock a parent out of a portal that exists.
+ */
+export interface ParentAccountCredentials {
+  loginId: string;
+  tempPassword: string;
+  delivery: PasswordDeliveryResult;
+}
+
+/** Symbol-keyed so it never leaks into a JSON response by accident. */
+export const PARENT_CREDENTIALS = Symbol('parentCredentials');
+
+export type ParentWithCredentials = {
+  id: string;
+  [PARENT_CREDENTIALS]?: ParentAccountCredentials | null;
+} & Record<string, any>;
 
 export interface SyncPrimaryParentArgs {
   learnerId: string;
@@ -181,6 +217,15 @@ export class ParentService {
 
     const skipNotifications = args.skipNotifications || process.env.SKIP_PARENT_PORTAL_NOTIFICATIONS === 'true' || process.env.NODE_ENV === 'test';
 
+    // Track where the credentials actually landed. Both channels are attempted
+    // independently here (unlike the student flow, which stops at the first
+    // success) so a parent can receive the SMS *and* the email copy.
+    const delivery: PasswordDeliveryResult = {
+      delivered: false,
+      channel: null,
+      destination: null,
+    };
+
     // Ship welcome notifications
     if (!skipNotifications) {
       const portalUrl = PRODUCT_PARENT_PORTAL_URL;
@@ -188,7 +233,14 @@ export class ParentService {
 
       if (phone) {
         try {
-          await SmsService.sendSms(phone, credentialsMessage);
+          const smsResult = await SmsService.sendSms(phone, credentialsMessage);
+          if (smsResult?.success !== false) {
+            delivery.delivered = true;
+            delivery.channel = 'SMS';
+            delivery.destination = maskDeliveryDestination(phone);
+          } else {
+            console.warn('[ParentService] Parent portal SMS not delivered:', smsResult?.error);
+          }
         } catch (smsError: any) {
           console.warn('[ParentService] Parent portal SMS setup failed:', smsError?.message || smsError);
         }
@@ -202,11 +254,25 @@ export class ParentService {
             text: credentialsMessage,
             html: `<p>${credentialsMessage}</p>`
           });
+          if (!delivery.delivered) {
+            delivery.delivered = true;
+            delivery.channel = 'EMAIL';
+            delivery.destination = maskDeliveryDestination(finalEmail);
+          }
         } catch (emailError: any) {
           console.warn('[ParentService] Parent portal email setup failed:', emailError?.message || emailError);
         }
       }
     }
+
+    // Attach the one-time credentials under a Symbol so they cannot be
+    // serialised into a response by accident. Only explicit readers
+    // (createLearner) pick them up.
+    (parent as ParentWithCredentials)[PARENT_CREDENTIALS] = {
+      loginId: parentCode,
+      tempPassword: parentPassword,
+      delivery,
+    };
 
     return parent;
   }
