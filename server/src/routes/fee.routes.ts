@@ -586,6 +586,46 @@ router.post(
   asyncHandler(feeController.allocateOverpaymentCredit.bind(feeController))
 );
 
+// ─── Balances & Tracking ───────────────────────────────────────────────────
+// These power the Fee Management menu: Fee Balances, Cleared / Overpay /
+// Sponsored / Discounted / All Balances, Pending Waivers & Overpayments,
+// Pending Reversals, and the three payment-tracking ledgers.
+
+router.get(
+  '/balances',
+  requirePermission('VIEW_ALL_BALANCES'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.getFeeBalances.bind(feeController))
+);
+
+router.get(
+  '/waivers/pending',
+  requirePermission('FEE_MANAGEMENT'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.getPendingWaivers.bind(feeController))
+);
+
+router.get(
+  '/overpayments/pending',
+  requirePermission('VIEW_ALL_BALANCES'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.getPendingOverpayments.bind(feeController))
+);
+
+router.get(
+  '/payments/pending-reversals',
+  requireRole(['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN']),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.getPendingReversals.bind(feeController))
+);
+
+router.get(
+  '/payments/track',
+  requirePermission('VIEW_ALL_BALANCES'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.trackPayments.bind(feeController))
+);
+
 // ─── Stats ─────────────────────────────────────────────────────────────────
 
 router.patch(
