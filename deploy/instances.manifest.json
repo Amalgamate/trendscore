@@ -134,6 +134,23 @@
       "public_domain": "daawa-cs.trendscore.co.ke"
     },
     {
+      "id": "bluefalcon",
+      "aliases": [
+        "blue-falcon",
+        "bluefalconschool"
+      ],
+      "label": "Blue Falcon School",
+      "tier": "production",
+      "active": true,
+      "deployment_allowed": true,
+      "kind": "stack",
+      "compose_project": "zawadi-bluefalcon",
+      "env_file": "/srv/zawadi/apps/env/.zawadi-bluefalcon.env",
+      "public_domain": "bluefalcon.trendscore.co.ke",
+      "auto_deploy_on_main": false,
+      "notes": "Live production stack that was running from discovery but never listed in this manifest, so it could not be deployed by slug and drifted to sha-6c98d28. Added 2026-12-12 after its env file was deduped and reset to 644 root:root (it was 600 root:root, which aborted preflight). Database zawadi_bluefalcon."
+    },
+    {
       "id": "barracks-comprehesive-school",
       "aliases": [
         "barracks",
