@@ -1,0 +1,39 @@
+name: Audit Deploy Preflight
+
+# Read-only. Reports every school whose env file would abort the
+# all_schools batch deploy, so they can be repaired in one pass instead of
+# being discovered one failed run at a time.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-deploy-preflight
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: deploy-production-school
+    steps:
+      - name: Checkout audit tooling
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: bash scripts/ci/configure-deploy-ssh.sh
+
+      - name: Upload read-only preflight audit
+        run: |
+          set -euo pipefail
+          scp scripts/ci/audit-deploy-preflight.remote.sh production:/tmp/
+
+      - name: Audit every school env file
+        run: |
+          set -euo pipefail
+          ssh production "bash /tmp/audit-deploy-preflight.remote.sh; rm -f /tmp/audit-deploy-preflight.remote.sh"
