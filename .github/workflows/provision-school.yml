@@ -184,7 +184,11 @@ jobs:
           VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
           VAPID_SUBJECT=mailto:admin@trendscore.app
           ENVEOF
-            sudo chmod 600 "${ENV_FILE}"
+            # 0644, not 0600: deploy-release.sh runs as the deploy user and
+            # reads ENCRYPTION_KEY during preflight. A root-only file makes that
+            # read return an empty string and every deploy of this school fails
+            # with "must be exactly 64 hexadecimal characters".
+            sudo chmod 644 "${ENV_FILE}"
             echo "✅ Env file written"
           fi
 

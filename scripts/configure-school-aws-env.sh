@@ -100,7 +100,21 @@ sudo cat "${TARGET_ENV_FILE}" | awk '
 
 TARGET_OWNER="$(sudo stat -c '%u' "${TARGET_ENV_FILE}")"
 TARGET_GROUP="$(sudo stat -c '%g' "${TARGET_ENV_FILE}")"
-sudo install -m 0600 -o "${TARGET_OWNER}" -g "${TARGET_GROUP}" "${TEMP_ENV}" "${TARGET_ENV_FILE}"
+
+# Keep the file readable by the deploy user, which is who runs
+# deploy-release.sh and therefore who preflight reads ENCRYPTION_KEY as.
+#
+# Installing it 0600 (as this script used to) silently broke every deploy of a
+# school it touched: the file ends up root-only, preflight's read returns an
+# empty string, and validate_encryption_key_in_env aborts with "must be exactly
+# 64 hexadecimal characters". That is why demo / gamachu / memu / bluefalcon
+# kept flip-flopping between "fixed" and "broken" - each deploy re-tightened the
+# file and the next preflight failed again.
+#
+# 0644 keeps it writable only by root while letting the deploy user read it.
+# The secrets are already root-owned and this directory is not world-writable.
+TARGET_MODE=0644
+sudo install -m "${TARGET_MODE}" -o "${TARGET_OWNER}" -g "${TARGET_GROUP}" "${TEMP_ENV}" "${TARGET_ENV_FILE}"
 
 for key in "${ALLOWED_KEYS[@]}"; do
   sudo grep -q "^${key}=" "${TARGET_ENV_FILE}" || fail "failed to persist ${key}"
