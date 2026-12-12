@@ -173,12 +173,12 @@
       "label": "Malkagalla School",
       "tier": "production",
       "active": true,
-      "deployment_allowed": true,
+      "deployment_allowed": false,
       "kind": "stack",
       "compose_project": "zawadi-malkagalla",
       "env_file": "/srv/zawadi/apps/env/.zawadi-malkagalla.env",
       "public_domain": "malkagalla.trendscore.co.ke",
-      "notes": "Provisioned 2026-09-18 via provision-school workflow (run 35345888953)"
+      "notes": "Provisioned 2026-09-18 via provision-school workflow (run 35345888953). Deployment DISABLED 2026-12-12: env file /srv/zawadi/apps/env/.zawadi-malkagalla.env is missing on the host, which aborts the all_schools batch at preflight. Re-enable once the env file is restored or the school is re-provisioned."
     },
     {
       "id": "gamachu-school",
