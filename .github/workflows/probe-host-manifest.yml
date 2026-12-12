@@ -17,13 +17,27 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: bash scripts/ci/configure-deploy-ssh.sh
-      - name: Inspect host manifest
+      - name: Diagnose unhealthy schools
         run: |
-          ssh production 'set -euo pipefail
-            f=/srv/zawadi/apps/deploy/instances.manifest.json
-            echo "bytes: $(wc -c < $f)"
-            echo "sha256: $(sha256sum $f | cut -d" " -f1)"
-            echo "discovery.enabled: $(jq -r ".discovery.enabled" $f)"
-            echo "instance ids: $(jq -r "[.instances[].id] | join(\",\")" $f)"
-            echo "parked: $(jq -r "[.instances[] | select(.deployment_allowed==false) | .id] | join(\",\")" $f)"
+          ssh production 'set -uo pipefail
+            echo "=========== ENV FILES ON DISK ==========="
+            ls -la /srv/zawadi/apps/env/ 2>/dev/null | grep -iE "malkagalla|trevor|gamachu|memu|demo|bluefalcon" || echo "(none matched in env/)"
+            echo
+            ls -la /srv/zawadi/apps/ 2>/dev/null | grep -E "^\-.*\.env\.(malkagalla|trevorsacaemy|gamachu|memu)" || echo "(none in apps/ root)"
+            echo
+            echo "=========== RUNNING CONTAINERS ==========="
+            sudo docker ps --format "{{.Names}}\t{{.Status}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon" || echo "(none running)"
+            echo
+            echo "=========== ALL CONTAINERS (incl stopped) ==========="
+            sudo docker ps -a --format "{{.Names}}\t{{.Status}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon" || echo "(none)"
+            echo
+            echo "=========== ENCRYPTION KEY PRESENT IN CONTAINERS ==========="
+            for c in $(sudo docker ps -a --format "{{.Names}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon"); do
+              v=$(sudo docker inspect "$c" --format "{{range .Config.Env}}{{println .}}{{end}}" 2>/dev/null | grep "^ENCRYPTION_KEY=" | head -1 | cut -d= -f2-)
+              if [ -n "$v" ]; then
+                echo "$c: key length ${#v}  (64 = valid hex key present)"
+              else
+                echo "$c: NO ENCRYPTION_KEY in container env"
+              fi
+            done
           '
