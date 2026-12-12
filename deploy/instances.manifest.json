@@ -16,17 +16,20 @@
   "instances": [
     {
       "id": "demo",
-      "aliases": ["demoschool", "demo-school"],
+      "aliases": [
+        "demoschool",
+        "demo-school"
+      ],
       "label": "Canary — Demo School",
       "tier": "demo",
       "active": true,
-      "deployment_allowed": true,
+      "deployment_allowed": false,
       "kind": "stack",
       "compose_project": "zawadi-demoschool",
       "env_file": "/srv/zawadi/apps/env/.zawadi-demoschool.env",
       "public_domain": "demoschool.trendscore.co.ke",
       "auto_deploy_on_main": true,
-      "notes": "QA canary stack with its own compose project, database volume, ports, and env file. It must stay isolated from JRN production."
+      "notes": "QA canary stack with its own compose project, database volume, ports, and env file. It must stay isolated from JRN production. Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-demoschool.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
     },
     {
       "id": "ighs",
@@ -41,7 +44,11 @@
     },
     {
       "id": "jrn",
-      "aliases": ["zawadi-junior", "zawadi-jrn", "zawadijrn"],
+      "aliases": [
+        "zawadi-junior",
+        "zawadi-jrn",
+        "zawadijrn"
+      ],
       "label": "JRN — Zawadi",
       "tier": "production",
       "active": true,
@@ -64,7 +71,9 @@
     },
     {
       "id": "lionscomplex",
-      "aliases": ["lions-complex"],
+      "aliases": [
+        "lions-complex"
+      ],
       "label": "Lions Complex",
       "tier": "production",
       "active": true,
@@ -98,7 +107,9 @@
     },
     {
       "id": "waso-cs",
-      "aliases": ["waso"],
+      "aliases": [
+        "waso"
+      ],
       "label": "Waso CS",
       "tier": "production",
       "active": true,
@@ -110,7 +121,9 @@
     },
     {
       "id": "daawa-cs",
-      "aliases": ["daawa"],
+      "aliases": [
+        "daawa"
+      ],
       "label": "Daawa CS",
       "tier": "production",
       "active": true,
@@ -122,7 +135,10 @@
     },
     {
       "id": "barracks-comprehesive-school",
-      "aliases": ["barracks", "baracks"],
+      "aliases": [
+        "barracks",
+        "baracks"
+      ],
       "label": "Barracks Comprehensive School",
       "tier": "production",
       "active": true,
@@ -178,7 +194,7 @@
       "compose_project": "zawadi-malkagalla",
       "env_file": "/srv/zawadi/apps/env/.zawadi-malkagalla.env",
       "public_domain": "malkagalla.trendscore.co.ke",
-      "notes": "Provisioned 2026-09-18 via provision-school workflow (run 35345888953). Deployment DISABLED 2026-12-12: env file /srv/zawadi/apps/env/.zawadi-malkagalla.env is missing on the host, which aborts the all_schools batch at preflight. Re-enable once the env file is restored or the school is re-provisioned."
+      "notes": "Provisioned 2026-09-18 via provision-school workflow (run 35345888953). Deployment DISABLED 2026-12-12: env file /srv/zawadi/apps/env/.zawadi-malkagalla.env is missing on the host, which aborts the all_schools batch at preflight. Re-enable once the env file is restored or the school is re-provisioned. Deployment DISABLED 2026-12-12: env file /srv/zawadi/apps/env/.zawadi-malkagalla.env is missing on the host, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
     },
     {
       "id": "gamachu-school",
@@ -190,18 +206,19 @@
       "compose_project": "zawadi-gamachu-school",
       "env_file": "/srv/zawadi/apps/env/.zawadi-gamachu-school.env",
       "public_domain": "gamachu.trendscore.co.ke",
-      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is not 64 hex chars, which aborts the all_schools preflight. Restore the original key, then re-enable."
+      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is not 64 hex chars, which aborts the all_schools preflight. Restore the original key, then re-enable. Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
     },
     {
       "id": "memu-school",
       "label": "Memu School",
       "tier": "production",
       "active": true,
-      "deployment_allowed": true,
+      "deployment_allowed": false,
       "kind": "stack",
       "compose_project": "zawadi-memu-school",
       "env_file": "/srv/zawadi/apps/env/.zawadi-memu-school.env",
-      "public_domain": "memu.trendscore.co.ke"
+      "public_domain": "memu.trendscore.co.ke",
+      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-memu-school.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
     },
     {
       "id": "alrahma",
@@ -221,12 +238,12 @@
       "label": "Trevor's Academy",
       "tier": "production",
       "active": true,
-      "deployment_allowed": true,
+      "deployment_allowed": false,
       "kind": "stack",
       "compose_project": "zawadi-trevorsacaemy",
       "env_file": "/srv/zawadi/apps/env/.zawadi-trevorsacaemy.env",
       "public_domain": "trevorsacaemy.trendscore.co.ke",
-      "notes": "Registered 2026-09-28; DNS verified against defaults.public_ipv4."
+      "notes": "Registered 2026-09-28; DNS verified against defaults.public_ipv4. Deployment DISABLED 2026-12-12: env file /srv/zawadi/apps/env/.zawadi-trevorsacaemy.env is missing on the host, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
     }
   ],
   "discovery": {
