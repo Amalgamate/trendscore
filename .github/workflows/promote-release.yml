@@ -73,7 +73,7 @@ jobs:
           fi
 
       - name: Checkout selected branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
           fetch-depth: 0
@@ -121,7 +121,7 @@ jobs:
     environment: ${{ needs.validate.outputs.github_environment }}
     steps:
       - name: Checkout selected branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ needs.validate.outputs.branch }}
           fetch-depth: 0
@@ -217,20 +217,114 @@ jobs:
           '
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Validate container images exist
+        env:
+          IMAGE_TAG: ${{ needs.validate.outputs.image_tag }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          DEPLOY_BRANCH: ${{ needs.validate.outputs.branch }}
         run: |
           set -euo pipefail
+
+          missing=()
           for image in ghcr.io/amalgamate/zawadi-frontend ghcr.io/amalgamate/zawadi-backend ghcr.io/amalgamate/zawadi-console; do
-            echo "Inspecting ${image}:${{ needs.validate.outputs.image_tag }}"
-            docker manifest inspect "${image}:${{ needs.validate.outputs.image_tag }}" >/dev/null
+            echo "Inspecting ${image}:${IMAGE_TAG}"
+            if ! docker manifest inspect "${image}:${IMAGE_TAG}" >/dev/null 2>&1; then
+              missing+=("${image}:${IMAGE_TAG}")
+            fi
           done
 
+          if [[ ${#missing[@]} -eq 0 ]]; then
+            echo "All three images exist for ${IMAGE_TAG}."
+            exit 0
+          fi
+
+          echo ""
+          echo "::error::Images for ${IMAGE_TAG} have not been built yet."
+          echo ""
+          for m in "${missing[@]}"; do echo "  missing: ${m}"; done
+          echo ""
+          echo "Nothing was deployed. The deployment host was not touched."
+          echo ""
+          echo "'Publish Docker Images' builds sha-<commit> images for main and v*.*.* tags only."
+          echo "A commit that has not finished building has no image, so there is nothing to pull."
+          echo ""
+          echo "HOW TO FIX"
+          echo ""
+          echo "  1. Check whether the build is still running:"
+          echo "       gh run list --workflow=docker-publish.yml --limit 5"
+          echo ""
+          echo "  2. Wait for the run whose head SHA is ${COMMIT_SHA} to succeed."
+          echo "     If it failed, read the failure before retrying - a broken build must"
+          echo "     not be papered over by deploying an older image."
+          echo ""
+          echo "  3. Re-run this workflow."
+          echo ""
+          echo "WHY IT IS ENFORCED"
+          echo ""
+          echo "Deploying before the image exists fails late, after SSH is configured and"
+          echo "disk preflight has run, with a bare 'manifest unknown'. That error gives no"
+          echo "hint that the real problem is an unfinished build, so it gets misdiagnosed"
+          echo "as a registry or permissions problem. This step fails early and says what"
+          echo "is actually wrong."
+          exit 1
+
+      - name: Check whether main has moved past this image
+        env:
+          IMAGE_TAG: ${{ needs.validate.outputs.image_tag }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          DEPLOY_BRANCH: ${{ needs.validate.outputs.branch }}
+          DEPLOY_TARGET: ${{ needs.validate.outputs.deploy_target }}
+        run: |
+          set -euo pipefail
+
+          # Only meaningful when deploying main without an explicit override.
+          if [[ "${DEPLOY_BRANCH}" != "main" ]]; then
+            echo "Branch is '${DEPLOY_BRANCH}', not main - skipping the main-drift check."
+            exit 0
+          fi
+
+          git fetch --quiet origin main
+          MAIN_SHA="$(git rev-parse origin/main)"
+          if [[ "${COMMIT_SHA}" == "${MAIN_SHA}" ]]; then
+            echo "Deploying current main (${MAIN_SHA:0:12})."
+            exit 0
+          fi
+
+          # main has advanced. That is allowed - sometimes you deliberately deploy
+          # a known-good earlier SHA. But it must be a decision, not a surprise,
+          # because the next deploy from main will move this school forward again.
+          behind_count="$(git rev-list --count "${COMMIT_SHA}..${MAIN_SHA}")"
+
+          # Cap the listing without piping to head: under 'set -o pipefail',
+          # 'git log | head' dies with SIGPIPE (141) once history exceeds the
+          # cap, which would fail a step that is only meant to warn.
+          recent="$(git log --oneline --max-count=20 "${COMMIT_SHA}..${MAIN_SHA}" || true)"
+
+          {
+            echo ""
+            echo "::warning::main has moved ${behind_count} commit(s) past ${COMMIT_SHA:0:12}."
+            echo "You are deploying ${IMAGE_TAG}, which is not the tip of main (${MAIN_SHA:0:12})."
+            echo ""
+            echo "This is fine if deliberate. If not, cancel and deploy main instead."
+            echo "Commits main has that this image does not:"
+            echo "${recent}" | sed 's/^/  /'
+            echo ""
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          echo "Continuing with ${IMAGE_TAG} as requested."
+
+      # This must run before 'Deploy selected target'. That step executes
+      # /srv/zawadi/apps/deploy/deploy-release.sh ON THE HOST - the copy that
+      # lives there, not the one in this checkout. Without this sync the host
+      # keeps running whatever deploy-release.sh was last uploaded, so a fix to
+      # the deploy script appears to have no effect. The bundle also carries
+      # instances.manifest.json, which is the only deploy registry.
       - name: Upload deploy assets
         run: bash scripts/ci/sync-deploy-assets.sh
 
@@ -270,20 +364,63 @@ jobs:
         if: success()
         run: |
           {
-            echo "## Deployment succeeded"
+            echo "## ✅ Deployment succeeded"
             echo ""
-            echo "Deployed \`${{ needs.validate.outputs.deploy_target }}\` target with tag \`${{ needs.validate.outputs.image_tag }}\`."
+            echo "| Field | Value |"
+            echo "|-------|-------|"
+            echo "| Target | \`${{ needs.validate.outputs.school_name }}\` |"
+            echo "| Slug | \`${{ needs.validate.outputs.school_id }}\` |"
+            echo "| Environment | \`${{ needs.validate.outputs.environment }}\` |"
+            echo "| Image | \`${{ needs.validate.outputs.image_tag }}\` |"
+            echo "| Commit | \`${{ needs.validate.outputs.commit_sha }}\` |"
             echo ""
             echo "Per-instance pipeline: verify target → DB backup → pull image → migrate → restart → health check."
+            echo ""
+            echo "Confirm the whole fleet from your machine:"
+            echo ""
+            echo '```'
+            echo "node scripts/fleet-status.mjs"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report failure
         if: failure()
         run: |
           {
-            echo "## Deployment failed"
+            echo "## ❌ Deployment failed"
             echo ""
-            echo "Deployment stopped or failed for \`${{ needs.validate.outputs.school_id }}\`."
-            echo "If validation failed, no server deployment was started."
-            echo "If server deployment started, check backups under \`/srv/zawadi/backups\` before retrying."
+            echo "Target: \`${{ needs.validate.outputs.school_name }}\` (\`${{ needs.validate.outputs.school_id }}\`)"
+            echo ""
+            echo "### What to check, in order"
+            echo ""
+            echo "1. **Which step failed?** Read it above. The steps are ordered so that"
+            echo "   cheap, safe checks run first - nothing on the server changes until"
+            echo "   *Deploy selected target*."
+            echo ""
+            echo "2. **Validation or image check failed** → nothing was deployed and the"
+            echo "   host was not touched. Fix the cause and re-run."
+            echo ""
+            echo "3. **Deploy step failed** → the school may be mid-update. A database"
+            echo "   backup was taken first, under \`/srv/zawadi/backups/<school>/\`."
+            echo "   Do not re-run blindly: read the server-side error first."
+            echo ""
+            echo "   Common causes and their signatures:"
+            echo ""
+            echo "   | Error | Meaning |"
+            echo "   |-------|---------|"
+            echo "   | \`P3009\` | A migration failed earlier and was never resolved. Set"
+            echo "   \`rolled_back_at\` on the unfinished \`_prisma_migrations\` row, then re-run. |"
+            echo "   | \`P2022\` | The client expects a column the database lacks - schema drift. |"
+            echo "   | \`42703\` | A migration referenced a column that does not exist. |"
+            echo "   | \`ENCRYPTION_KEY ... 64 hexadecimal\` | The school env file is not readable by the \`deploy\` user. |"
+            echo "   | \`No space left\` | Host disk. Free space before retrying. |"
+            echo ""
+            echo "4. **Migration-specific problems** are now caught in CI before merge."
+            echo "   Run \`bash scripts/ci/check-migration-drift.sh\` locally to reproduce."
+            echo ""
+            echo "### Fleet state right now"
+            echo ""
+            echo '```'
+            echo "node scripts/fleet-status.mjs --school ${{ needs.validate.outputs.school_id }}"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
