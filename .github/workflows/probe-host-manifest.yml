@@ -1,0 +1,27 @@
+name: Probe Host Manifest
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: deploy-production-school
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: bash scripts/ci/configure-deploy-ssh.sh
+      - name: Inspect host manifest
+        run: |
+          ssh production 'set -euo pipefail
+            f=/srv/zawadi/apps/deploy/instances.manifest.json
+            echo "bytes: $(wc -c < $f)"
+            echo "sha256: $(sha256sum $f | cut -d" " -f1)"
+            echo "discovery.enabled: $(jq -r ".discovery.enabled" $f)"
+            echo "instance ids: $(jq -r "[.instances[].id] | join(\",\")" $f)"
+            echo "deployment_allowed=false: $(jq -r "[.instances[] | select(.deployment_allowed==false) | .id] | join(\",\")" $f)"
+          '
