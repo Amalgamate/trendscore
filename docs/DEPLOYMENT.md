@@ -2,6 +2,8 @@
 
 See **[WORKFLOW.md](./WORKFLOW.md)** for the segmented canary → promote process (school app vs platform console).
 
+> **Operating a deploy?** Read **[DEPLOY-RUNBOOK.md](./DEPLOY-RUNBOOK.md)** first. It has the exact step-by-step path, what every CI check means, how to read a failure, branch rules, and recovery procedures. This page describes the model; the runbook describes what to do.
+
 ## Image publishing
 
 **Publish Docker Images** builds and pushes `ghcr.io/amalgamate/zawadi-frontend`, `zawadi-backend`, and `zawadi-console` with tags `latest` and `sha-<commit>`.

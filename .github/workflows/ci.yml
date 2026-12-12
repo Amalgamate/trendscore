@@ -67,3 +67,54 @@ jobs:
           JWT_REFRESH_SECRET: ci_dummy_refresh_secret_minimum_32_chars_
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: npm test -- --maxWorkers=2
+
+  # ---------------------------------------------------------------------------
+  # Migration gate.
+  #
+  # `prisma migrate deploy` above proves migrations RUN. It does not prove they
+  # produce the schema in schema.prisma, and it does not prove they are safe to
+  # run against a database that already has them.
+  #
+  # Both gaps have already broken real deploys:
+  #   - 20261209160000 guarded FKs by constraint name, so the guard missed on
+  #     every live database and the migration died with 42703. All schools
+  #     failed to deploy.
+  #   - IBSE's transport module threw P2022 at runtime because its database and
+  #     schema.prisma had drifted apart.
+  #
+  # This job fails the build on either condition, with instructions on the fix.
+  # ---------------------------------------------------------------------------
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: drift_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d drift_check"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # needed to diff new migrations against the base ref
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+      - name: Install
+        working-directory: ./server
+        run: npm ci
+      - name: Check migration drift and idempotency
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/drift_check?schema=public
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/drift_check?schema=public
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+        run: bash scripts/ci/check-migration-drift.sh
