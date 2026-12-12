@@ -83,8 +83,20 @@ CREATE INDEX IF NOT EXISTS "presence_rule_violations_schoolId_resolvedAt_idx"
 -- ── presence_rules ────────────────────────────────────────────────────────────
 -- @@unique([schoolId, ruleCode]); the legacy index is already unique, so renaming
 -- keeps the constraint without rebuilding.
-ALTER INDEX IF EXISTS "presence_rules_school_rule_unique"
-    RENAME TO "presence_rules_schoolId_ruleCode_key";
+--
+-- ALTER INDEX IF EXISTS only guards the *source* index. If the target name
+-- already exists the statement still fails with "relation ... already exists",
+-- which is how this migration died on ibse / alrahma / mwangaza-cs. Rename only
+-- when the target is absent, and drop the legacy index when it is redundant.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'presence_rules_school_rule_unique' AND relkind = 'i') THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'presence_rules_schoolId_ruleCode_key' AND relkind = 'i') THEN
+            ALTER INDEX "presence_rules_school_rule_unique" RENAME TO "presence_rules_schoolId_ruleCode_key";
+        ELSE
+            DROP INDEX "presence_rules_school_rule_unique";
+        END IF;
+    END IF;
+END $$;
 
 -- ── sms_outbound_audits ───────────────────────────────────────────────────────
 DROP INDEX IF EXISTS "sms_outbound_audits_school_trigger_created_idx";
@@ -107,8 +119,16 @@ CREATE INDEX IF NOT EXISTS "transport_boarding_events_learnerId_recordedAt_idx"
 
 -- @@index([routeId, date]) already exists as transport_trips_route_date_idx;
 -- rename instead of rebuilding. @@index([schoolId, date]) has no counterpart.
-ALTER INDEX IF EXISTS "transport_trips_route_date_idx"
-    RENAME TO "transport_trips_routeId_date_idx";
+-- Same guard as above: the target name may already exist.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'transport_trips_route_date_idx' AND relkind = 'i') THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'transport_trips_routeId_date_idx' AND relkind = 'i') THEN
+            ALTER INDEX "transport_trips_route_date_idx" RENAME TO "transport_trips_routeId_date_idx";
+        ELSE
+            DROP INDEX "transport_trips_route_date_idx";
+        END IF;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS "transport_trips_schoolId_date_idx"
     ON "transport_trips"("schoolId", "date");
 
