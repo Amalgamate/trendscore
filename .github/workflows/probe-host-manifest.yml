@@ -17,27 +17,20 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: bash scripts/ci/configure-deploy-ssh.sh
-      - name: Diagnose unhealthy schools
+      - name: Inspect key lines precisely
         run: |
           ssh production 'set -uo pipefail
-            echo "=========== ENV FILES ON DISK ==========="
-            ls -la /srv/zawadi/apps/env/ 2>/dev/null | grep -iE "malkagalla|trevor|gamachu|memu|demo|bluefalcon" || echo "(none matched in env/)"
-            echo
-            ls -la /srv/zawadi/apps/ 2>/dev/null | grep -E "^\-.*\.env\.(malkagalla|trevorsacaemy|gamachu|memu)" || echo "(none in apps/ root)"
-            echo
-            echo "=========== RUNNING CONTAINERS ==========="
-            sudo docker ps --format "{{.Names}}\t{{.Status}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon" || echo "(none running)"
-            echo
-            echo "=========== ALL CONTAINERS (incl stopped) ==========="
-            sudo docker ps -a --format "{{.Names}}\t{{.Status}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon" || echo "(none)"
-            echo
-            echo "=========== ENCRYPTION KEY PRESENT IN CONTAINERS ==========="
-            for c in $(sudo docker ps -a --format "{{.Names}}" | grep -iE "malkagalla|trevor|gamachu|memu|demoschool|bluefalcon"); do
-              v=$(sudo docker inspect "$c" --format "{{range .Config.Env}}{{println .}}{{end}}" 2>/dev/null | grep "^ENCRYPTION_KEY=" | head -1 | cut -d= -f2-)
-              if [ -n "$v" ]; then
-                echo "$c: key length ${#v}  (64 = valid hex key present)"
-              else
-                echo "$c: NO ENCRYPTION_KEY in container env"
-              fi
+            for f in .zawadi-gamachu-school.env .zawadi-memu-school.env .zawadi-demoschool.env .zawadi-bluefalcon.env; do
+              p="/srv/zawadi/apps/env/$f"
+              echo "===== $f ====="
+              echo "matching lines: $(sudo grep -c "ENCRYPTION_KEY" "$p" 2>/dev/null)"
+              sudo grep -n "ENCRYPTION_KEY" "$p" 2>/dev/null | head -5 | while IFS= read -r line; do
+                n="${line%%:*}"; rest="${line#*:}"
+                val="${rest#*=}"
+                printf "  line %s: key=%s... len=%s bytes=%s\n" "$n" "$(printf %s "$val" | cut -c1-6)" "${#val}" "$(printf %s "$val" | wc -c)"
+                printf "  hex chars only? " ; printf %s "$val" | grep -qE "^[0-9A-Fa-f]+$" && echo yes || echo NO
+                printf "  has CR? " ; printf %s "$val" | grep -q $'\r' && echo yes || echo no
+                printf "  has quotes? " ; printf %s "$val" | grep -qE "^\x27|\x27$|^\x22|\x22$" && echo yes || echo no
+              done
             done
           '
