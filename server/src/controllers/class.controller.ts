@@ -70,11 +70,14 @@ export class ClassController {
 
     // Track whether the caller pinned a specific term/year or we resolved it
     const callerPinnedTermYear = !!(academicYear || term);
+    let resolvedContext = { academicYear: whereClause.academicYear, term: whereClause.term };
+    let usedFallback = false;
 
     if (!academicYear && !term) {
       const context = await this.getActiveContext();
       whereClause.academicYear = context.academicYear;
       whereClause.term = context.term;
+      resolvedContext = { academicYear: context.academicYear, term: context.term };
     }
 
     if (active) whereClause.active = active === 'true';
@@ -124,6 +127,17 @@ export class ClassController {
           },
           orderBy: [{ grade: 'asc' }, { stream: 'asc' }],
         });
+        if (classes.length) {
+          // The rows on screen now belong to a different year/term than the
+          // active context. Say so explicitly — silently swapping the context
+          // is how a class list can show a class that the promotion engine
+          // (which filters on the target year/term) cannot find.
+          usedFallback = true;
+          resolvedContext = {
+            academicYear: latestClassForInstitution.academicYear,
+            term: latestClassForInstitution.term,
+          };
+        }
       }
     }
 
@@ -152,7 +166,14 @@ export class ClassController {
       };
     }));
 
-    res.json({ success: true, data: classesWithOccupancy, count: classesWithOccupancy.length });
+    res.json({
+      success: true,
+      data: classesWithOccupancy,
+      count: classesWithOccupancy.length,
+      // Which year/term these rows actually belong to, and whether we had to
+      // fall back because the active context had no classes set up.
+      context: { ...resolvedContext, usedFallback },
+    });
   }
 
   async getClassById(req: AuthRequest, res: Response) {
