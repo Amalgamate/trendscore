@@ -119,6 +119,37 @@ const rawBranches = git('branch', '-r', '--format=%(refname:short)')
 
 const baseSha = git('rev-parse', BASE).trim();
 
+// ---------------------------------------------------------------------------
+// Batched lookups.
+//
+// Every one of these used to be a per-branch subprocess. On Windows a git spawn
+// costs on the order of a second, so 123 branches x 3 calls meant the script
+// ran for many minutes and looked hung. One call each, then a map lookup.
+// ---------------------------------------------------------------------------
+
+// Branches already contained in the base: one for-each-ref, not 123 checks.
+const mergedRefs = new Set(
+  gitQuiet('for-each-ref', '--format=%(refname:short)', '--merged', BASE, 'refs/remotes/origin')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+// Last-commit dates for every branch in one pass.
+const refMeta = new Map();
+{
+  const out = gitQuiet(
+    'for-each-ref',
+    '--format=%(refname:short)%09%(committerdate:iso-strict)',
+    'refs/remotes/origin'
+  ) || '';
+  for (const line of out.split('\n')) {
+    const [ref, date] = line.split('\t');
+    if (!ref) continue;
+    refMeta.set(ref.trim(), { lastCommit: (date || '').trim() });
+  }
+}
+
 const results = [];
 
 for (const ref of rawBranches) {
@@ -129,14 +160,16 @@ for (const ref of rawBranches) {
     continue;
   }
 
-  const ahead = Number(git('rev-list', '--count', `${BASE}..${ref}`).trim() || 0);
-  const behind = Number(git('rev-list', '--count', `${ref}..${BASE}`).trim() || 0);
-  const lastCommit = git('log', '-1', '--format=%cI', ref).trim();
+  const meta = refMeta.get(ref) || {};
+  const lastCommit = meta.lastCommit || '';
 
-  if (ahead === 0) {
-    results.push({ name, ref, status: 'MERGED', ahead, behind, lastCommit, files: [] });
+  if (mergedRefs.has(ref)) {
+    results.push({ name, ref, status: 'MERGED', ahead: 0, behind: 0, lastCommit, files: [] });
     continue;
   }
+
+  const ahead = Number(git('rev-list', '--count', `${BASE}..${ref}`).trim() || 0);
+  const behind = Number(git('rev-list', '--count', `${ref}..${BASE}`).trim() || 0);
 
   // Not an ancestor. Does it still carry content main lacks?
   //
@@ -147,56 +180,100 @@ for (const ref of rawBranches) {
     .map((f) => f.trim())
     .filter(Boolean);
 
-  // For each changed file, is the branch's version actually different from main?
-  //
-  // A file only counts as "carried by this branch" if the branch's content is
-  // not reachable from main. Comparing blob SHAs is not enough: main may hold
-  // the same change under a different commit. So we ask a stronger question —
-  // does any commit on main contain this exact content for this path?
-  //
-  // This matters because a branch that was cherry-picked or squash-merged is
-  // not an ancestor of main (so `ahead` is non-zero) but introduces nothing.
-  // Without this check, months-old branches all look like they hold unique work
-  // and the report becomes noise nobody reads.
-  let uniqueFiles = [];
-  for (const file of changedFiles) {
-    const branchBlob = (gitQuiet('rev-parse', `${ref}:${file}`) || '').trim();
-    const mainBlob = (gitQuiet('rev-parse', `${BASE}:${file}`) || '').trim();
+  results.push({
+    name,
+    ref,
+    status: null,
+    ahead,
+    behind,
+    lastCommit,
+    changedFiles,
+  });
+}
 
-    // File absent on main but present on branch -> definitely unique.
-    if (branchBlob && !mainBlob) {
+// ---------------------------------------------------------------------------
+// Phase two: resolve every `<ref>:<path>` to a blob id in ONE git call.
+//
+// A file only counts as "carried by this branch" if the branch's content is not
+// reachable from main. Comparing blob ids is not enough on its own - main may
+// hold the same change under a different commit - but it is the first filter,
+// and it needs 2 ids per changed file. Doing that with one `rev-parse` per spec
+// meant ~2000 subprocess spawns at roughly 140ms each on Windows: several
+// minutes, during which the script looks hung. `cat-file --batch-check` answers
+// all of them from a single process.
+// ---------------------------------------------------------------------------
+const specs = [];
+for (const r of results) {
+  if (!r.changedFiles) continue;
+  for (const file of r.changedFiles) {
+    specs.push(`${r.ref}:${file}`);
+    specs.push(`${BASE}:${file}`);
+  }
+}
+
+const resolved = new Map();
+if (specs.length) {
+  const out =
+    execFileSync('git', ['cat-file', '--batch-check=%(objectname) %(objecttype)'], {
+      input: specs.join('\n') + '\n',
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    }) || '';
+  const lines = out.split('\n');
+  for (let i = 0; i < specs.length; i += 1) {
+    const line = (lines[i] || '').trim();
+    // Missing paths come back as "<spec> missing".
+    if (!line || line.endsWith('missing')) {
+      resolved.set(specs[i], '');
+      continue;
+    }
+    resolved.set(specs[i], line.split(' ')[0].trim());
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase three: classify each branch.
+//
+// "Is this blob already on main?" is answered from one `rev-list --objects`
+// walk of the base, then set membership. The earlier version asked
+// `git log --find-object` per file, which walks history every time.
+// ---------------------------------------------------------------------------
+const reachableBlobs = new Set();
+{
+  const out = gitQuiet('rev-list', '--objects', BASE) || '';
+  for (const line of out.split('\n')) {
+    // Format is "<object-id> <path>" for blobs, and bare "<object-id>" for
+    // commits. The object id is the FIRST field - taking the part after the
+    // space yields the path, which silently makes every lookup miss and marks
+    // every branch UNIQUE.
+    const id = line.trim().split(' ')[0];
+    if (id) reachableBlobs.add(id);
+  }
+}
+
+for (const r of results) {
+  if (!r.changedFiles) continue;
+  const uniqueFiles = [];
+  for (const file of r.changedFiles) {
+    const branchBlob = resolved.get(`${r.ref}:${file}`) || '';
+    const mainBlob = resolved.get(`${BASE}:${file}`) || '';
+
+    // Absent on the branch (deleted there) -> nothing carried.
+    if (!branchBlob) continue;
+    // Absent on main but present on branch -> definitely unique.
+    if (!mainBlob) {
       uniqueFiles.push(file);
       continue;
     }
     // Identical content -> not unique.
     if (branchBlob === mainBlob) continue;
-
-    // Different content. Is the branch's exact version already in main history
-    // for this path? `git log main -- <file>` with a blob filter answers that.
-    const foundInMain = gitQuiet(
-      'log',
-      '--format=%H',
-      '-1',
-      '--find-object',
-      branchBlob,
-      BASE,
-      '--',
-      file
-    );
-    if (!(foundInMain || '').trim()) {
-      uniqueFiles.push(file);
-    }
+    // Different content; unique unless main already holds this exact blob.
+    if (!reachableBlobs.has(branchBlob)) uniqueFiles.push(file);
   }
-
-  results.push({
-    name,
-    ref,
-    status: uniqueFiles.length === 0 ? 'SUPERSEDED' : 'UNIQUE',
-    ahead,
-    behind,
-    lastCommit,
-    files: uniqueFiles,
-  });
+  delete r.changedFiles;
+  r.files = uniqueFiles;
+  r.status = uniqueFiles.length === 0 ? 'SUPERSEDED' : 'UNIQUE';
 }
 
 results.sort((a, b) => {
