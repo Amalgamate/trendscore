@@ -185,11 +185,12 @@
       "label": "Gamachu School",
       "tier": "production",
       "active": true,
-      "deployment_allowed": true,
+      "deployment_allowed": false,
       "kind": "stack",
       "compose_project": "zawadi-gamachu-school",
       "env_file": "/srv/zawadi/apps/env/.zawadi-gamachu-school.env",
-      "public_domain": "gamachu.trendscore.co.ke"
+      "public_domain": "gamachu.trendscore.co.ke",
+      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is not 64 hex chars, which aborts the all_schools preflight. Restore the original key, then re-enable."
     },
     {
       "id": "memu-school",
