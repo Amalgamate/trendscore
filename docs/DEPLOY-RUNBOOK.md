@@ -138,9 +138,32 @@ One concern per branch. A branch that touches CI, the schema, and the UI cannot 
 
 ### Merging
 
-- **Merge through a PR.** `main` requires CI to pass and blocks force-push. Direct pushes that rewrite history are refused.
+- **Merge through a PR.** `main` is protected by a **repository ruleset**, not classic branch protection. Classic protection is deliberately disabled on this repo, so `GET /branches/main/protection` returns 404 — that is expected and does **not** mean the branch is unprotected. Check the ruleset instead:
+
+  ```bash
+  gh api repos/:owner/:repo/rulesets
+  gh api repos/:owner/:repo/rulesets/26261907 --jq '.rules[].type'
+  ```
+
+  The live ruleset enforces:
+
+  | Rule | Effect |
+  |------|--------|
+  | `non_fast_forward` | **No force-push.** History cannot be rewritten. |
+  | `deletion` | `main` cannot be deleted. |
+  | `pull_request` | Changes must arrive through a PR. |
+  | `required_status_checks` | `frontend`, `backend`, `migrations`, `console-tests`, `plan-status` must pass. |
+
+  **Only require checks that run on every PR.** Two quality gates (`Migration, service and UI contract`, `Durable delivery audit and UI contract`) are path-filtered — they only start when a PR touches specific files. A required check that never starts stays *pending forever*, so requiring them would make every docs-only PR permanently unmergeable. They still run and still fail loudly when their paths are touched; they are just not merge-blocking.
+
+  The authoritative copy is `scripts/ci/main-ruleset.json`. Apply it with:
+
+  ```bash
+  gh api -X PUT repos/:owner/:repo/rulesets/26261907 --input scripts/ci/main-ruleset.json
+  ```
+
 - **Do not leave work stranded on a branch.** Unmerged branches rot: they drift from `main`, and their migrations stop applying in order. If a branch is worth keeping, merge it.
-- **Delete the branch after merge.** `deleteBranchOnMerge` is on.
+- **Delete the branch after merge.** `delete_branch_on_merge` is on, so this happens automatically.
 
 ### Cleaning up branches
 
