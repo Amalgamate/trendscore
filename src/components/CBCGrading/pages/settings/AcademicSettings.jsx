@@ -633,6 +633,20 @@ const AcademicSettings = () => {
       return;
     }
 
+    // A class name like "Grade 4 Blue" is free text, but promotion and
+    // enrolment match classes by the `stream` field only. A name that
+    // advertises one stream while `stream` says another silently breaks
+    // promotion (the class exists but is invisible to the placement engine),
+    // so catch the contradiction before it is saved.
+    const nameStream = (classFormData.name.match(/\b(blue|green|red|yellow|east|west|north|south)\b/i) || [])[1];
+    if (nameStream && classFormData.stream && nameStream.toUpperCase() !== String(classFormData.stream).toUpperCase()) {
+      showError(
+        `Class name says "${nameStream}" but the stream is set to "${classFormData.stream}". ` +
+        `They must match — students are placed by stream, not by class name.`
+      );
+      return;
+    }
+
     const capacityValue = classFormData.capacity === '' ? 40 : Number(classFormData.capacity);
     if (!Number.isFinite(capacityValue) || capacityValue <= 0) {
       showError('Capacity must be a positive number');
