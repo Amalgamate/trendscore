@@ -23,13 +23,13 @@
       "label": "Canary — Demo School",
       "tier": "demo",
       "active": true,
-      "deployment_allowed": false,
+      "deployment_allowed": true,
       "kind": "stack",
       "compose_project": "zawadi-demoschool",
       "env_file": "/srv/zawadi/apps/env/.zawadi-demoschool.env",
       "public_domain": "demoschool.trendscore.co.ke",
       "auto_deploy_on_main": true,
-      "notes": "QA canary stack with its own compose project, database volume, ports, and env file. It must stay isolated from JRN production. Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-demoschool.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
+      "notes": "QA canary stack with its own compose project, database volume, ports, and env file. It must stay isolated from JRN production. Deployment RE-ENABLED 2026-12-12 after the ENCRYPTION_KEY false alarm was resolved: the file was 600 root:root so the deploy user could not read it, and ensure_biometric_key_in_env had bloated it to 2,235 lines. File deduped and reset to 644 root:root; key verified valid (64 hex) and readable by deploy."
     },
     {
       "id": "ighs",
@@ -189,24 +189,24 @@
       "label": "Gamachu School",
       "tier": "production",
       "active": true,
-      "deployment_allowed": false,
+      "deployment_allowed": true,
       "kind": "stack",
       "compose_project": "zawadi-gamachu-school",
       "env_file": "/srv/zawadi/apps/env/.zawadi-gamachu-school.env",
       "public_domain": "gamachu.trendscore.co.ke",
-      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is not 64 hex chars, which aborts the all_schools preflight. Restore the original key, then re-enable. Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-gamachu-school.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
+      "notes": "Deployment RE-ENABLED 2026-12-12 after the ENCRYPTION_KEY false alarm was resolved: the file was 600 root:root so the deploy user could not read it, and ensure_biometric_key_in_env had appended BIOMETRIC_* on every deploy (386 lines). File deduped to 32 lines and reset to 644 root:root; key verified valid (64 hex) and readable by deploy."
     },
     {
       "id": "memu-school",
       "label": "Memu School",
       "tier": "production",
       "active": true,
-      "deployment_allowed": false,
+      "deployment_allowed": true,
       "kind": "stack",
       "compose_project": "zawadi-memu-school",
       "env_file": "/srv/zawadi/apps/env/.zawadi-memu-school.env",
       "public_domain": "memu.trendscore.co.ke",
-      "notes": "Deployment DISABLED 2026-12-12: ENCRYPTION_KEY in /srv/zawadi/apps/env/.zawadi-memu-school.env is empty, which aborts deploy preflight. Restore the original key/file (do NOT regenerate — it protects stored credentials), then re-enable."
+      "notes": "Deployment RE-ENABLED 2026-12-12 after the ENCRYPTION_KEY false alarm was resolved: the file was 600 root:root so the deploy user could not read it, and ensure_biometric_key_in_env had appended BIOMETRIC_* on every deploy (484 lines). File deduped to 32 lines and reset to 644 root:root; key verified valid (64 hex) and readable by deploy."
     },
     {
       "id": "alrahma",
