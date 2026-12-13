@@ -195,6 +195,18 @@ export const feeAPI = {
 
   getPendingWaivers: async () => fetchWithAuth('/fees/waivers/pending'),
 
+  /**
+   * Granted waivers and their effect on collections — the owner's view.
+   * The pending queue answers "what needs a decision"; this answers "what did
+   * it cost us".
+   */
+  getWaiverSummary: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    ).toString();
+    return fetchWithAuth(`/fees/waivers/summary${query ? `?${query}` : ''}`);
+  },
+
   getPendingOverpayments: async () => fetchWithAuth('/fees/overpayments/pending'),
 
   getPendingReversals: async () => fetchWithAuth('/fees/payments/pending-reversals'),

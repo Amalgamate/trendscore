@@ -80,7 +80,6 @@ const TeacherFeeInfoPage = lazy(() => import('../pages/TeacherFeeInfoPage'));
 const FeeTypesPage = lazy(() => import('../pages/FeeTypesPage'));
 const FeeStructurePage = lazy(() => import('../pages/FeeStructurePage'));
 const FeeReportsPage = lazy(() => import('../pages/FeeReportsPage'));
-const WaiversPage = lazy(() => import('../pages/WaiversPage'));
 const StudentStatementsPage = lazy(() => import('../pages/StudentStatementsPage'));
 const UnmatchedPaymentsPanel = lazy(() => import('../pages/fees/UnmatchedPaymentsPanel'));
 // Fee Management screens (balances, tracking, review queues). Lazy like the
@@ -88,6 +87,7 @@ const UnmatchedPaymentsPanel = lazy(() => import('../pages/fees/UnmatchedPayment
 const FeeBalancesPage = lazy(() => import('../pages/fees/FeeBalancesPage'));
 const TrackPaymentsPage = lazy(() => import('../pages/fees/TrackPaymentsPage'));
 const PendingWaiversPage = lazy(() => import('../pages/fees/PendingWaiversPage'));
+const WaiverSummaryPage = lazy(() => import('../pages/fees/WaiverSummaryPage'));
 const PendingOverpaymentsPage = lazy(() => import('../pages/fees/PendingOverpaymentsPage'));
 const PendingReversalsPage = lazy(() => import('../pages/fees/PendingReversalsPage'));
 const DocumentCenter = lazy(() => import('../pages/DocumentCenter'));
@@ -348,6 +348,7 @@ const PARENT_PORTAL_TITLES = {
   'fees-track-tdate':             'Track Payments By T.Date',
   'fees-track-pdate':             'Track Payments By P.Date',
   'fees-waivers-pending':         'Pending Waivers',
+  'fees-waivers':                 'Fee Waivers',
   'fees-overpaid-pending':        'Pending Overpaid',
   'fees-reversals-pending':       'Pending Reversals',
 };
@@ -978,7 +979,7 @@ const PageRouter = ({
           case 'fees-refunds': return <FeeRefundsPage />;
           case 'fees-assigned': return <TeacherFeeInfoPage />;
           case 'fees-record-payment': return <RecordPaymentPage invoice={pageParams.invoice} initialMode={pageParams.initialMode} returnPage={pageParams.returnPage} />;
-          case 'fees-waivers': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="waivers" />;
+          case 'fees-waivers': return <WaiverSummaryPage onNavigate={handleNavigate} />;
           case 'fees-reports': return <FeeReportsPage />;
           case 'fees-statements': return user?.role === 'PARENT'
             ? renderParentPortalShell(<StudentStatementsPage parentMode initialLearner={pageParams.learner} onNavigate={handleNavigate} />, { hideBack: true })

@@ -75,7 +75,14 @@ function getPreviousTermContext(termRaw: string, academicYearRaw: number): { ter
 
 const SECONDARY_GRADE_CODES = ['GRADE10', 'GRADE11', 'GRADE12', 'GRADE_10', 'GRADE_11', 'GRADE_12', 'FORM_1', 'FORM_2', 'FORM_3', 'FORM_4'] as const;
 
-function applyInvoiceInstitutionScope(req: AuthRequest, whereClause: any = {}) {
+/**
+ * Narrows an invoice `where` clause to the caller's institution.
+ *
+ * Exported because the waiver controller needs the identical filter: a waiver
+ * carries no grade of its own, so its institution scope has to arrive through
+ * `invoice.learner`. Two copies of this logic would drift apart.
+ */
+export function applyInvoiceInstitutionScope(req: AuthRequest, whereClause: any = {}) {
   const institutionType = getInstitutionType(req);
   const learnerFilter: any = { archived: false, status: 'ACTIVE' };
 
@@ -2254,10 +2261,18 @@ await assertCanViewFeeRecord(req, invoice);
    * belong to. Separate from the generic listWaivers() because the approval
    * screen needs the amount context to make a decision, and a reviewer should
    * never have to open three pages to find out who is asking for what.
+   *
+   * Scoped through the invoice's learner. A waiver row carries no grade of its
+   * own, so the institution filter has to arrive via `invoice.learner` — the
+   * same shape getPendingReversals() uses. Without it this endpoint returned
+   * every pending waiver in the database, across schools.
    */
   async getPendingWaivers(req: AuthRequest, res: Response) {
+    const invoiceScope: any = { archived: false };
+    applyInvoiceInstitutionScope(req, invoiceScope);
+
     const rows = await prisma.feeWaiver.findMany({
-      where: { status: 'PENDING', archived: false },
+      where: { status: 'PENDING', archived: false, invoice: invoiceScope },
       orderBy: { createdAt: 'asc' },
       include: {
         invoice: {
@@ -2291,6 +2306,111 @@ await assertCanViewFeeRecord(req, invoice);
       data: rows,
       count: rows.length,
       totals: { requested: totalRequested },
+    });
+  }
+
+  /**
+   * GET /fees/waivers/summary
+   *
+   * What waivers have cost the school, not what is waiting in the queue. An
+   * owner opening "waivers" is asking how much revenue was given away and
+   * whether collections look worse than they are because of it — the approval
+   * queue is a bursar's question, and it has its own screen.
+   *
+   * Returns granted totals by category and by term, the pending queue size, and
+   * the gross-vs-net collection figure so a low collection rate can be read
+   * correctly.
+   */
+  async getWaiverSummary(req: AuthRequest, res: Response) {
+    const { academicYear } = req.query;
+
+    const invoiceScope: any = { archived: false };
+    if (academicYear && academicYear !== 'all') {
+      const year = parseInt(academicYear as string, 10);
+      if (Number.isFinite(year)) invoiceScope.academicYear = year;
+    }
+    applyInvoiceInstitutionScope(req, invoiceScope);
+
+    const [approved, pending, billed] = await Promise.all([
+      prisma.feeWaiver.findMany({
+        where: { status: 'APPROVED', archived: false, invoice: invoiceScope },
+        select: {
+          amountWaived: true,
+          waiverCategory: true,
+          approvedAt: true,
+          createdAt: true,
+          invoice: { select: { term: true, academicYear: true } },
+        },
+      }),
+      prisma.feeWaiver.aggregate({
+        where: { status: 'PENDING', archived: false, invoice: invoiceScope },
+        _sum: { amountWaived: true },
+        _count: true,
+      }),
+      prisma.feeInvoice.aggregate({
+        where: invoiceScope,
+        _sum: { totalAmount: true, paidAmount: true, balance: true },
+      }),
+    ]);
+
+    const grantedTotal = approved.reduce((sum, w) => sum + Number(w.amountWaived || 0), 0);
+
+    // Category split. waiverCategory is a free string defaulting to OTHER, so
+    // anything unrecognised is folded in rather than dropped.
+    const byCategoryMap = new Map<string, { amount: number; count: number }>();
+    approved.forEach((w) => {
+      const key = String(w.waiverCategory || 'OTHER').toUpperCase();
+      const bucket = byCategoryMap.get(key) || { amount: 0, count: 0 };
+      bucket.amount += Number(w.amountWaived || 0);
+      bucket.count += 1;
+      byCategoryMap.set(key, bucket);
+    });
+    const byCategory = Array.from(byCategoryMap.entries())
+      .map(([category, v]) => ({ category, amount: v.amount, count: v.count }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // Term split, newest first — an owner compares this term with the last.
+    const byTermMap = new Map<string, { amount: number; count: number; academicYear: number; term: string }>();
+    approved.forEach((w) => {
+      const term = String(w.invoice?.term || 'UNKNOWN');
+      const year = Number(w.invoice?.academicYear || 0);
+      const key = `${year}-${term}`;
+      const bucket = byTermMap.get(key) || { amount: 0, count: 0, academicYear: year, term };
+      bucket.amount += Number(w.amountWaived || 0);
+      bucket.count += 1;
+      byTermMap.set(key, bucket);
+    });
+    const byTerm = Array.from(byTermMap.values())
+      .sort((a, b) => (b.academicYear - a.academicYear) || String(b.term).localeCompare(String(a.term)));
+
+    const totalBilled = Number(billed._sum?.totalAmount || 0);
+    const totalPaid = Number(billed._sum?.paidAmount || 0);
+
+    res.json({
+      success: true,
+      data: {
+        granted: { amount: grantedTotal, count: approved.length },
+        pending: {
+          amount: Number(pending._sum?.amountWaived || 0),
+          count: pending._count || 0,
+        },
+        byCategory,
+        byTerm,
+        // Net-of-waivers is the honest denominator: a school that waived 12% of
+        // its billing has not "failed" to collect that 12%.
+        collections: {
+          billed: totalBilled,
+          paid: totalPaid,
+          outstanding: Number(billed._sum?.balance || 0),
+          waived: grantedTotal,
+          collectable: Math.max(0, totalBilled - grantedTotal),
+          collectionRateGross: totalBilled > 0 ? (totalPaid / totalBilled) * 100 : 0,
+          collectionRateNet:
+            totalBilled - grantedTotal > 0
+              ? (totalPaid / Math.max(1, totalBilled - grantedTotal)) * 100
+              : 0,
+        },
+      },
     });
   }
 

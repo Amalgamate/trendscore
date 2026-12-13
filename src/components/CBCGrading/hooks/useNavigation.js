@@ -25,7 +25,7 @@ import {
     Package, Building2, HelpCircle, Receipt, FileText,
     Shirt, ClipboardList, Video, PlayCircle, Gift, Wrench, Activity, Brain, MoreHorizontal, Award,
     Heart, Star, Sparkles, Rocket, Wallet, UserPlus,
-    ShieldQuestion, ArrowUpCircle, RotateCcw,
+    ShieldQuestion, ArrowUpCircle, RotateCcw, Scale,
     Layers, CalendarRange, Banknote,
 } from 'lucide-react';
 
@@ -652,6 +652,10 @@ export const allNavSections = [
                         type: 'group',
                         icon: ShieldQuestion,
                         items: [
+                            // Summary first: "what did waivers cost us" is the
+                            // question asked more often than "approve this one",
+                            // and the queue is one click from the summary header.
+                            { id: 'fees-waivers',             label: 'Waivers',             path: 'fees-waivers',             permission: 'FEE_MANAGEMENT', icon: Scale },
                             { id: 'fees-waivers-pending',     label: 'Pending Waivers',     path: 'fees-waivers-pending',     permission: 'FEE_MANAGEMENT', icon: ShieldQuestion },
                             { id: 'fees-overpaid-pending',    label: 'Pending Overpaid',    path: 'fees-overpaid-pending',    permission: 'VIEW_ALL_BALANCES', icon: ArrowUpCircle },
                             { id: 'fees-reversals-pending',   label: 'Pending Reversals',   path: 'fees-reversals-pending',   permission: 'FEE_MANAGEMENT', icon: RotateCcw },
