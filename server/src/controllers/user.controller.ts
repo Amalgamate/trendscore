@@ -59,6 +59,26 @@ const userProfileSelect = {
 } as const;
 
 export class UserController {
+  private async syncDriverVehicleIdentity(user: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    role: string;
+    roles: string[];
+  }) {
+    const effectiveRoles = user.roles?.length ? user.roles : [user.role];
+    if (!effectiveRoles.includes('DRIVER')) return;
+
+    await prisma.transportVehicle.updateMany({
+      where: { driverId: user.id, archived: false },
+      data: {
+        driverName: `${user.firstName} ${user.lastName}`.trim(),
+        driverPhone: user.phone,
+      },
+    });
+  }
+
   /**
    * Get all users
    */
@@ -439,7 +459,10 @@ export class UserController {
       select: userProfileSelect
     });
 
+    await this.syncDriverVehicleIdentity(updatedUser);
+
     await redisCacheService.delete(`auth:user:${updatedUser.email}`);
+    await redisCacheService.deleteByPrefix('auth:v2:user:');
 
     res.json({
       success: true,
@@ -550,6 +573,8 @@ export class UserController {
     if (password) {
       if (password.length < 8) throw new ApiError(400, 'Password too short');
       updateData.password = await bcrypt.hash(password, 12);
+      updateData.loginAttempts = 0;
+      updateData.lockedUntil = null;
     }
 
     if (role || roles !== undefined || status || password) {
@@ -571,6 +596,16 @@ export class UserController {
       }
     });
 
+    await this.syncDriverVehicleIdentity({
+      id: updatedUser.id,
+      firstName: updatedUser.firstName,
+      lastName: updatedUser.lastName,
+      phone: typeof updateData.phone === 'string' || updateData.phone === null
+        ? updateData.phone
+        : targetUser.phone,
+      role: (updateData.role as string) || targetUser.role,
+      roles: Array.isArray(updateData.roles) ? updateData.roles as string[] : (targetUser.roles || []),
+    });
     await invalidateAuthLookupCache();
 
     res.json({ success: true, data: updatedUser });
@@ -897,6 +932,7 @@ export class UserController {
         lockedUntil: null
       }
     });
+    await redisCacheService.deleteByPrefix('auth:v2:user:');
 
     const school = await prisma.school.findFirst({ select: { name: true } });
     const schoolName = school?.name || PRODUCT_DISPLAY_NAME;
