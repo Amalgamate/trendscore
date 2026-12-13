@@ -265,6 +265,27 @@ assert_state() {
     [[ "$defs" == "0" ]] && pass "no DB-side defaults on id / updated_at" \
                          || fail "$defs column(s) still carry a DB-side default"
 
+    # Duplicate indexes on the same key columns are drift even when harmless.
+    local dupes
+    dupes=$(psql_db "$db" "SELECT coalesce(string_agg(sig, ' | '), '')
+                           FROM (
+                             SELECT string_agg(c.relname, ', ') || ' on ' ||
+                                    (SELECT array_agg(a.attname ORDER BY a.attname)::text
+                                     FROM unnest(i.indkey) AS k(attnum)
+                                     JOIN pg_attribute a
+                                       ON a.attrelid = i.indrelid AND a.attnum = k.attnum) AS sig
+                             FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                             WHERE i.indrelid IN (
+                                 'public.transport_trips'::regclass,
+                                 'public.transport_boarding_events'::regclass,
+                                 'public.transport_no_shows'::regclass)
+                               AND NOT i.indisprimary
+                             GROUP BY i.indrelid, i.indkey, i.indisunique
+                             HAVING count(*) > 1
+                           ) d")
+    [[ -z "$dupes" ]] && pass "no duplicate indexes on transport tables" \
+                      || fail "duplicate indexes: $dupes"
+
     local trips boarding
     trips=$(psql_db "$db" "SELECT count(*) FROM transport_trips")
     boarding=$(psql_db "$db" "SELECT count(*) FROM transport_boarding_events")

@@ -300,6 +300,13 @@ DROP INDEX IF EXISTS "transport_trips_schoolId_date_idx";
 DROP INDEX IF EXISTS "transport_trips_route_date_idx";
 DROP INDEX IF EXISTS "transport_trips_school_date_idx";
 
+-- Two different migrations created the same (vehicle_id, date) index under two
+-- different names - 20261005093000 as transport_trips_vehicle_date_idx and
+-- 20261005170000 as transport_trips_vehicle_id_date_idx. The model only declares
+-- @@index([vehicleId, date]), so the underscore-free spelling is a duplicate.
+-- This shows up on a from-scratch replay too, so it is not tenant-specific.
+DROP INDEX IF EXISTS "transport_trips_vehicle_date_idx";
+
 -- Pre-@map unique on (routeId, date, direction), created by 20261209190000 as
 -- "transport_trips_routeId_date_direction_key". Because Postgres tracks index
 -- column *numbers*, this index survives the rename in section 1 and keeps
