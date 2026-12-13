@@ -7,7 +7,6 @@ import React from 'react';
 import { usePermissions } from '../../../../hooks/usePermissions';
 import { useAuth } from '../../../../hooks/useAuth';
 import { getSelectedInstitutionType } from '../../../../services/schoolContext';
-import AdminDashboard from './AdminDashboard';
 import DeputyHeadDashboard from './DeputyHeadDashboard';
 import SuperAdminDashboard from './SuperAdminDashboard';
 import TeacherDashboard from './TeacherDashboard';
@@ -16,6 +15,7 @@ import AccountantDashboard from './AccountantDashboard';
 import ReceptionistDashboard from './ReceptionistDashboard';
 import RoleLandingDashboard, { OPERATIONAL_STAFF_ROLES } from './RoleLandingDashboard';
 import MobileDashboard from '../../dashboard/MobileDashboard';
+import ExecutiveOwnerDashboard from '../../dashboard/ExecutiveOwnerDashboard';
 import StudentDashboard from '../student/StudentDashboard';
 import ComingSoon from '../../shared/ComingSoon';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -46,7 +46,7 @@ const RoleDashboardBody = ({ learners, pagination, teachers, user, onNavigate, b
     switch (role) {
       case 'OWNER':
       case 'ADMIN':
-        return <AdminDashboard learners={learners} pagination={pagination} teachers={teachers} user={user} onNavigate={onNavigate} brandingSettings={brandingSettings} />;
+        return <ExecutiveOwnerDashboard user={user} onNavigate={onNavigate} brandingSettings={brandingSettings} />;
       case 'SUPER_ADMIN':
         return <SuperAdminDashboard learners={learners} pagination={pagination} teachers={teachers} user={user} onNavigate={onNavigate} />;
       case 'HEAD_TEACHER':
@@ -80,7 +80,7 @@ const RoleDashboardBody = ({ learners, pagination, teachers, user, onNavigate, b
   switch (role) {
     case 'OWNER':
     case 'ADMIN':
-      return <AdminDashboard learners={learners} pagination={pagination} teachers={teachers} user={user} onNavigate={onNavigate} brandingSettings={brandingSettings} />;
+      return <ExecutiveOwnerDashboard user={user} onNavigate={onNavigate} brandingSettings={brandingSettings} />;
     case 'SUPER_ADMIN':
       return <SuperAdminDashboard learners={learners} pagination={pagination} teachers={teachers} user={user} onNavigate={onNavigate} />;
     case 'HEAD_TEACHER':
