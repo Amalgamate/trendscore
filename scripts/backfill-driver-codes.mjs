@@ -94,6 +94,16 @@ function psql(container, creds, sql) {
   ).trim();
 }
 
+/**
+ * A Postgres string literal. The SQL reaches psql through JSON.stringify (so the
+ * shell sees double quotes), therefore string values must use single quotes and
+ * any embedded single quote must be doubled - never JSON.stringify, which yields
+ * a double-quoted identifier.
+ */
+function sqlLiteral(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
 function deriveCode(instance) {
   const host = (instance.public_domain || '').split('.')[0].toLowerCase();
   if (!CODE_PATTERN.test(host)) return { code: null, reason: `invalid code "${host}"` };
@@ -169,8 +179,13 @@ for (const instance of tenants) {
 
   // The column is UNIQUE, so a code already used by a different row in this
   // database cannot be written. Check before writing rather than catching 23505.
+  //
+  // NOTE: the SQL is passed through JSON.stringify (double quotes) into the shell,
+  // so a Postgres *string literal* must be written with single quotes. Writing
+  // ${JSON.stringify(code)} here produced "ighs", which Postgres reads as an
+  // identifier and fails with: column "ighs" does not exist.
   const taken = psql(container, creds,
-    `SELECT id FROM schools WHERE "driverCode" = ${JSON.stringify(code)};`);
+    `SELECT id FROM schools WHERE "driverCode" = ${sqlLiteral(code)};`);
   if (taken) {
     row.status = 'CONFLICT';
     row.detail = `"${code}" already held by ${taken}`;
@@ -180,8 +195,8 @@ for (const instance of tenants) {
 
   if (APPLY) {
     psql(container, creds,
-      `UPDATE schools SET "driverCode" = ${JSON.stringify(code)}, "updatedAt" = CURRENT_TIMESTAMP `
-      + `WHERE id = ${JSON.stringify(schoolId)};`);
+      `UPDATE schools SET "driverCode" = ${sqlLiteral(code)}, "updatedAt" = CURRENT_TIMESTAMP `
+      + `WHERE id = ${sqlLiteral(schoolId)};`);
     row.status = 'SET';
     row.detail = `${schoolId} -> ${code}`;
   } else {
