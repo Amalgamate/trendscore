@@ -30,6 +30,16 @@
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Columns: camelCase -> snake_case
+--
+-- Two things happen here, and they are NOT the same operation:
+--
+--   * transport_trips keeps schoolId - schema.prisma maps it to school_id.
+--   * transport_boarding_events and transport_no_shows DROPPED schoolId when
+--     tenancy moved to the request context (Learner has no schoolId either).
+--     The column is dead weight: leaving it renamed to school_id would be drift
+--     the model does not declare, and 20261209187000 only ever added it.
+--
+-- So the spec carries a third element per column: 'keep' or 'drop'.
 -- ─────────────────────────────────────────────────────────────────────────────
 DO $$
 DECLARE
@@ -41,20 +51,22 @@ BEGIN
     FOR spec IN
         SELECT * FROM (VALUES
             ('transport_trips', ARRAY[
-                ['schoolId','school_id'], ['routeId','route_id'],
-                ['departedAt','departed_at'], ['arrivedAt','arrived_at'],
-                ['driverUserId','driver_user_id'],
-                ['createdAt','created_at'], ['updatedAt','updated_at']]),
+                ['schoolId','school_id','keep'], ['routeId','route_id','keep'],
+                ['departedAt','departed_at','keep'], ['arrivedAt','arrived_at','keep'],
+                ['driverUserId','driver_user_id','keep'],
+                ['createdAt','created_at','keep'], ['updatedAt','updated_at','keep']]),
             ('transport_boarding_events', ARRAY[
-                ['tripId','trip_id'], ['learnerId','learner_id'],
-                ['eventType','event_type'], ['recordedAt','recorded_at'],
-                ['recordedBy','recorded_by'], ['deviceId','device_id'],
-                ['createdAt','created_at']]),
+                ['tripId','trip_id','keep'], ['learnerId','learner_id','keep'],
+                ['eventType','event_type','keep'], ['recordedAt','recorded_at','keep'],
+                ['recordedBy','recorded_by','keep'], ['deviceId','device_id','keep'],
+                ['createdAt','created_at','keep'],
+                ['schoolId','school_id','drop']]),
             ('transport_no_shows', ARRAY[
-                ['tripId','trip_id'], ['learnerId','learner_id'],
-                ['reportedBy','reported_by'], ['reportedAt','reported_at'],
-                ['guardianNotifiedAt','guardian_notified_at'],
-                ['createdAt','created_at']])
+                ['tripId','trip_id','keep'], ['learnerId','learner_id','keep'],
+                ['reportedBy','reported_by','keep'], ['reportedAt','reported_at','keep'],
+                ['guardianNotifiedAt','guardian_notified_at','keep'],
+                ['createdAt','created_at','keep'],
+                ['schoolId','school_id','drop']])
         ) AS t(tbl, pairs)
     LOOP
         FOREACH pair SLICE 1 IN ARRAY spec.pairs LOOP
@@ -65,10 +77,24 @@ BEGIN
                            WHERE table_schema='public' AND table_name=spec.tbl
                              AND column_name=pair[2]) INTO has_mapped;
 
-            IF has_legacy AND NOT has_mapped THEN
+            IF pair[3] = 'drop' THEN
+                -- Retired column: remove it under either spelling. The data is
+                -- already unreachable from the model, and on every live tenant
+                -- measured 2026-12-13 the column is NOT NULL yet never read.
+                IF has_mapped THEN
+                    EXECUTE format('ALTER TABLE %I DROP COLUMN %I', spec.tbl, pair[2]);
+                    RAISE NOTICE '%: dropped retired column %.%', spec.tbl, spec.tbl, pair[2];
+                END IF;
+                IF has_legacy THEN
+                    EXECUTE format('ALTER TABLE %I DROP COLUMN %I', spec.tbl, pair[1]);
+                    RAISE NOTICE '%: dropped retired column %.%', spec.tbl, spec.tbl, pair[1];
+                END IF;
+
+            ELSIF has_legacy AND NOT has_mapped THEN
                 EXECUTE format('ALTER TABLE %I RENAME COLUMN %I TO %I',
                                spec.tbl, pair[1], pair[2]);
                 RAISE NOTICE '%: %.% -> %', spec.tbl, spec.tbl, pair[1], pair[2];
+
             ELSIF has_legacy AND has_mapped THEN
                 -- Both present: keep the data, then retire the camelCase column.
                 EXECUTE format('UPDATE %I SET %I = COALESCE(%I, %I) WHERE %I IS NULL',
@@ -85,31 +111,121 @@ END $$;
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 2. Foreign keys
 --
--- 20261209160000 created them under hand-written names against the camelCase
--- columns (transport_trips_route_fk, transport_boarding_events_trip_fk).
--- Prisma expects <table>_<column>_fkey against the snake_case columns. Drop the
--- legacy constraint and let a guarded ADD recreate it on the mapped column.
+-- Two vintages of hand-written constraint name exist, and both must go so the
+-- model's <table>_<column>_fkey can be rebuilt on the snake_case column:
 --
--- Guard by definition (the referenced table), never by conname alone: a
--- hand-written guard re-adds an FK that already exists.
+--   20261209160000  transport_trips_route_fk
+--                   transport_boarding_events_trip_fk
+--                   transport_no_shows_trip_fkey
+--                   transport_no_shows_learner_fkey
+--   20261209190000  transport_trips_routeId_fkey        <- camelCase in the NAME
+--                   transport_boarding_events_tripId_fkey
+--
+-- The second pair is easy to miss: the constraint NAME says routeId while the
+-- column it covers has already been renamed to route_id. ibse carries both
+-- generations at once, i.e. two live FKs over the same column.
+--
+-- Guard by definition (the column), never by conname alone: a hand-written guard
+-- re-adds an FK that already exists.
 -- ─────────────────────────────────────────────────────────────────────────────
+
+-- Two passes, and the order matters.
+--
+-- ibse carries BOTH transport_trips_route_fk and transport_trips_routeId_fkey on
+-- the same column. Recreating under the model's name while a sibling duplicate is
+-- still present collides ("constraint ... already exists"), so every non-standard
+-- FK is dropped first, and only then are they rebuilt. The definition of each is
+-- captured before the drop so ON DELETE / ON UPDATE survive.
+CREATE TEMP TABLE _transport_fk_repair (
+    tbl        text,
+    src_col    text,
+    ref_tbl    text,
+    ref_col    text,
+    new_name   text,
+    ondelete   text,
+    onupdate   text
+) ON COMMIT DROP;
+
 DO $$
 DECLARE
-    legacy RECORD;
+    fk RECORD;
+    expected TEXT;
+    src_col TEXT;
 BEGIN
-    FOR legacy IN
-        SELECT conrelid::regclass::text AS tbl, conname
+    FOR fk IN
+        SELECT conrelid AS relid, conrelid::regclass::text AS tbl, conname,
+               conkey, confrelid, confkey, confupdtype, confdeltype
         FROM pg_constraint
         WHERE contype = 'f'
           AND conrelid::regclass::text IN
               ('transport_trips','transport_boarding_events','transport_no_shows')
-          AND conname IN ('transport_trips_route_fk',
-                          'transport_boarding_events_trip_fk',
-                          'transport_no_shows_trip_fkey',
-                          'transport_no_shows_learner_fkey')
     LOOP
-        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', legacy.tbl, legacy.conname);
-        RAISE NOTICE 'dropped legacy FK %.%', legacy.tbl, legacy.conname;
+        -- Only touch single-column FKs; the transport schema has no composites.
+        CONTINUE WHEN array_length(fk.conkey, 1) <> 1;
+
+        src_col := (SELECT attname FROM pg_attribute
+                    WHERE attrelid = fk.relid AND attnum = fk.conkey[1]);
+        expected := fk.tbl || '_' || src_col || '_fkey';
+
+        CONTINUE WHEN fk.conname = expected;
+
+        -- pg_constraint action codes: a=NO ACTION r=RESTRICT c=CASCADE
+        -- n=SET NULL d=SET DEFAULT. The transport FKs only ever use these.
+        INSERT INTO _transport_fk_repair VALUES (
+            fk.tbl, src_col,
+            fk.confrelid::regclass::text,
+            (SELECT attname FROM pg_attribute
+             WHERE attrelid = fk.confrelid AND attnum = fk.confkey[1]),
+            expected,
+            CASE fk.confdeltype
+                 WHEN 'c' THEN 'CASCADE'
+                 WHEN 'n' THEN 'SET NULL'
+                 WHEN 'd' THEN 'SET DEFAULT'
+                 ELSE 'RESTRICT' END,
+            CASE fk.confupdtype
+                 WHEN 'c' THEN 'CASCADE'
+                 WHEN 'n' THEN 'SET NULL'
+                 WHEN 'd' THEN 'SET DEFAULT'
+                 WHEN 'r' THEN 'RESTRICT'
+                 ELSE 'NO ACTION' END
+        );
+
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', fk.tbl, fk.conname);
+        RAISE NOTICE 'dropped non-standard FK % on % (expected %)',
+                     fk.conname, fk.tbl, expected;
+    END LOOP;
+END $$;
+
+-- Pass 2: rebuild under the model's name, skipping any that is already correct
+-- and any whose column section 1 retired.
+DO $$
+DECLARE
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT DISTINCT ON (tbl, src_col) * FROM _transport_fk_repair
+        ORDER BY tbl, src_col, new_name
+    LOOP
+        CONTINUE WHEN to_regclass(r.tbl) IS NULL OR to_regclass(r.ref_tbl) IS NULL;
+
+        IF NOT EXISTS (SELECT 1 FROM pg_attribute
+                       WHERE attrelid = to_regclass(r.tbl)
+                         AND attname = r.src_col AND NOT attisdropped) THEN
+            RAISE NOTICE 'column %.% retired - FK not recreated', r.tbl, r.src_col;
+            CONTINUE;
+        END IF;
+
+        IF EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = to_regclass(r.tbl) AND conname = r.new_name) THEN
+            RAISE NOTICE 'FK % already present on %', r.new_name, r.tbl;
+            CONTINUE;
+        END IF;
+
+        EXECUTE format(
+            'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES %I(%I) ON DELETE %s ON UPDATE %s',
+            r.tbl, r.new_name, r.src_col, r.ref_tbl, r.ref_col, r.ondelete, r.onupdate);
+        RAISE NOTICE 're-added FK % on % (ON DELETE % / ON UPDATE %)',
+                     r.new_name, r.tbl, r.ondelete, r.onupdate;
     END LOOP;
 END $$;
 
@@ -152,6 +268,11 @@ BEGIN
             RAISE NOTICE 'added FK %.%', spec.tbl, spec.column_name;
         END IF;
     END LOOP;
+EXCEPTION
+    -- regclass casts are resolved eagerly, so a tenant without the transport
+    -- tables at all would abort the block. Nothing to repair in that case.
+    WHEN undefined_table THEN
+        RAISE NOTICE 'transport tables absent - FK repair skipped';
 END $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -160,7 +281,18 @@ END $$;
 -- Rebuild under the names Prisma derives from the *model fields*, on the
 -- snake_case columns. The camelCase-named ones from 20261209190000 are dropped
 -- first so the table does not carry two identical indexes.
+--
+-- Every statement here is inside the guard because a tenant that predates the
+-- transport module has none of these tables, and plain CREATE INDEX would abort
+-- the whole migration.
 -- ─────────────────────────────────────────────────────────────────────────────
+DO $outer$
+BEGIN
+IF to_regclass('public.transport_trips') IS NULL THEN
+    RAISE NOTICE 'transport tables absent - index rebuild skipped';
+    RETURN;
+END IF;
+
 DROP INDEX IF EXISTS "transport_boarding_events_tripId_idx";
 DROP INDEX IF EXISTS "transport_boarding_events_learnerId_recordedAt_idx";
 DROP INDEX IF EXISTS "transport_trips_routeId_date_idx";
@@ -168,27 +300,84 @@ DROP INDEX IF EXISTS "transport_trips_schoolId_date_idx";
 DROP INDEX IF EXISTS "transport_trips_route_date_idx";
 DROP INDEX IF EXISTS "transport_trips_school_date_idx";
 
+-- Pre-@map unique on (routeId, date, direction), created by 20261209190000 as
+-- "transport_trips_routeId_date_direction_key". Because Postgres tracks index
+-- column *numbers*, this index survives the rename in section 1 and keeps
+-- occupying the exact same key space as transport_trips_route_date_direction_unique
+-- - so the ADD CONSTRAINT below dies with 42P07 unless this goes first.
+-- (Found on ibse; no other tenant carries it.)
+DROP INDEX IF EXISTS "transport_trips_routeId_date_direction_key";
+
 CREATE INDEX IF NOT EXISTS "transport_boarding_events_trip_id_idx"
     ON "transport_boarding_events"("trip_id");
 CREATE INDEX IF NOT EXISTS "transport_boarding_events_learner_id_recorded_at_idx"
     ON "transport_boarding_events"("learner_id", "recorded_at");
 
 -- @@unique([routeId, date, direction], map: "transport_trips_route_date_direction_unique")
--- This one is a UNIQUE CONSTRAINT, not a bare index, so it has to be dropped as
--- a constraint: `DROP INDEX` fails with "constraint ... requires it".
-ALTER TABLE "transport_trips"
-    DROP CONSTRAINT IF EXISTS "transport_trips_route_date_direction_unique";
+--
+-- Three states exist across the fleet, and all three must be handled:
+--   1. a UNIQUE CONSTRAINT with that name        (fresh DB, demo)
+--   2. a plain UNIQUE INDEX with that name        (ibse - this is the one that bit)
+--   3. the index under the legacy pre-@map name   (20261209160000 path)
+-- `DROP INDEX` fails on state 1 ("constraint requires it") and
+-- `DROP CONSTRAINT IF EXISTS` silently does nothing on state 2, which then dies
+-- with 42P07 "relation already exists" on the ADD. Drop whichever object type is
+-- actually present before rebuilding.
+--
+-- The whole section is skipped when transport_trips is absent, so the migration
+-- is also safe on a tenant that predates the transport module.
 DO $$
+DECLARE
+    has_constraint BOOLEAN;
+    has_index      BOOLEAN;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conrelid = 'public.transport_trips'::regclass
-          AND conname = 'transport_trips_route_date_direction_unique'
-    ) THEN
+    SELECT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid='public.transport_trips'::regclass
+                     AND conname='transport_trips_route_date_direction_unique')
+      INTO has_constraint;
+    SELECT EXISTS (SELECT 1 FROM pg_class
+                   WHERE relname='transport_trips_route_date_direction_unique'
+                     AND relkind='i')
+      INTO has_index;
+
+    IF has_constraint THEN
         ALTER TABLE "transport_trips"
-            ADD CONSTRAINT "transport_trips_route_date_direction_unique"
-            UNIQUE ("route_id", "date", "direction");
+            DROP CONSTRAINT "transport_trips_route_date_direction_unique";
+    ELSIF has_index THEN
+        DROP INDEX "transport_trips_route_date_direction_unique";
     END IF;
+
+    ALTER TABLE "transport_trips"
+        ADD CONSTRAINT "transport_trips_route_date_direction_unique"
+        UNIQUE ("route_id", "date", "direction");
+END $$;
+
+-- Every other unique index on the same key columns is now redundant: the
+-- constraint above already enforces the same uniqueness. Prisma derives index
+-- names from the model field names, so any "routeId..." spelling is a leftover.
+-- Drop them by definition, not by a fixed name list, so tenants that never ran
+-- 20261209190000 are unaffected and this stays a no-op on a fresh database.
+DO $$
+DECLARE
+    idx RECORD;
+BEGIN
+    FOR idx IN
+        SELECT c.relname
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE i.indrelid = 'public.transport_trips'::regclass
+          AND i.indisunique
+          AND i.indisvalid
+          AND c.relname <> 'transport_trips_pkey'
+          AND c.relname <> 'transport_trips_route_date_direction_unique'
+          AND (SELECT array_agg(a.attname ORDER BY a.attname)
+               FROM unnest(i.indkey) AS k(attnum)
+               JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum)
+              = ARRAY['date','direction','route_id']::name[]
+    LOOP
+        EXECUTE format('DROP INDEX %I', idx.relname);
+        RAISE NOTICE 'dropped redundant unique index %', idx.relname;
+    END LOOP;
 END $$;
 
 CREATE INDEX IF NOT EXISTS "transport_trips_route_id_date_idx"
@@ -198,8 +387,14 @@ CREATE INDEX IF NOT EXISTS "transport_trips_school_id_date_idx"
 CREATE INDEX IF NOT EXISTS "transport_trips_vehicle_id_date_idx"
     ON "transport_trips"("vehicle_id", "date");
 
+END $outer$;
+
 -- transport_no_shows indexes still carry their pre-@map names.
 DO $$ BEGIN
+    IF to_regclass('public.transport_no_shows') IS NULL THEN
+        RAISE NOTICE 'transport_no_shows absent - index rename skipped';
+        RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM pg_class WHERE relname='transport_no_shows_learner_reported_at_idx' AND relkind='i') THEN
         IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='transport_no_shows_learner_id_reported_at_idx' AND relkind='i') THEN
             ALTER INDEX "transport_no_shows_learner_reported_at_idx"
@@ -228,8 +423,13 @@ END $$;
 
 -- 4a. transport_trips carried TWO identical vehicle_id foreign keys - one from
 -- 20261209160000 (transport_trips_vehicle_fk) and one from the model
--- (transport_trips_vehicle_id_fkey). Keep the model's name.
+-- (transport_trips_vehicle_id_fkey). Section 2 already dropped the odd name out;
+-- this is the belt-and-braces case where only the legacy name survived.
 DO $$ BEGIN
+    IF to_regclass('public.transport_trips') IS NULL THEN
+        RAISE NOTICE 'transport_trips absent - vehicle FK cleanup skipped';
+        RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM pg_constraint
                WHERE conrelid='public.transport_trips'::regclass
                  AND conname='transport_trips_vehicle_fk')
@@ -248,6 +448,10 @@ END $$;
 -- 4b. transport_no_shows.learner_id is ON DELETE CASCADE in the database but the
 -- model declares no onDelete, which Prisma reads as RESTRICT. Recreate it.
 DO $$ BEGIN
+    IF to_regclass('public.transport_no_shows') IS NULL THEN
+        RAISE NOTICE 'transport_no_shows absent - learner FK cleanup skipped';
+        RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM pg_constraint
                WHERE conrelid='public.transport_no_shows'::regclass
                  AND conname='transport_no_shows_learner_id_fkey'
@@ -266,11 +470,16 @@ END $$;
 
 -- 4c. The raw-CREATE-TABLE migrations set a database-side gen_random_uuid()
 -- default on id. Prisma generates uuid() client-side, so the default must go.
-ALTER TABLE "transport_trips"            ALTER COLUMN "id" DROP DEFAULT;
-ALTER TABLE "transport_boarding_events"  ALTER COLUMN "id" DROP DEFAULT;
-ALTER TABLE "transport_no_shows"         ALTER COLUMN "id" DROP DEFAULT;
-
--- 4d. transport_trips.updated_at was created with a DB-side CURRENT_TIMESTAMP
--- default. The model uses @updatedAt, which Prisma sets in the client, so the
--- database default is drift.
-ALTER TABLE "transport_trips" ALTER COLUMN "updated_at" DROP DEFAULT;
+DO $$
+DECLARE
+    t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['transport_trips','transport_boarding_events','transport_no_shows'] LOOP
+        IF to_regclass(format('public.%I', t)) IS NOT NULL THEN
+            EXECUTE format('ALTER TABLE %I ALTER COLUMN "id" DROP DEFAULT', t);
+        END IF;
+    END LOOP;
+    IF to_regclass('public.transport_trips') IS NOT NULL THEN
+        ALTER TABLE "transport_trips" ALTER COLUMN "updated_at" DROP DEFAULT;
+    END IF;
+END $$;
