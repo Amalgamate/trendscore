@@ -109,6 +109,22 @@ echo "  ${total_migrations} migration(s) found, all with migration.sql, timestam
 # Pass 1 + Pass 2: apply twice.
 # ---------------------------------------------------------------------------
 section "Pass 1 - apply migrations to an empty database"
+
+# The database is NOT reset here, because CI hands us a fresh one. Locally it is
+# reused, and `migrate deploy` skips anything already recorded in
+# _prisma_migrations - so an edited migration that has already run once will
+# silently appear to pass. Drop and recreate the database before a local run:
+#   psql -c 'DROP DATABASE IF EXISTS <db> WITH (FORCE)' -c 'CREATE DATABASE <db>'
+applied=$(psql "${DATABASE_URL%%\?*}" -tAc \
+            "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL" \
+            2>/dev/null || echo 0)
+if [[ "${applied:-0}" != "0" ]]; then
+    echo "  ⚠ This database already has ${applied} applied migration(s)."
+    echo "    Pass 1 will only apply what is missing, so an EDIT to an existing"
+    echo "    migration will not be exercised. For a trustworthy local run, drop"
+    echo "    and recreate the database first."
+fi
+
 npx prisma migrate deploy
 echo "  pass 1 OK"
 
