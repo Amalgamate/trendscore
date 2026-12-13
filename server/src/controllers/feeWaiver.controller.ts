@@ -32,6 +32,7 @@ import { EmailService } from '../services/email.service';
 import { whatsappService } from '../services/whatsapp.service';
 import { accountingService } from '../services/accounting.service';
 import { NotificationService, NotificationType } from '../services/notification.service';
+import { applyInvoiceInstitutionScope } from './fee.controller';
 
 import logger from '../utils/logger';
 export class FeeWaiverController {
@@ -100,6 +101,12 @@ export class FeeWaiverController {
       return this.listWaiversByLearner(req, res, learnerId as string);
     }
 
+    // A waiver has no grade of its own, so the institution filter travels via
+    // invoice.learner. Merge rather than replace: `invoiceId` may already be set
+    // above, and an explicit invoice must stay explicit.
+    const invoiceScope: any = { ...(where.invoice || {}) };
+    where.invoice = applyInvoiceInstitutionScope(req, invoiceScope);
+
     const pageNum  = Math.max(1, parseInt(page as string) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 20));
     const skip = (pageNum - 1) * limitNum;
@@ -134,6 +141,8 @@ export class FeeWaiverController {
     if (status && status !== 'undefined' && status !== 'ALL') {
       where.status = status;
     }
+    // A learner id is not proof of scope — keep the institution filter on top.
+    where.invoice = applyInvoiceInstitutionScope(req, where.invoice);
 
     const [waivers, total] = await Promise.all([
       prisma.feeWaiver.findMany({

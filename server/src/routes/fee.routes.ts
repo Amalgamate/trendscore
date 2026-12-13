@@ -606,6 +606,13 @@ router.get(
 );
 
 router.get(
+  '/waivers/summary',
+  requirePermission('FEE_MANAGEMENT'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(feeController.getWaiverSummary.bind(feeController))
+);
+
+router.get(
   '/overpayments/pending',
   requirePermission('VIEW_ALL_BALANCES'),
   rateLimit({ windowMs: 60_000, maxRequests: 60 }),
