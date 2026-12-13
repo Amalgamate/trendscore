@@ -10,9 +10,9 @@
 -- must not grant access to a real school's routes, vehicle and learner list, so a
 -- phone records a request and an administrator approves it before sign-in.
 
-ALTER TABLE "schools" ADD COLUMN "driverCode" TEXT;
+ALTER TABLE "schools" ADD COLUMN IF NOT EXISTS "driverCode" TEXT;
 
-CREATE UNIQUE INDEX "schools_driverCode_key" ON "schools"("driverCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "schools_driverCode_key" ON "schools"("driverCode");
 
 CREATE TABLE IF NOT EXISTS "driver_devices" (
   "id"           TEXT        NOT NULL DEFAULT gen_random_uuid()::TEXT,
@@ -37,9 +37,9 @@ CREATE TABLE IF NOT EXISTS "driver_devices" (
 );
 
 -- One row per phone per school: re-registering is idempotent, never a duplicate.
-CREATE UNIQUE INDEX "driver_devices_school_id_device_id_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "driver_devices_school_id_device_id_key"
   ON "driver_devices"("school_id", "device_id");
 
 -- The admin approval list queries by school and filters on status.
-CREATE INDEX "driver_devices_school_id_status_idx"
+CREATE INDEX IF NOT EXISTS "driver_devices_school_id_status_idx"
   ON "driver_devices"("school_id", "status");

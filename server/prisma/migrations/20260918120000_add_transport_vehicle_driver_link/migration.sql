@@ -5,12 +5,12 @@
 -- optional FK to users.id and backfills it by matching driver_phone against the
 -- users table.
 
-ALTER TABLE "transport_vehicles" ADD COLUMN "driverId" TEXT;
+ALTER TABLE "transport_vehicles" ADD COLUMN IF NOT EXISTS "driverId" TEXT;
 
-CREATE UNIQUE INDEX "transport_vehicles_driverId_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "transport_vehicles_driverId_key"
   ON "transport_vehicles"("driverId");
 
-CREATE INDEX "transport_vehicles_driverId_idx"
+CREATE INDEX IF NOT EXISTS "transport_vehicles_driverId_idx"
   ON "transport_vehicles"("driverId");
 
 -- Backfill: match on phone, normalising separators, only for users holding the
