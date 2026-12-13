@@ -8,7 +8,8 @@ jest.mock('../config/database', () => ({
     },
     school: {
       findFirst: jest.fn(),
-      upsert: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
     },
     $transaction: jest.fn(),
   },
@@ -30,7 +31,7 @@ import { ensureSuperAdmin } from '../utils/setup-admin';
 
 const mockedPrisma = prisma as unknown as {
   user: { findUnique: jest.Mock; update: jest.Mock; create: jest.Mock };
-  school: { findFirst: jest.Mock; upsert: jest.Mock };
+  school: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock };
   $transaction: jest.Mock;
 };
 
@@ -78,6 +79,7 @@ describe('school application administrator activation', () => {
       status: 'ACTIVE',
     });
     mockedPrisma.user.update.mockResolvedValue({});
+    mockedPrisma.school.update.mockResolvedValue({});
     mockedPrisma.school.findFirst.mockResolvedValue({
       id: 'school-1',
       name: 'Example School',
@@ -125,5 +127,41 @@ describe('school application administrator activation', () => {
     expect(userUpdate.data).not.toHaveProperty('passwordResetExpiry');
     expect(userUpdate.data).not.toHaveProperty('authVersion');
     expect(invalidateAuthLookupCache).not.toHaveBeenCalled();
+  });
+
+  // Regression: the old seed upserted on `id: SCHOOL_CODE || 'school'`. On a
+  // tenant whose real school row had any other id it created a SECOND active
+  // school. Two active rows make the driver-app code resolver ambiguous (it
+  // requires exactly one) and split the admin's current school from the row the
+  // data actually uses. A tenant is one database, so it gets one school row.
+  describe('single school row per tenant', () => {
+    it('never creates a school when the tenant already has an inactive one', async () => {
+      // First findFirst (active) -> nothing; second (archived:false) -> the real row.
+      mockedPrisma.school.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'real-school', name: 'Real School', archived: false, active: false });
+      mockedPrisma.school.create.mockResolvedValue({});
+
+      await ensureSuperAdmin();
+
+      expect(mockedPrisma.school.create).not.toHaveBeenCalled();
+    });
+
+    it('reuses the existing row instead of inserting when one already exists', async () => {
+      mockedPrisma.school.findFirst.mockResolvedValue({ id: 'existing-school' });
+
+      await ensureSuperAdmin();
+
+      expect(mockedPrisma.school.create).not.toHaveBeenCalled();
+    });
+
+    it('creates the only row for a genuinely empty tenant', async () => {
+      mockedPrisma.school.findFirst.mockResolvedValue(null);
+      mockedPrisma.school.create.mockResolvedValue({});
+
+      await ensureSuperAdmin();
+
+      expect(mockedPrisma.school.create).toHaveBeenCalledTimes(1);
+    });
   });
 });
