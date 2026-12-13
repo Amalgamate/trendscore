@@ -96,6 +96,111 @@ jobs:
           sudo docker inspect "$backend" --format 'Memory limit: {{.HostConfig.Memory}} bytes (0 = unlimited)'
 
           echo ""
+          echo "## 4.5 transport_trips schema (column names and row count only)"
+          sudo docker exec -i "$backend" node - <<'NODE'
+          const { PrismaClient } = require('@prisma/client');
+          const prisma = new PrismaClient();
+          (async () => {
+            const tables = await prisma.$queryRaw`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'transport_trips'`;
+            if (!tables[0]?.table_name) {
+              console.log('transport_trips table is absent');
+              return;
+            }
+            const columns = await prisma.$queryRaw`SELECT column_name, data_type, is_nullable
+              FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'transport_trips'
+              ORDER BY ordinal_position`;
+            const counts = await prisma.$queryRaw`SELECT COUNT(*)::int AS row_count FROM public.transport_trips`;
+            console.log(JSON.stringify({ columns, rowCount: counts[0]?.row_count ?? 0 }, null, 2));
+          })().catch((error) => { console.error(error); process.exitCode = 1; })
+            .finally(() => prisma.$disconnect());
+          NODE
+
+          echo "## 4.55 transport_boarding_events schema (column names and row count only)"
+          sudo docker exec -i "$backend" node - <<'NODE'
+          const { PrismaClient } = require('@prisma/client');
+          const prisma = new PrismaClient();
+          (async () => {
+            const columns = await prisma.$queryRawUnsafe(`
+              SELECT column_name, data_type, is_nullable
+              FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'transport_boarding_events'
+              ORDER BY ordinal_position
+            `);
+            const rows = await prisma.$queryRawUnsafe(`
+              SELECT to_regclass('public.transport_boarding_events') IS NOT NULL AS table_exists,
+                     CASE WHEN to_regclass('public.transport_boarding_events') IS NOT NULL
+                       THEN (SELECT count(*)::int FROM public.transport_boarding_events)
+                       ELSE 0 END AS row_count
+            `);
+            console.log(JSON.stringify({ columns, ...rows[0] }, null, 2));
+          })().catch((error) => { console.error(error.message); process.exitCode = 1; })
+            .finally(() => prisma.$disconnect());
+          NODE
+
+          echo "## 4.6 Driver today query (read-only Prisma reproduction)"
+          sudo docker exec -i "$backend" node - <<'NODE'
+          const { PrismaClient } = require('@prisma/client');
+          const prisma = new PrismaClient();
+          const summarize = (error) => ({
+            name: error?.name,
+            code: error?.code,
+            message: error?.message,
+            meta: error?.meta,
+          });
+          (async () => {
+            const drivers = await prisma.transportVehicle.findMany({
+              where: { archived: false, driverId: { not: null } },
+              select: { id: true, driverId: true },
+            });
+            console.log(`Linked driver vehicles: ${drivers.length}`);
+            const date = new Date();
+            const dateUtc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+            for (const [index, vehicle] of drivers.entries()) {
+              const or = [{ driverUserId: vehicle.driverId }];
+              or.push({ driverUserId: null, vehicleId: vehicle.id });
+              or.push({ driverUserId: null, route: { vehicleId: vehicle.id } });
+              try {
+                const trips = await prisma.transportTrip.findMany({
+                  where: { archived: false, date: dateUtc, OR: or },
+                  include: {
+                    route: { include: { vehicle: true } },
+                    vehicle: true,
+                    _count: { select: { boardingEvents: true } },
+                  },
+                  orderBy: [{ direction: 'asc' }, { createdAt: 'asc' }],
+                });
+                console.log(`Vehicle ${index + 1}: trip query succeeded (${trips.length} trips)`);
+                for (const trip of trips) {
+                  try {
+                    const assignments = await prisma.transportAssignment.findMany({
+                      where: { routeId: trip.routeId, passengerType: 'LEARNER', archived: false },
+                      select: { passengerId: true, pickupPoint: true, dropoffPoint: true },
+                    });
+                    const learners = await prisma.learner.findMany({
+                      where: { id: { in: assignments.map((a) => a.passengerId) }, archived: false },
+                      select: {
+                        id: true, firstName: true, lastName: true, admissionNumber: true,
+                        grade: true, stream: true, primaryContactPhone: true, guardianPhone: true,
+                      },
+                      orderBy: [{ grade: 'asc' }, { lastName: 'asc' }],
+                    });
+                    await prisma.transportBoardingEvent.findMany({
+                      where: { tripId: trip.id }, orderBy: { recordedAt: 'desc' },
+                    });
+                    console.log(`  Manifest query succeeded (${learners.length} assigned learners)`);
+                  } catch (error) {
+                    console.log('  Manifest query failed:', JSON.stringify(summarize(error)));
+                  }
+                }
+              } catch (error) {
+                console.log(`Vehicle ${index + 1}: trip query failed:`, JSON.stringify(summarize(error)));
+              }
+            }
+          })().catch((error) => { console.error(JSON.stringify(summarize(error))); process.exitCode = 1; })
+            .finally(() => prisma.$disconnect());
+          NODE
+
           echo "## 5. Recent logs (since ${SINCE}, last ${LOG_LINES} lines)"
           sudo docker logs "$backend" --since "$SINCE" --timestamps 2>&1 | tail -n "$LOG_LINES"
 

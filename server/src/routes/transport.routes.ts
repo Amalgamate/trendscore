@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { transportController } from '../controllers/transport.controller';
 import { authenticate } from '../middleware/auth.middleware';
-import { auditLog, requirePermission } from '../middleware/permissions.middleware';
+import { auditLog, requirePermission, requireAnyPermission } from '../middleware/permissions.middleware';
 
 const router = Router();
+const TRANSPORT_READ = requireAnyPermission(['MANAGE_TRANSPORT_TRIPS', 'VIEW_TRANSPORT_TRIPS']);
 
 // Base PATH: /api/transport
 router.use(authenticate);
@@ -11,6 +12,7 @@ router.use(authenticate);
 // ── Summary / Stats ─────────────────────────────────────────────────────────
 router.get('/summary', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportController.getSummary.bind(transportController));
 router.get('/reports', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportController.getReports.bind(transportController));
+router.get('/gps/live', TRANSPORT_READ, transportController.getLiveDriverLocations.bind(transportController));
 
 // ── Fee Roster & Invoicing ──────────────────────────────────────────────────
 router.get('/fee-roster', requirePermission('FEE_MANAGEMENT'), transportController.getFeeRoster.bind(transportController));
@@ -22,6 +24,15 @@ router.get('/vehicles', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportCo
 router.post('/vehicles', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('CREATE_TRANSPORT_VEHICLE'), transportController.createVehicle);
 router.patch('/vehicles/:id', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('UPDATE_TRANSPORT_VEHICLE'), transportController.updateVehicle);
 router.delete('/vehicles/:id', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('DELETE_TRANSPORT_VEHICLE'), transportController.deleteVehicle);
+
+/**
+ * Assign / reassign / unassign the driver who operates a vehicle.
+ *
+ * A dedicated verb rather than a field on the generic update: the admin UI needs
+ * a "pick a driver from the staff list" action that carries no other changes, and
+ * keeping it separate means the tri-state logic in updateVehicle stays obvious.
+ */
+router.patch('/vehicles/:id/driver', transportController.assignVehicleDriver.bind(transportController));
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 router.get('/routes', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportController.getRoutes);
