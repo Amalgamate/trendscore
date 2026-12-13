@@ -82,13 +82,31 @@ export async function ensureSuperAdmin() {
                 { createdAt: 'desc' },
             ],
         });
-        if (applicationId && existingActiveSchool?.provisioningApplicationId
-            && existingActiveSchool.provisioningApplicationId !== applicationId) {
+        // A tenant is a whole database, so it only ever gets ONE school row.
+        // Never derive "no school yet" from existingActiveSchool alone: a tenant
+        // whose real row is inactive or archived would then have a second, empty
+        // school created beside it on every boot. Two active rows make the
+        // driver-app code resolver ambiguous (it requires exactly one) and split
+        // the admin's "current school" from the row the data actually uses.
+        const existingSchool = existingActiveSchool ?? await prisma.school.findFirst({
+            where: { archived: false },
+            orderBy: [
+                { updatedAt: 'desc' },
+                { createdAt: 'desc' },
+            ],
+        }) ?? await prisma.school.findFirst({
+            orderBy: [
+                { updatedAt: 'desc' },
+                { createdAt: 'desc' },
+            ],
+        });
+        if (applicationId && existingSchool?.provisioningApplicationId
+            && existingSchool.provisioningApplicationId !== applicationId) {
             throw new Error('This tenant is already linked to a different application');
         }
         const issueApplicationActivation = Boolean(
             applicationId && activationToken
-            && existingActiveSchool?.provisioningApplicationId !== applicationId,
+            && existingSchool?.provisioningApplicationId !== applicationId,
         );
 
         const hashRounds = process.env.NODE_ENV === 'production' ? 12 : 10;
@@ -175,10 +193,31 @@ export async function ensureSuperAdmin() {
                 console.log(`✅ Shared school code configured: ${schoolCode}`);
             }
             console.log(`✅ School context ready: ${activeSchool.id} (${activeSchool.name})`);
+        } else if (existingSchool) {
+            // This tenant already has a school row — it is just not active or is
+            // archived. Revive THAT row rather than inserting a second one, and
+            // never rename it: the row already carries the real school's identity
+            // and every child table points at its id.
+            await prisma.school.update({
+                where: { id: existingSchool.id },
+                data: {
+                    active: true,
+                    status: 'ACTIVE',
+                    archived: false,
+                    archivedAt: null,
+                    archivedBy: null,
+                    ...(validSchoolCode && !existingSchool.schoolCode ? { schoolCode } : {}),
+                },
+            });
+            activeSchool = { ...existingSchool, active: true, status: 'ACTIVE', archived: false };
+            console.log(`✅ School context revived: ${existingSchool.id} (${existingSchool.name})`);
         } else {
-            activeSchool = await prisma.school.upsert({
-                where: { id: schoolCode },
-                create: {
+            // Truly empty tenant — every lookup above returned nothing. Create the
+            // single row this database will ever have. Deliberately not an upsert
+            // on id: the old one keyed on id === schoolCode and would insert a
+            // second active row beside a school whose id happened to differ.
+            activeSchool = await prisma.school.create({
+                data: {
                     id: schoolCode,
                     name: schoolName,
                     ...(validSchoolCode ? { schoolCode } : {}),
@@ -186,14 +225,8 @@ export async function ensureSuperAdmin() {
                     status: 'ACTIVE',
                     archived: false,
                 },
-                update: {
-                    name: schoolName,
-                    active: true,
-                    status: 'ACTIVE',
-                    archived: false,
-                },
             });
-            console.log(`✅ School context ready: ${schoolCode} (${schoolName})`);
+            console.log(`✅ School context created: ${schoolCode} (${schoolName})`);
         }
 
         if (applicationId) {
