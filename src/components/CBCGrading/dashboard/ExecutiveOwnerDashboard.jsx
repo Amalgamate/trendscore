@@ -1,25 +1,33 @@
+/**
+ * Executive Owner Dashboard
+ *
+ * The owner's landing screen: one read of the school, then a route into the
+ * detail. The question this page answers is "is anything wrong today", not
+ * "show me every number" — so it leads with a verdict, then the four numbers
+ * that justify it, then the modules.
+ *
+ * Data contract is unchanged: everything here comes from a single
+ * `dashboardAPI.getAdminMetrics('term')` call plus the transport summary and
+ * reports. No new endpoints were introduced for this redesign.
+ *
+ * Styling follows the shared design system (`toolbar-card`, `surface-panel`,
+ * `text-*` scale, `--brand-*` tokens) rather than the previous ad-hoc
+ * palette, so this page sits alongside Fees and the rest of the console.
+ */
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   BarChart2,
-  Bookmark,
-  BookOpen,
-  Briefcase,
   Bus,
-  Calendar,
+  CalendarDays,
   ChevronRight,
   CircleDollarSign,
-  ClipboardList,
-  Clock,
   GraduationCap,
-  Home,
   Lightbulb,
-  Package,
-  Settings,
-  TrendingDown,
-  TrendingUp,
-  UserPlus,
+  RefreshCw,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -41,67 +49,39 @@ import { hasPageAccess } from '../utils/appAccess';
 import StaffPopup from './widgets/StaffPopup';
 import SchoolPulseCard from './widgets/SchoolPulseCard';
 
-
-const moduleToneMap = {
-  fees: {
-    border: 'border-green-500',
-    lightBg: 'bg-green-50/70',
-    footerBg: 'bg-green-100/50',
-    solidBg: 'bg-green-600',
-    text: 'text-green-800',
-  },
-  assessment: {
-    border: 'border-blue-500',
-    lightBg: 'bg-blue-50/70',
-    footerBg: 'bg-blue-100/50',
-    solidBg: 'bg-blue-600',
-    text: 'text-blue-800',
-  },
-  attendance: {
-    border: 'border-purple-500',
-    lightBg: 'bg-purple-50/70',
-    footerBg: 'bg-purple-100/50',
-    solidBg: 'bg-purple-600',
-    text: 'text-purple-800',
-  },
-  expenses: {
-    border: 'border-red-500',
-    lightBg: 'bg-red-50/70',
-    footerBg: 'bg-red-100/50',
-    solidBg: 'bg-red-600',
-    text: 'text-red-800',
-  },
-  transport: {
-    border: 'border-orange-400',
-    lightBg: 'bg-orange-50/70',
-    footerBg: 'bg-orange-100/50',
-    solidBg: 'bg-orange-500',
-    text: 'text-orange-800',
-  },
-  health: {
-    border: 'border-teal-500',
-    lightBg: 'bg-teal-50/70',
-    footerBg: 'bg-teal-100/50',
-    solidBg: 'bg-teal-600',
-    text: 'text-teal-800',
-  },
-};
+// ── Formatting ───────────────────────────────────────────────────────────────
 
 const currency = (value) => `KES ${Math.round(Number(value || 0)).toLocaleString()}`;
+const compact = (value) => {
+  const n = Number(value || 0);
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (Math.abs(n) >= 10_000) return `${Math.round(n / 1_000)}K`;
+  return Math.round(n).toLocaleString();
+};
 const integer = (value) => Math.round(Number(value || 0)).toLocaleString();
 const percent = (value) => `${Math.round(Number(value || 0))}%`;
 const decimal = (value) => Number(value || 0).toFixed(1);
 const safeArray = (value) => (Array.isArray(value) ? value : []);
+const clampScore = (value) => Math.max(0, Math.min(100, Math.round(Number(value || 0))));
+
+/**
+ * Score tone reads on a light surface, so it returns text colours only.
+ * The band thresholds (80 / 60) are the same ones the previous dashboard used —
+ * changing them would silently re-grade every school on the platform.
+ */
+const scoreTone = (score) => {
+  if (score >= 80) return { text: 'text-emerald-700', bar: 'bg-emerald-500', label: 'Healthy' };
+  if (score >= 60) return { text: 'text-amber-700', bar: 'bg-amber-500', label: 'Watch' };
+  return { text: 'text-rose-700', bar: 'bg-rose-500', label: 'Act now' };
+};
 
 const getGreeting = () => {
   const h = new Date().getHours();
-  if (h >= 5 && h < 9)   return { salutation: '🌅 Rise & shine', subtitle: 'A fresh day is here — your school is ready for you.' };
-  if (h >= 9 && h < 12)  return { salutation: '☀️ Good morning', subtitle: 'Hope your morning is off to a great start. Here\'s your school at a glance.' };
-  if (h >= 12 && h < 14) return { salutation: '🌞 Good afternoon', subtitle: 'Hope lunch is treating you well. Here\'s where things stand today.' };
-  if (h >= 14 && h < 17) return { salutation: '🌤 Good afternoon', subtitle: 'The day is in full swing — check in on how things are going.' };
-  if (h >= 17 && h < 20) return { salutation: '🌆 Good evening', subtitle: 'The school day is winding down. Here\'s your end-of-day overview.' };
-  if (h >= 20 && h < 23) return { salutation: '🌙 Good evening', subtitle: 'Burning the midnight oil? Here\'s a quick look before you sign off.' };
-  return { salutation: '🌟 Hello', subtitle: 'Working late? Your school data is always here for you.' };
+  if (h >= 5 && h < 9) return 'Rise and shine';
+  if (h >= 9 && h < 12) return 'Good morning';
+  if (h >= 12 && h < 17) return 'Good afternoon';
+  if (h >= 17 && h < 23) return 'Good evening';
+  return 'Working late';
 };
 
 const getDisplayName = (user, fallback = 'Administrator') => {
@@ -109,65 +89,83 @@ const getDisplayName = (user, fallback = 'Administrator') => {
   return String(raw).trim().split(' ')[0] || fallback;
 };
 
-const clampScore = (value) => Math.max(0, Math.min(100, Math.round(Number(value || 0))));
+// ── Small presentational pieces ──────────────────────────────────────────────
 
-const getScoreTone = (score) => {
-  if (score >= 80) return 'text-emerald-600';
-  if (score >= 60) return 'text-amber-600';
-  return 'text-rose-600';
-};
-
-const getScoreRing = (score) => {
-  if (score >= 80) return 'from-emerald-500 to-emerald-300';
-  if (score >= 60) return 'from-amber-500 to-yellow-300';
-  return 'from-rose-500 to-rose-300';
-};
-
-const DashboardMetric = ({ label, value, note, trend, bgClass, icon: Icon }) => (
-  <div className={`p-5 md:p-6 ${bgClass} text-white shadow-sm flex flex-col justify-center min-h-[110px]`}>
-    <div className="flex items-center gap-4">
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-white/20 bg-white/10 rounded-xl">
-        <Icon size={24} className="text-white/90" />
-      </div>
-      <div>
-        <p className="text-[10px] font-bold uppercase tracking-widest text-white/80">{label}</p>
-        <div className="mt-1.5 flex items-center gap-3">
-          <p className="text-2xl md:text-3xl font-bold leading-tight">{value}</p>
-          {trend ? (
-            <span className="border border-white/20 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider rounded">
-              {trend}
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-1 text-[11px] text-white/70">{note}</p>
+const SectionHeading = ({ icon: Icon, title, note, action }) => (
+  <div className="mb-3 flex items-end justify-between gap-3">
+    <div className="flex min-w-0 items-center gap-2">
+      {Icon && (
+        <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
+          <Icon size={14} strokeWidth={2} />
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="truncate text-body font-medium text-gray-900">{title}</p>
+        {note && <p className="text-caption text-gray-500">{note}</p>}
       </div>
     </div>
+    {action}
   </div>
 );
 
-const SummaryValue = ({ label, value }) => (
-  <div className="rounded-xl bg-slate-50 px-3 py-2">
-    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">{label}</p>
-    <p className="mt-1 text-sm font-semibold text-slate-900">{value}</p>
+/**
+ * The four headline numbers.
+ *
+ * These were previously hidden behind `{false && (...)}` and styled as solid
+ * brand-coloured slabs. They are the reason an owner opens the dashboard, so
+ * they are back — but on a light surface, because four saturated blocks in a
+ * row outshout everything below them and make the module cards unreadable by
+ * comparison.
+ */
+const MetricCard = ({ label, value, note, icon: Icon, tone = 'neutral' }) => {
+  const accent = {
+    neutral: 'text-slate-500',
+    good: 'text-emerald-600',
+    warn: 'text-amber-600',
+    bad: 'text-rose-600',
+  }[tone];
+
+  return (
+    <div className="surface-panel px-4 py-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+        <Icon size={15} strokeWidth={1.9} className={`flex-shrink-0 ${accent}`} />
+      </div>
+      <p className="mt-1.5 text-heading font-semibold leading-none tabular-nums text-gray-900">
+        {value}
+      </p>
+      {note && <p className="mt-1.5 text-caption leading-snug text-gray-500">{note}</p>}
+    </div>
+  );
+};
+
+const MiniStat = ({ label, value, tone }) => (
+  <div className="min-w-0">
+    <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+    <p className={`mt-0.5 text-body font-medium tabular-nums ${tone || 'text-gray-900'}`}>{value}</p>
   </div>
 );
 
-const DetailList = ({ items, emptyText = 'No records available yet.' }) => {
+const DetailList = ({ items, emptyText = 'Nothing to show yet.' }) => {
   if (!items.length) {
-    return <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-5 text-sm text-slate-500">{emptyText}</div>;
+    return (
+      <div className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-body-sm text-gray-500">
+        {emptyText}
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-slate-100">
       {items.map((item) => (
-        <div key={item.id || item.label} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 px-4 py-3">
+        <div key={item.id || item.label} className="flex items-center justify-between gap-3 py-2.5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-slate-900">{item.label}</p>
-            {item.note ? <p className="mt-1 text-xs text-slate-500">{item.note}</p> : null}
+            <p className="truncate text-body-sm font-medium text-gray-900">{item.label}</p>
+            {item.note && <p className="truncate text-caption text-gray-500">{item.note}</p>}
           </div>
-          <div className="text-right">
-            <p className="text-sm font-semibold text-slate-900">{item.value}</p>
-            {item.meta ? <p className="mt-1 text-[11px] text-slate-500">{item.meta}</p> : null}
+          <div className="flex-shrink-0 text-right">
+            <p className="text-body-sm font-medium tabular-nums text-gray-900">{item.value}</p>
+            {item.meta && <p className="text-caption text-gray-500">{item.meta}</p>}
           </div>
         </div>
       ))}
@@ -175,164 +173,118 @@ const DetailList = ({ items, emptyText = 'No records available yet.' }) => {
   );
 };
 
-const ChartCard = ({ title, subtitle, children }) => (
-  <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-    <div className="mb-4">
-      <p className="text-sm font-semibold text-slate-900">{title}</p>
-      {subtitle ? <p className="mt-1 text-xs text-slate-500">{subtitle}</p> : null}
-    </div>
-    <div className="h-64">{children}</div>
+const ChartFrame = ({ title, subtitle, height = 'h-56', children }) => (
+  <div className="surface-panel p-4">
+    <p className="text-body-sm font-medium text-gray-900">{title}</p>
+    {subtitle && <p className="mt-0.5 text-caption text-gray-500">{subtitle}</p>}
+    <div className={`mt-3 ${height}`}>{children}</div>
   </div>
 );
 
-const ExecutiveModuleCard = ({
-  module,
-  open,
-  onToggle,
-  expandedContent,
-  outstandingByGrade = [],
-  currency = (v) => `KES ${v}`,
-  wrapperClassName = '',
-}) => {
+// ── Module card ──────────────────────────────────────────────────────────────
+
+/**
+ * A module card is a summary you can open, not a card that navigates away.
+ * Opening floats it to full width so the charts have room; the "Open module"
+ * button in the expanded body is the navigation.
+ */
+const ModuleCard = ({ module, open, onToggle, onNavigate, expandedContent, className = '' }) => {
   const Icon = module.icon;
-  const tone = moduleToneMap[module.id] || moduleToneMap.health;
+  const tone = module.tone;
 
   return (
-    <div
-      className={`rounded-2xl border ${tone.border} bg-white flex flex-col overflow-hidden transition-all duration-500 ${open ? 'shadow-lg' : 'shadow-sm'} ${wrapperClassName}`}
-    >
-      {/* Header Button */}
+    <div className={`surface-panel flex flex-col overflow-hidden ${className}`}>
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full text-left flex items-stretch justify-between focus:outline-none transition-colors hover:opacity-95 border-b border-slate-100 ${tone.lightBg}`}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand-primary)]/30"
       >
-        <div className="flex items-center">
-          <div className={`flex h-14 w-16 items-center justify-center rounded-br-[20px] ${tone.solidBg} text-white`}>
-            <Icon size={24} strokeWidth={2.5} />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${tone.bg} ${tone.text}`}>
+            <Icon size={16} strokeWidth={2} />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-body font-medium text-gray-900">{module.title}</p>
+            <p className="truncate text-caption text-gray-500">{module.caption}</p>
           </div>
-          <p className="ml-4 text-base font-bold text-slate-800">{module.title}</p>
         </div>
-        <div className="pr-4 flex items-center">
-          <ChevronRight size={18} className={`text-slate-600 transition-transform duration-300 ${open ? 'rotate-90' : ''}`} />
-        </div>
+        <ChevronRight
+          size={16}
+          className={`flex-shrink-0 text-slate-400 transition-transform duration-300 ${open ? 'rotate-90' : ''}`}
+        />
       </button>
 
-      {/* Card Body - Middle Content */}
-      <div className="bg-white p-5 flex-grow flex flex-col justify-center">
-        {module.id === 'health' ? (
-          <div className="space-y-3 w-full">
-            {module.summary.map((item, idx) => (
-              <div key={idx} className="flex items-start gap-2.5">
-                <div className={`mt-1.5 h-1.5 w-1.5 rounded-full ${tone.solidBg} shrink-0`}></div>
-                <p className="text-xs font-medium text-slate-600 leading-relaxed">{item.text}</p>
-              </div>
-            ))}
-          </div>
+      <div className="flex-1 border-t border-slate-100 px-4 py-3">
+        {module.insight ? (
+          <p className="text-body-sm leading-relaxed text-gray-600">{module.insight}</p>
         ) : (
-          <div className="flex items-start justify-between divide-x divide-slate-100 w-full">
-            {module.summary.map((item, idx) => (
-              <div
-                key={item.label}
-                className={`flex-1 px-2 flex flex-col items-center text-center ${idx === 0 ? 'pl-0' : ''} ${idx === module.summary.length - 1 ? 'pr-0' : ''}`}
-              >
-                <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">{item.label}</p>
-                <p className="text-sm font-bold text-slate-800">{item.value.replace('KES', 'KSh')}</p>
-                {item.trend && (
-                  <div
-                    className={`flex items-center gap-0.5 text-xs font-bold mt-1 ${
-                      item.trendDir === 'down' ? 'text-rose-600' : item.trendDir === 'neutral' ? 'text-slate-400' : 'text-emerald-600'
-                    }`}
-                  >
-                    {item.trendDir === 'down' ? (
-                      <TrendingDown size={12} strokeWidth={2.5} />
-                    ) : item.trendDir === 'up' ? (
-                      <TrendingUp size={12} strokeWidth={2.5} />
-                    ) : (
-                      ''
-                    )}
-                    <span>{item.trend}</span>
-                  </div>
-                )}
-                {item.progress && (
-                  <div className="w-full flex items-center justify-center mt-1.5">
-                    <div className="h-1.5 w-full max-w-[64px] bg-slate-100 rounded-full overflow-hidden flex">
-                      <div className={`h-full ${tone.solidBg}`} style={{ width: item.progress }}></div>
-                    </div>
-                  </div>
-                )}
-                {item.chart && (
-                  <div className="flex items-center justify-center text-emerald-600 mt-1">
-                    <TrendingUp size={18} strokeWidth={2.5} />
-                  </div>
-                )}
-              </div>
+          <div className="grid grid-cols-3 gap-2">
+            {module.summary.map((item) => (
+              <MiniStat key={item.label} label={item.label} value={item.value} tone={item.tone} />
             ))}
           </div>
         )}
       </div>
 
-      {/* Footer Toggle Button */}
-      <button
-        type="button"
-        onClick={onToggle}
-        className={`flex items-center justify-between w-full px-5 py-2.5 border-t border-slate-100 ${tone.footerBg} focus:outline-none transition-colors hover:opacity-90`}
-      >
-        <p className={`text-xs font-semibold ${tone.text}`}>
-          {open ? 'Hide detailed analytics' : 'Click to expand for detailed analytics'}
-        </p>
-        <ChevronRight size={14} className={`transition-transform duration-300 ${tone.text} ${open ? '-rotate-90' : ''}`} />
-      </button>
-
-      {/* Expanded Content Section */}
       {open && (
-        <div className="border-t border-slate-200 bg-slate-50/30 p-5">
+        <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-4">
           {expandedContent}
+          {module.path && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate(module.path)}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-body-sm font-medium text-gray-700 transition hover:bg-gray-50"
+            >
+              Open {module.title}
+              <ArrowRight size={14} />
+            </button>
+          )}
         </div>
       )}
     </div>
   );
 };
 
-const ExecutiveMobileModuleCard = ({ module, onNavigate }) => {
+const MobileModuleRow = ({ module, onNavigate }) => {
   const Icon = module.icon;
-  const tone = moduleToneMap[module.id] || moduleToneMap.health;
-  const canNavigate = Boolean(module.path && onNavigate);
-
-  const content = (
-    <>
-      <div className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-r-[26px] ${tone.solidBg} text-white shadow-sm`}>
-        <Icon size={25} strokeWidth={2.5} />
-      </div>
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4">
-        <p className="truncate text-[14px] font-black text-slate-900">{module.title}</p>
-        {canNavigate ? <ChevronRight size={18} className="shrink-0 text-slate-500" /> : null}
-      </div>
-    </>
-  );
-
-  const className = `flex min-h-[68px] w-full overflow-hidden rounded-2xl border ${tone.border} ${tone.lightBg} text-left shadow-sm transition active:scale-[0.99]`;
-
-  if (!canNavigate) {
-    return <div className={className}>{content}</div>;
-  }
+  const tone = module.tone;
 
   return (
     <button
       type="button"
-      onClick={() => onNavigate(module.path)}
-      className={`${className} focus:outline-none focus:ring-2 focus:ring-blue-500/30`}
-      aria-label={`Open ${module.title}`}
+      onClick={() => module.path && onNavigate?.(module.path)}
+      className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left shadow-sm transition active:scale-[0.99]"
     >
-      {content}
+      <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${tone.bg} ${tone.text}`}>
+        <Icon size={17} strokeWidth={2} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-body-sm font-medium text-gray-900">{module.title}</p>
+        <p className="truncate text-caption text-gray-500">
+          {module.insight || module.summary?.[0]?.value || ''}
+        </p>
+      </div>
+      <ChevronRight size={16} className="flex-shrink-0 text-slate-400" />
     </button>
   );
 };
 
+// ── Dashboard ────────────────────────────────────────────────────────────────
+
+const TONE = {
+  fees: { bg: 'bg-emerald-50', text: 'text-emerald-700' },
+  assessment: { bg: 'bg-blue-50', text: 'text-blue-700' },
+  attendance: { bg: 'bg-violet-50', text: 'text-violet-700' },
+  expenses: { bg: 'bg-rose-50', text: 'text-rose-700' },
+  transport: { bg: 'bg-orange-50', text: 'text-orange-700' },
+  health: { bg: 'bg-teal-50', text: 'text-teal-700' },
+};
 
 const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'desktop' }) => {
   const { activeSlugs } = useModuleAccess();
   const accessUser = useMemo(() => ({ ...(user || {}), enabledApps: activeSlugs }), [activeSlugs, user]);
+
   const [dashboard, setDashboard] = useState(null);
   const [transportSummary, setTransportSummary] = useState(null);
   const [transportReports, setTransportReports] = useState(null);
@@ -341,9 +293,9 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
   const [activeModule, setActiveModule] = useState('');
   const [tutorsPopup, setTutorsPopup] = useState({ open: false, statusFilter: 'PRESENT', title: 'Present Tutors Today' });
   const moduleSectionRef = useRef(null);
-  const isMobile = mode === 'mobile';
 
-  const { salutation, subtitle: greetingSubtitle } = getGreeting();
+  const isMobile = mode === 'mobile';
+  const greeting = getGreeting();
   const displayName = getDisplayName(user);
 
   useEffect(() => {
@@ -385,6 +337,7 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
     };
   }, []);
 
+  // ── Derived data ──────────────────────────────────────────────────────────
   const stats = dashboard?.stats || {};
   const financials = dashboard?.financials || {};
   const expensesSummary = financials.expensesSummary || {};
@@ -394,7 +347,6 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
   const attendanceTrend = safeArray(dashboard?.attendanceTrend);
   const topClasses = safeArray(dashboard?.topPerformingClasses);
   const subjectProficiency = safeArray(dashboard?.distributions?.subjectProficiency);
-  const recentPayments = safeArray(financials.recentPayments);
   const outstandingByGrade = safeArray(financials.streamBreakdown);
   const recentExpenses = safeArray(expensesSummary.recent);
   const expenseCategories = safeArray(expensesSummary.byCategory);
@@ -403,12 +355,13 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
 
   const totalExpenses = Number(financials.totalExpenses || 0);
   const feeCollected = Number(stats.feeCollected || 0);
+  const feePending = Number(stats.feePending || 0);
   const budgetUsagePct = feeCollected > 0 ? (totalExpenses / feeCollected) * 100 : 0;
 
   const collectionRate = useMemo(() => {
-    const total = Number(stats.feeCollected || 0) + Number(stats.feePending || 0);
-    return total > 0 ? (Number(stats.feeCollected || 0) / total) * 100 : 0;
-  }, [stats.feeCollected, stats.feePending]);
+    const total = feeCollected + feePending;
+    return total > 0 ? (feeCollected / total) * 100 : 0;
+  }, [feeCollected, feePending]);
 
   const assessmentCoverage = useMemo(() => {
     const breakdown = safeArray(dashboard?.unAssessedBreakdown);
@@ -428,558 +381,570 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
   const attendanceScore = clampScore((attendanceRate * 0.7) + (Number(stats.teacherAttendanceRate || 0) * 0.3));
   const schoolHealthScore = clampScore((financeScore * 0.35) + (academicsScore * 0.25) + (attendanceScore * 0.2) + (operationsScore * 0.2));
 
-  const riskAlerts = [
-    Number(stats.feePending || 0) > 0 ? { label: 'Outstanding fees need follow-up', value: currency(stats.feePending) } : null,
-    Number(stats.atRiskStudents || 0) > 0 ? { label: 'At-risk learners flagged', value: integer(stats.atRiskStudents) } : null,
-    Number(expensesSummary.pendingBills?.count || 0) > 0 ? { label: 'Pending bills awaiting settlement', value: integer(expensesSummary.pendingBills?.count) } : null,
-    Number(transportSummary?.overCapacityRoutes?.length || 0) > 0 ? { label: 'Transport capacity alerts', value: integer(transportSummary.overCapacityRoutes.length) } : null,
-  ].filter(Boolean);
+  const assessmentTrendDir = String(stats.assessmentTrend || '').startsWith('+')
+    ? 'up'
+    : String(stats.assessmentTrend || '').startsWith('-')
+      ? 'down'
+      : 'neutral';
 
-  const weakestSubjects = [...subjectProficiency]
-    .sort((a, b) => Number(b.be || 0) - Number(a.be || 0))
-    .slice(0, 4);
-
-  const topRoutes = [...routeUtilisation]
-    .sort((a, b) => Number(b.fillPct || 0) - Number(a.fillPct || 0))
-    .slice(0, 5);
-
-  // Derive live trend labels
-  const assessmentTrendDir = String(stats.assessmentTrend || '').startsWith('+') ? 'up' : String(stats.assessmentTrend || '').startsWith('-') ? 'down' : 'neutral';
   const totalTransportStudents = Number(transportFleet.totalStudents || transportSummary?.transportStudentCount || 0);
   const totalRoutes = Number(transportFleet.totalRoutes || transportSummary?.routeCount || 0);
 
-  const collapsedModules = useMemo(() => [
-    {
-      id: 'fees',
-      app: 'fee-management',
-      path: 'fees-overview',
-      title: 'Fees',
-      icon: CircleDollarSign,
-      summary: [
-        { label: 'Total Collected', value: currency(feeCollected), trend: `${Math.round(collectionRate)}%`, trendDir: 'up' },
-        { label: 'Outstanding', value: currency(stats.feePending), trend: percent(100 - collectionRate), trendDir: 'down' },
-        { label: 'Collection Rate', value: percent(collectionRate), trendDir: collectionRate >= 80 ? 'up' : 'down' },
-      ],
-    },
-    {
-      id: 'assessment',
-      app: 'gradebook',
-      path: 'assess-mobile-dashboard',
-      title: 'Assessment',
-      icon: BarChart2,
-      summary: [
-        { label: 'Average Score', value: `${decimal(averageAssessmentScore)}%`, trend: stats.assessmentTrend || '—', trendDir: assessmentTrendDir },
-        { label: 'Coverage', value: percent(assessmentCoverage), progress: `${Math.min(100, assessmentCoverage)}%` },
-        { label: 'Classes Assessed', value: integer(stats.totalAssessedClasses), trendDir: 'neutral' },
-      ],
-    },
-    {
-      id: 'attendance',
-      app: 'attendance',
-      path: 'attendance-daily',
-      title: 'Attendance',
-      icon: Users,
-      summary: [
-        { label: "Today's Rate", value: percent(attendanceRate), trend: `${integer(stats.presentToday)} present`, trendDir: attendanceRate >= 85 ? 'up' : 'down' },
-        { label: 'Absentees', value: integer(stats.absentToday), trend: `${integer(stats.lateToday || 0)} late`, trendDir: Number(stats.absentToday || 0) > 0 ? 'down' : 'neutral' },
-      ],
-    },
-    {
-      id: 'expenses',
-      app: 'accounting',
-      path: 'accounting-expenses',
-      title: 'Expenses',
-      icon: Wallet,
-      summary: [
-        { label: 'This Month', value: currency(expensesSummary.thisMonth), trendDir: 'neutral' },
-        { label: 'Budget Load', value: percent(budgetUsagePct), progress: `${Math.min(100, budgetUsagePct)}%` },
-        { label: 'Profit Position', value: currency(profitPosition), trendDir: profitPosition >= 0 ? 'up' : 'down' },
-      ],
-    },
-    {
-      id: 'transport',
-      app: 'transport',
-      path: 'hostel-fees',
-      title: 'Transport',
-      icon: Bus,
-      summary: [
-        { label: 'Active Routes', value: integer(totalRoutes), trendDir: 'neutral' },
-        { label: 'Riders', value: integer(totalTransportStudents), trendDir: totalTransportStudents > 0 ? 'up' : 'neutral' },
-      ],
-    },
-    {
-      id: 'health',
-      app: null,
-      title: 'Insights',
-      icon: Lightbulb,
-      summary: [
-        { text: `Fee collection is ${collectionRate >= 80 ? 'on track' : 'below target'} at ${Math.round(collectionRate)}%. ${Number(stats.feePending || 0) > 0 ? `KSh ${Math.round(Number(stats.feePending || 0)).toLocaleString()} still outstanding.` : 'All fees cleared.'}` },
-        { text: `Assessment average is ${decimal(averageAssessmentScore)}% — ${assessmentTrendDir === 'up' ? 'trending upward' : assessmentTrendDir === 'down' ? 'trending downward' : 'stable'}. Coverage: ${Math.round(assessmentCoverage)}%.` },
-        { text: `Attendance today is ${Math.round(attendanceRate)}% (${integer(stats.presentToday)} present, ${integer(stats.absentToday)} absent). Teacher rate: ${Math.round(Number(stats.teacherAttendanceRate || 0))}%.` },
-      ],
-    },
-  ].filter((module) => !module.app || hasPageAccess(accessUser, module.id === 'fees' ? 'fees-overview' : module.id === 'assessment' ? 'assess-mobile-dashboard' : module.id === 'attendance' ? 'attendance-daily' : module.id === 'expenses' ? 'accounting-expenses' : module.id === 'transport' ? 'hostel-fees' : 'dashboard')), [
+  const riskAlerts = useMemo(() => [
+    feePending > 0 ? { label: 'Outstanding fees need follow-up', value: currency(feePending) } : null,
+    Number(stats.atRiskStudents || 0) > 0 ? { label: 'At-risk learners flagged', value: integer(stats.atRiskStudents) } : null,
+    Number(expensesSummary.pendingBills?.count || 0) > 0 ? { label: 'Pending bills awaiting settlement', value: integer(expensesSummary.pendingBills?.count) } : null,
+    Number(transportSummary?.overCapacityRoutes?.length || 0) > 0 ? { label: 'Transport capacity alerts', value: integer(transportSummary.overCapacityRoutes.length) } : null,
+  ].filter(Boolean), [
+    feePending,
+    stats.atRiskStudents,
+    expensesSummary.pendingBills?.count,
+    transportSummary?.overCapacityRoutes?.length,
+  ]);
+
+  const weakestSubjects = useMemo(
+    () => [...subjectProficiency].sort((a, b) => Number(b.be || 0) - Number(a.be || 0)).slice(0, 4),
+    [subjectProficiency],
+  );
+
+  const topRoutes = useMemo(
+    () => [...routeUtilisation].sort((a, b) => Number(b.fillPct || 0) - Number(a.fillPct || 0)).slice(0, 5),
+    [routeUtilisation],
+  );
+
+  /**
+   * The verdict line.
+   *
+   * An owner opening this page wants one sentence before any number. It is
+   * derived entirely from the health score plus the two things that most often
+   * go wrong (collection and attendance), so it never disagrees with the tiles
+   * directly beneath it.
+   */
+  const verdict = useMemo(() => {
+    const bits = [];
+    if (collectionRate < 75 && feePending > 0) {
+      bits.push(`collection is at ${Math.round(collectionRate)}% with ${currency(feePending)} still out`);
+    }
+    if (attendanceRate > 0 && attendanceRate < 85) {
+      bits.push(`attendance slipped to ${Math.round(attendanceRate)}%`);
+    }
+    if (Number(expensesSummary.pendingBills?.count || 0) > 0) {
+      bits.push(`${integer(expensesSummary.pendingBills.count)} bills are unpaid`);
+    }
+
+    if (!bits.length) {
+      return {
+        tone: 'good',
+        headline: 'Nothing needs you right now',
+        detail: `Collection is at ${Math.round(collectionRate)}%, attendance at ${Math.round(attendanceRate)}%, and no bills are outstanding.`,
+      };
+    }
+
+    return {
+      tone: bits.length >= 2 ? 'bad' : 'warn',
+      headline: bits.length >= 2 ? 'Two or three things need a decision' : 'One thing needs a decision',
+      detail: `${bits.join('; ')}.`,
+    };
+  }, [collectionRate, feePending, attendanceRate, expensesSummary.pendingBills?.count]);
+
+  const verdictTone = {
+    good: { box: 'border-emerald-200 bg-emerald-50/70', icon: 'text-emerald-600', head: 'text-emerald-900', body: 'text-emerald-800' },
+    warn: { box: 'border-amber-200 bg-amber-50/70', icon: 'text-amber-600', head: 'text-amber-900', body: 'text-amber-800' },
+    bad: { box: 'border-rose-200 bg-rose-50/70', icon: 'text-rose-600', head: 'text-rose-900', body: 'text-rose-800' },
+  }[verdict.tone];
+
+  // ── Modules ───────────────────────────────────────────────────────────────
+  const modules = useMemo(() => {
+    const all = [
+      {
+        id: 'fees',
+        app: 'fee-management',
+        path: 'fees-overview',
+        title: 'Fees',
+        caption: `${Math.round(collectionRate)}% collected this term`,
+        icon: CircleDollarSign,
+        tone: TONE.fees,
+        summary: [
+          { label: 'Collected', value: compact(feeCollected) },
+          { label: 'Outstanding', value: compact(feePending), tone: feePending > 0 ? 'text-rose-700' : undefined },
+          { label: 'Rate', value: percent(collectionRate) },
+        ],
+      },
+      {
+        id: 'assessment',
+        app: 'gradebook',
+        path: 'assess-mobile-dashboard',
+        title: 'Assessment',
+        caption: `${decimal(averageAssessmentScore)}% average · ${percent(assessmentCoverage)} coverage`,
+        icon: BarChart2,
+        tone: TONE.assessment,
+        summary: [
+          { label: 'Average', value: `${decimal(averageAssessmentScore)}%` },
+          { label: 'Coverage', value: percent(assessmentCoverage) },
+          { label: 'Classes', value: integer(stats.totalAssessedClasses) },
+        ],
+      },
+      {
+        id: 'attendance',
+        app: 'attendance',
+        path: 'attendance-daily',
+        title: 'Attendance',
+        caption: `${percent(attendanceRate)} of learners present today`,
+        icon: Users,
+        tone: TONE.attendance,
+        summary: [
+          { label: 'Rate', value: percent(attendanceRate), tone: attendanceRate >= 85 ? undefined : 'text-amber-700' },
+          { label: 'Present', value: integer(stats.presentToday) },
+          { label: 'Absent', value: integer(stats.absentToday) },
+        ],
+      },
+      {
+        id: 'expenses',
+        app: 'accounting',
+        path: 'accounting-expenses',
+        title: 'Expenses',
+        caption: `${compact(totalExpenses)} this term · ${percent(budgetUsagePct)} of revenue`,
+        icon: Wallet,
+        tone: TONE.expenses,
+        summary: [
+          { label: 'Term', value: compact(totalExpenses) },
+          { label: 'Budget load', value: percent(budgetUsagePct) },
+          { label: 'Profit', value: compact(profitPosition), tone: profitPosition >= 0 ? undefined : 'text-rose-700' },
+        ],
+      },
+      {
+        id: 'transport',
+        app: 'transport',
+        path: 'hostel-fees',
+        title: 'Transport',
+        caption: `${integer(totalRoutes)} routes · ${integer(totalTransportStudents)} riders`,
+        icon: Bus,
+        tone: TONE.transport,
+        summary: [
+          { label: 'Routes', value: integer(totalRoutes) },
+          { label: 'Riders', value: integer(totalTransportStudents) },
+          { label: 'Vehicles', value: integer(transportFleet.totalVehicles || transportSummary?.vehicleCount) },
+        ],
+      },
+      {
+        id: 'health',
+        app: null,
+        title: 'Insights',
+        caption: `Health score ${schoolHealthScore}/100`,
+        icon: Lightbulb,
+        tone: TONE.health,
+        insight: `Fee collection is ${collectionRate >= 80 ? 'on track' : 'below target'} at ${Math.round(collectionRate)}%. Assessment average is ${decimal(averageAssessmentScore)}%, ${assessmentTrendDir === 'up' ? 'trending up' : assessmentTrendDir === 'down' ? 'trending down' : 'holding steady'}. Attendance today is ${Math.round(attendanceRate)}%.`,
+        summary: [],
+      },
+    ];
+
+    const pathFor = {
+      fees: 'fees-overview',
+      assessment: 'assess-mobile-dashboard',
+      attendance: 'attendance-daily',
+      expenses: 'accounting-expenses',
+      transport: 'hostel-fees',
+      health: 'dashboard',
+    };
+
+    return all.filter((module) => !module.app || hasPageAccess(accessUser, pathFor[module.id]));
+  }, [
     accessUser,
     feeCollected,
-    stats.feePending,
+    feePending,
     collectionRate,
     averageAssessmentScore,
-    stats.assessmentTrend,
     assessmentTrendDir,
     assessmentCoverage,
     stats.totalAssessedClasses,
     attendanceRate,
     stats.presentToday,
     stats.absentToday,
-    stats.lateToday,
-    expensesSummary.thisMonth,
+    totalExpenses,
     budgetUsagePct,
     profitPosition,
     totalRoutes,
     totalTransportStudents,
-    stats.teacherAttendanceRate,
+    transportFleet.totalVehicles,
+    transportSummary?.vehicleCount,
+    schoolHealthScore,
   ]);
 
-  // Float the active/open module to the top of the list so it always renders first (full-width)
   const sortedModules = useMemo(() => {
-    if (!activeModule) return collapsedModules;
-    const active = collapsedModules.find((m) => m.id === activeModule);
-    const rest = collapsedModules.filter((m) => m.id !== activeModule);
-    return active ? [active, ...rest] : collapsedModules;
-  }, [activeModule, collapsedModules]);
+    if (!activeModule) return modules;
+    const active = modules.find((m) => m.id === activeModule);
+    const rest = modules.filter((m) => m.id !== activeModule);
+    return active ? [active, ...rest] : modules;
+  }, [activeModule, modules]);
 
+  // ── Expanded bodies ───────────────────────────────────────────────────────
   const feesExpanded = (
-    <div className="space-y-5">
-      {/* Per-grade table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-3">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-slate-700">Fee Breakdown by Grade</p>
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-semibold text-emerald-700 border border-emerald-100">
-            {outstandingByGrade.length} grades
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/60 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                <th className="px-5 py-3">Grade</th>
-                <th className="px-5 py-3 text-right">Target</th>
-                <th className="px-5 py-3 text-right">Collected</th>
-                <th className="px-5 py-3 text-right">Balance</th>
-                <th className="px-5 py-3">Rate</th>
-                <th className="px-5 py-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {outstandingByGrade.length > 0 ? outstandingByGrade.map((row) => {
-                const total = Number(row.collected || 0) + Number(row.bal || 0);
-                const rate  = total > 0 ? (Number(row.collected || 0) / total) * 100 : 0;
-                const hasBal = Number(row.bal || 0) > 0;
-                return (
-                  <tr key={row.grade || row.name} className="group hover:bg-slate-50 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <span className="text-sm font-semibold text-slate-900">{row.name || row.grade}</span>
-                    </td>
-                    <td className="px-5 py-3.5 text-right text-sm font-medium text-slate-600">
-                      {currency(row.target || total)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right text-sm font-semibold text-emerald-700">
-                      {currency(row.collected)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right text-sm font-semibold text-rose-600">
-                      {currency(row.bal)}
-                    </td>
-                    <td className="px-5 py-3.5 min-w-[120px]">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className={`h-full rounded-full transition-all ${rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-400' : 'bg-rose-400'}`}
-                            style={{ width: `${Math.max(3, Math.min(100, rate))}%` }}
-                          />
-                        </div>
-                        <span className="text-[10px] font-bold text-slate-500 w-9 shrink-0">{Math.round(rate)}%</span>
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="border-b border-slate-100 bg-slate-50 text-label font-medium uppercase text-gray-500">
+              <th className="px-4 py-2">Grade</th>
+              <th className="px-4 py-2 text-right">Target</th>
+              <th className="px-4 py-2 text-right">Collected</th>
+              <th className="px-4 py-2 text-right">Balance</th>
+              <th className="px-4 py-2">Rate</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {outstandingByGrade.length > 0 ? outstandingByGrade.map((row) => {
+              const total = Number(row.collected || 0) + Number(row.bal || 0);
+              const rate = total > 0 ? (Number(row.collected || 0) / total) * 100 : 0;
+              return (
+                <tr key={row.grade || row.name} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-2.5 text-body-sm font-medium text-gray-900">{row.name || row.grade}</td>
+                  <td className="px-4 py-2.5 text-right text-body-sm tabular-nums text-gray-600">{currency(row.target || total)}</td>
+                  <td className="px-4 py-2.5 text-right text-body-sm font-medium tabular-nums text-emerald-700">{currency(row.collected)}</td>
+                  <td className={`px-4 py-2.5 text-right text-body-sm font-medium tabular-nums ${Number(row.bal || 0) > 0 ? 'text-rose-700' : 'text-gray-400'}`}>
+                    {currency(row.bal)}
+                  </td>
+                  <td className="min-w-[110px] px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full ${rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-400' : 'bg-rose-400'}`}
+                          style={{ width: `${Math.max(3, Math.min(100, rate))}%` }}
+                        />
                       </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      {hasBal ? (
-                        <button
-                          type="button"
-                          onClick={() => onNavigate && onNavigate('admin-fees')}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-100 active:scale-95"
-                        >
-                          Send Reminder
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-1.5 text-[11px] font-semibold text-emerald-600">
-                          ✓ Cleared
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              }) : (
-                <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-400 italic">
-                    No fee grade breakdown data available yet.
+                      <span className="w-8 flex-shrink-0 text-caption font-medium tabular-nums text-gray-500">{Math.round(rate)}%</span>
+                    </div>
                   </td>
                 </tr>
-              )}
-            </tbody>
-            {outstandingByGrade.length > 0 && (
-              <tfoot className="border-t-2 border-slate-200 bg-slate-50">
-                <tr>
-                  <td className="px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-600">Totals</td>
-                  <td className="px-5 py-3 text-right text-[11px] font-bold text-slate-700">
-                    {currency(outstandingByGrade.reduce((s, r) => s + Number(r.target || (Number(r.collected || 0) + Number(r.bal || 0))), 0))}
-                  </td>
-                  <td className="px-5 py-3 text-right text-[11px] font-bold text-emerald-700">
-                    {currency(outstandingByGrade.reduce((s, r) => s + Number(r.collected || 0), 0))}
-                  </td>
-                  <td className="px-5 py-3 text-right text-[11px] font-bold text-rose-600">
-                    {currency(outstandingByGrade.reduce((s, r) => s + Number(r.bal || 0), 0))}
-                  </td>
-                  <td colSpan={2} className="px-5 py-3" />
-                </tr>
-              </tfoot>
+              );
+            }) : (
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-body-sm text-gray-400">
+                  No grade-level fee breakdown available yet.
+                </td>
+              </tr>
             )}
-          </table>
-        </div>
+          </tbody>
+        </table>
       </div>
     </div>
   );
 
-
   const assessmentExpanded = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <SummaryValue label="Average Score" value={`${decimal(averageAssessmentScore)}%`} />
-        <SummaryValue label="Assessment Trend" value={stats.assessmentTrend || '0%'} />
-        <SummaryValue label="Coverage" value={percent(assessmentCoverage)} />
-        <SummaryValue label="Assessed Classes" value={integer(stats.totalAssessedClasses)} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ['Average', `${decimal(averageAssessmentScore)}%`],
+          ['Trend', stats.assessmentTrend || '—'],
+          ['Coverage', percent(assessmentCoverage)],
+          ['Assessed', integer(stats.totalAssessedClasses)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+            <p className="mt-0.5 text-body font-medium tabular-nums text-gray-900">{value}</p>
+          </div>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <ChartCard title="Performance by Grade" subtitle="Leading grade averages across the current reporting window">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartFrame title="Average by grade" subtitle="Current reporting window">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={topClasses}>
               <CartesianGrid stroke="#e2e8f0" vertical={false} />
               <XAxis dataKey="grade" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={42} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={38} />
               <Tooltip formatter={(value) => `${decimal(value)}%`} />
-              <Bar dataKey="avg" fill="#10b981" radius={[10, 10, 0, 0]} />
+              <Bar dataKey="avg" fill="#2563eb" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
-        </ChartCard>
+        </ChartFrame>
 
-        <div className="grid grid-cols-1 gap-4">
-          <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-            <p className="text-sm font-semibold text-slate-900">Subject Analysis</p>
-            <div className="mt-4 space-y-3">
-              {subjectProficiency.map((subject) => (
-                <div key={subject.area} className="rounded-2xl border border-slate-100 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium text-slate-800">{subject.area}</span>
-                    <span className="text-sm font-semibold text-slate-900">{subject.ee}% strong</span>
-                  </div>
-                  <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div className="bg-emerald-500" style={{ width: `${subject.ee}%` }} />
-                    <div className="bg-amber-400" style={{ width: `${subject.me}%` }} />
-                    <div className="bg-rose-400" style={{ width: `${subject.be}%` }} />
-                  </div>
+        <div className="surface-panel p-4">
+          <p className="text-body-sm font-medium text-gray-900">Subject proficiency</p>
+          <div className="mt-3 space-y-2.5">
+            {subjectProficiency.length === 0 && (
+              <p className="text-body-sm text-gray-500">No assessment data for this term yet.</p>
+            )}
+            {subjectProficiency.map((subject) => (
+              <div key={subject.area}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate text-body-sm text-gray-700">{subject.area}</span>
+                  <span className="flex-shrink-0 text-caption tabular-nums text-gray-500">{subject.ee}% strong</span>
                 </div>
-              ))}
-            </div>
+                <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="bg-emerald-500" style={{ width: `${subject.ee}%` }} />
+                  <div className="bg-amber-400" style={{ width: `${subject.me}%` }} />
+                  <div className="bg-rose-400" style={{ width: `${subject.be}%` }} />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Weak Subjects</p>
-          <div className="mt-4">
-            <DetailList
-              items={weakestSubjects.map((item) => ({
-                id: item.area,
-                label: item.area,
-                value: `${item.be}% below expectation`,
-                meta: `${item.ee}% exceeding`,
-              }))}
-              emptyText="No weak subject pattern detected yet."
-            />
-          </div>
-        </div>
-
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Term Comparison</p>
-          <div className="mt-4 space-y-3">
-            <div className="rounded-2xl bg-emerald-50 p-4">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-600">Current Window</p>
-              <p className="mt-2 text-2xl font-bold text-emerald-700">{decimal(averageAssessmentScore)}%</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Trend</p>
-              <p className="mt-2 text-lg font-semibold text-slate-900">{stats.assessmentTrend || '0%'}</p>
-              <p className="mt-1 text-xs text-slate-500">Based on current vs previous reporting window averages</p>
-            </div>
-          </div>
+      <div className="surface-panel p-4">
+        <p className="text-body-sm font-medium text-gray-900">Weakest subjects</p>
+        <div className="mt-2">
+          <DetailList
+            items={weakestSubjects.map((item) => ({
+              id: item.area,
+              label: item.area,
+              value: `${item.be}% below`,
+              meta: `${item.ee}% exceeding`,
+            }))}
+            emptyText="No weak-subject pattern detected yet."
+          />
         </div>
       </div>
     </div>
   );
 
   const attendanceExpanded = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <SummaryValue label="Today Present" value={integer(stats.presentToday)} />
-        <SummaryValue label="Absentees" value={integer(stats.absentToday)} />
-        <SummaryValue label="Teacher Attendance" value={percent(stats.teacherAttendanceRate)} />
-        <SummaryValue label="Support Staff Attendance" value={percent(stats.staffAttendanceRate)} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ['Present', integer(stats.presentToday)],
+          ['Absent', integer(stats.absentToday)],
+          ['Tutors', percent(stats.teacherAttendanceRate)],
+          ['Support staff', percent(stats.staffAttendanceRate)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+            <p className="mt-0.5 text-body font-medium tabular-nums text-gray-900">{value}</p>
+          </div>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_0.85fr]">
-        <ChartCard title="Attendance Trends" subtitle="Learner attendance trend across recent sessions">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.15fr_0.85fr]">
+        <ChartFrame title="Attendance trend" subtitle="Learner attendance across recent sessions">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={attendanceTrend}>
               <defs>
-                <linearGradient id="attendanceTrend" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.28} />
-                  <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                <linearGradient id="attendanceTrendFill" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.24} />
+                  <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid stroke="#e2e8f0" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={44} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={38} />
               <Tooltip formatter={(value) => `${decimal(value)}%`} />
-              <Area type="monotone" dataKey="attendanceRate" stroke="#8b5cf6" strokeWidth={2} fill="url(#attendanceTrend)" />
+              <Area type="monotone" dataKey="attendanceRate" stroke="#7c3aed" strokeWidth={2} fill="url(#attendanceTrendFill)" />
             </AreaChart>
           </ResponsiveContainer>
-        </ChartCard>
+        </ChartFrame>
 
-        <div className="space-y-4">
-          <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-            <p className="text-sm font-semibold text-slate-900">Staff Attendance</p>
-            <div className="mt-4">
-              <DetailList
-                items={teacherAttendanceByDept.map((item) => ({
-                  id: item.department || item.label,
-                  label: item.department || item.label || 'Department',
-                  value: percent(item.attendanceRate || item.rate || 0),
-                  meta: `${integer(item.present || 0)} present`,
-                }))}
-                emptyText="Department attendance detail is not available yet."
-              />
-            </div>
+        <div className="surface-panel p-4">
+          <p className="text-body-sm font-medium text-gray-900">Staff attendance by department</p>
+          <div className="mt-2">
+            <DetailList
+              items={teacherAttendanceByDept.map((item) => ({
+                id: item.department || item.label,
+                label: item.department || item.label || 'Department',
+                value: percent(item.attendanceRate || item.rate || 0),
+                meta: `${integer(item.present || 0)} present`,
+              }))}
+              emptyText="Department attendance is not available yet."
+            />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Class-by-Class Breakdown</p>
-          <div className="mt-4">
-            <DetailList
-              items={safeArray(dashboard?.distributions?.studentsByGrade).slice(0, 6).map((item) => ({
-                id: item.label,
-                label: item.label,
-                value: `${integer(item.value)} learners`,
-                meta: 'Population context for attendance follow-up',
-              }))}
-              emptyText="Class population data unavailable."
-            />
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+        {[
+          ['Late arrivals', integer(stats.lateToday)],
+          ['Chronic absenteeism signal', integer(stats.atRiskStudents)],
+          ['Upcoming events', integer(upcomingEvents.length)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+            <p className="mt-0.5 text-body font-medium tabular-nums text-gray-900">{value}</p>
           </div>
-        </div>
-
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Operational Notes</p>
-          <div className="mt-4 space-y-3">
-            <SummaryValue label="Late Arrivals" value={integer(stats.lateToday)} />
-            <SummaryValue label="Chronic Absenteeism Signal" value={integer(stats.atRiskStudents)} />
-            <SummaryValue label="Upcoming Events" value={integer(upcomingEvents.length)} />
-          </div>
-        </div>
+        ))}
       </div>
     </div>
   );
 
   const expensesExpanded = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <SummaryValue label="Today" value={currency(expensesSummary.today)} />
-        <SummaryValue label="This Month" value={currency(expensesSummary.thisMonth)} />
-        <SummaryValue label="This Term" value={currency(expensesSummary.thisTerm)} />
-        <SummaryValue label="Pending Bills" value={`${integer(expensesSummary.pendingBills?.count)} · ${currency(expensesSummary.pendingBills?.amount)}`} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ['Today', currency(expensesSummary.today)],
+          ['This month', currency(expensesSummary.thisMonth)],
+          ['This term', currency(expensesSummary.thisTerm)],
+          ['Pending bills', integer(expensesSummary.pendingBills?.count)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+            <p className="mt-0.5 text-body font-medium tabular-nums text-gray-900">{value}</p>
+          </div>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <ChartCard title="Expense Categories" subtitle="Largest spend areas for the current term">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartFrame title="Spend by category" subtitle="Current term">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={expenseCategories}>
               <CartesianGrid stroke="#e2e8f0" vertical={false} />
               <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={64} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={54} />
               <Tooltip formatter={(value) => currency(value)} />
-              <Bar dataKey="amount" fill="#f59e0b" radius={[10, 10, 0, 0]} />
+              <Bar dataKey="amount" fill="#e11d48" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
-        </ChartCard>
+        </ChartFrame>
 
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Budget vs Actual</p>
-          <p className="mt-1 text-xs text-slate-500">Using collected revenue as the current operating benchmark</p>
-          <div className="mt-5 space-y-4">
-            <div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-600">Expense load</span>
-                <span className="font-semibold text-slate-900">{percent(feeCollected > 0 ? (totalExpenses / feeCollected) * 100 : 0)}</span>
-              </div>
-              <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-amber-500"
-                  style={{ width: `${Math.min(100, Math.max(6, feeCollected > 0 ? (totalExpenses / feeCollected) * 100 : 0))}%` }}
-                />
-              </div>
+        <div className="surface-panel p-4">
+          <p className="text-body-sm font-medium text-gray-900">Revenue vs expense load</p>
+          <p className="mt-0.5 text-caption text-gray-500">Collected revenue used as the operating benchmark</p>
+          <div className="mt-4">
+            <div className="flex items-center justify-between text-body-sm">
+              <span className="text-gray-600">Expense load</span>
+              <span className="font-medium tabular-nums text-gray-900">{percent(budgetUsagePct)}</span>
             </div>
-            <SummaryValue label="Profit Position" value={currency(profitPosition)} />
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className={`h-full rounded-full ${budgetUsagePct > 90 ? 'bg-rose-500' : 'bg-amber-500'}`}
+                style={{ width: `${Math.min(100, Math.max(4, budgetUsagePct))}%` }}
+              />
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+            <MiniStat label="Profit position" value={currency(profitPosition)} tone={profitPosition >= 0 ? 'text-emerald-700' : 'text-rose-700'} />
+            <MiniStat label="Pending bills" value={currency(expensesSummary.pendingBills?.amount)} />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Top Expenditures</p>
-          <div className="mt-4">
-            <DetailList
-              items={recentExpenses.slice(0, 5).map((item) => ({
-                id: item.id,
-                label: item.description,
-                note: `${item.category} · ${item.account}`,
-                value: currency(item.amount),
-                meta: new Date(item.date).toLocaleDateString(),
-              }))}
-              emptyText="No recent expenses were found."
-            />
-          </div>
-        </div>
-
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Department Breakdown</p>
-          <div className="mt-4">
-            <DetailList
-              items={expenseCategories.slice(0, 6).map((item) => ({
-                id: item.category,
-                label: item.category,
-                value: currency(item.amount),
-                meta: `${Math.round((Number(item.amount || 0) / Math.max(totalExpenses, 1)) * 100)}% of term spend`,
-              }))}
-              emptyText="Department spend breakdown not available."
-            />
-          </div>
+      <div className="surface-panel p-4">
+        <p className="text-body-sm font-medium text-gray-900">Recent expenditures</p>
+        <div className="mt-2">
+          <DetailList
+            items={recentExpenses.slice(0, 5).map((item) => ({
+              id: item.id,
+              label: item.description,
+              note: `${item.category} · ${item.account}`,
+              value: currency(item.amount),
+              meta: new Date(item.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+            }))}
+            emptyText="No recent expenses were found."
+          />
         </div>
       </div>
     </div>
   );
 
   const transportExpanded = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <SummaryValue label="Vehicles" value={integer(transportFleet.totalVehicles || transportSummary?.vehicleCount)} />
-        <SummaryValue label="Total Capacity" value={integer(transportFleet.totalCapacity)} />
-        <SummaryValue label="Assigned Riders" value={integer(transportFleet.totalAssigned || transportSummary?.assignmentCount)} />
-        <SummaryValue label="Collection Rate" value={percent(transportBilling.collectionRate)} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ['Vehicles', integer(transportFleet.totalVehicles || transportSummary?.vehicleCount)],
+          ['Capacity', integer(transportFleet.totalCapacity)],
+          ['Assigned', integer(transportFleet.totalAssigned || transportSummary?.assignmentCount)],
+          ['Collection', percent(transportBilling.collectionRate)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+            <p className="mt-0.5 text-body font-medium tabular-nums text-gray-900">{value}</p>
+          </div>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <ChartCard title="Route Efficiency" subtitle="Route occupancy across active fleet">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartFrame title="Route occupancy" subtitle="Fill rate across active routes">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={topRoutes}>
               <CartesianGrid stroke="#e2e8f0" vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={44} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={38} />
               <Tooltip formatter={(value) => `${value}% full`} />
-              <Bar dataKey="fillPct" fill="#06b6d4" radius={[10, 10, 0, 0]} />
+              <Bar dataKey="fillPct" fill="#ea580c" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
-        </ChartCard>
+        </ChartFrame>
 
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Transport Alerts</p>
-          <div className="mt-4 space-y-3">
-            <SummaryValue label="Over Capacity Routes" value={integer(transportFleet.overCapacity || transportSummary?.overCapacityRoutes?.length)} />
-            <SummaryValue label="Fuel Usage" value="Tracking not configured" />
-            <SummaryValue label="Maintenance Alerts" value={transportFleet.overCapacity > 0 ? 'Review overloaded fleet' : 'No maintenance feed connected'} />
-            <SummaryValue label="Driver Coverage" value={`${integer(topRoutes.filter((route) => route.vehicle?.driverName).length)} assigned`} />
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Bus Occupancy</p>
-          <div className="mt-4">
+        <div className="surface-panel p-4">
+          <p className="text-body-sm font-medium text-gray-900">Route detail</p>
+          <div className="mt-2">
             <DetailList
               items={topRoutes.map((route) => ({
                 id: route.id,
                 label: route.name,
                 note: route.vehicle?.registrationNumber || 'Vehicle pending assignment',
-                value: `${route.assigned}/${route.capacity || '-'} riders`,
+                value: `${route.assigned}/${route.capacity || '-'}`,
                 meta: `${route.fillPct || 0}% occupied`,
               }))}
               emptyText="No transport routes are configured yet."
             />
           </div>
         </div>
+      </div>
 
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Driver Activity</p>
-          <div className="mt-4">
-            <DetailList
-              items={topRoutes.map((route) => ({
-                id: `${route.id}-driver`,
-                label: route.vehicle?.driverName || 'Driver not assigned',
-                note: route.name,
-                value: route.vehicle?.driverPhone || 'No phone',
-                meta: route.vehicle?.status || 'UNASSIGNED',
-              }))}
-              emptyText="Driver activity will appear once routes and drivers are assigned."
-            />
-          </div>
+      <div className="surface-panel p-4">
+        <p className="text-body-sm font-medium text-gray-900">Driver coverage</p>
+        <div className="mt-2">
+          <DetailList
+            items={topRoutes.map((route) => ({
+              id: `${route.id}-driver`,
+              label: route.vehicle?.driverName || 'Driver not assigned',
+              note: route.name,
+              value: route.vehicle?.driverPhone || 'No phone',
+              meta: route.vehicle?.status || 'UNASSIGNED',
+            }))}
+            emptyText="Driver activity appears once routes and drivers are assigned."
+          />
         </div>
       </div>
     </div>
   );
 
   const healthExpanded = (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <SummaryValue label="Finance Score" value={`${financeScore}/100`} />
-        <SummaryValue label="Academics Score" value={`${academicsScore}/100`} />
-        <SummaryValue label="Attendance Score" value={`${attendanceScore}/100`} />
-        <SummaryValue label="Operations Score" value={`${operationsScore}/100`} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-        <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-5">
-            <div className={`flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br ${getScoreRing(schoolHealthScore)} text-white shadow-lg`}>
-              <div className="text-center">
-                <div className="text-3xl font-bold">{schoolHealthScore}</div>
-                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/80">Health</div>
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ['Finance', financeScore],
+          ['Academics', academicsScore],
+          ['Attendance', attendanceScore],
+          ['Operations', operationsScore],
+        ].map(([label, value]) => {
+          const tone = scoreTone(value);
+          return (
+            <div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <p className="text-label font-medium uppercase text-gray-500">{label}</p>
+              <p className={`mt-0.5 text-body font-medium tabular-nums ${tone.text}`}>{value}/100</p>
+              <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-slate-100">
+                <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${value}%` }} />
               </div>
             </div>
-            <div>
-              <p className="text-lg font-semibold text-slate-900">School Health Insight</p>
-              <p className="mt-1 text-sm text-slate-500">A blended score across finance, academics, attendance, and operational coverage.</p>
-              <p className={`mt-3 text-sm font-semibold ${getScoreTone(schoolHealthScore)}`}>
-                {schoolHealthScore >= 80 ? 'School performance is healthy and stable.' : schoolHealthScore >= 60 ? 'School performance is stable but needs attention in a few areas.' : 'School performance needs executive intervention.'}
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <div className="surface-panel p-4">
+          <div className="flex items-center gap-4">
+            <div className={`flex h-20 w-20 flex-shrink-0 flex-col items-center justify-center rounded-full ${scoreTone(schoolHealthScore).bar} text-white`}>
+              <span className="text-heading font-semibold leading-none tabular-nums">{schoolHealthScore}</span>
+              <span className="text-micro font-medium uppercase tracking-wider text-white/80">Health</span>
+            </div>
+            <div className="min-w-0">
+              <p className="text-body font-medium text-gray-900">School health</p>
+              <p className="mt-0.5 text-body-sm text-gray-600">
+                A blend of finance, academics, attendance and operations.
+              </p>
+              <p className={`mt-1.5 text-body-sm font-medium ${scoreTone(schoolHealthScore).text}`}>
+                {schoolHealthScore >= 80
+                  ? 'Stable and healthy.'
+                  : schoolHealthScore >= 60
+                    ? 'Stable, but a few areas need attention.'
+                    : 'Needs executive intervention.'}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-900">Risk Alerts</p>
-          <div className="mt-4">
+        <div className="surface-panel p-4">
+          <p className="text-body-sm font-medium text-gray-900">Risk alerts</p>
+          <div className="mt-2">
             <DetailList
               items={riskAlerts.map((item, index) => ({
                 id: `${item.label}-${index}`,
@@ -1003,215 +968,182 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
     health: healthExpanded,
   };
 
+  // ── Loading / error ───────────────────────────────────────────────────────
+  if (loading && !dashboard) {
+    return (
+      <div className={isMobile ? 'px-4 pt-4 pb-24' : 'px-6 py-6'}>
+        <div className="surface-panel flex items-center gap-3 px-4 py-6 text-body-sm text-gray-500">
+          <RefreshCw size={15} className="animate-spin" />
+          Loading the school dashboard…
+        </div>
+      </div>
+    );
+  }
+
   if (error && !dashboard) {
     return (
-      <div className={`${isMobile ? 'px-4 pt-4 pb-24' : 'px-6 py-6'}`}>
-        <div className="rounded-[28px] border border-rose-200 bg-rose-50 p-6 text-rose-700">
-          <div className="flex items-start gap-3">
-            <AlertTriangle size={20} className="mt-0.5 shrink-0" />
-            <div>
-              <p className="font-semibold">Dashboard unavailable</p>
-              <p className="mt-1 text-sm">{error}</p>
-            </div>
+      <div className={isMobile ? 'px-4 pt-4 pb-24' : 'px-6 py-6'}>
+        <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-800">
+          <AlertTriangle size={18} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="text-body font-medium">Dashboard unavailable</p>
+            <p className="mt-0.5 text-body-sm">{error}</p>
           </div>
         </div>
       </div>
     );
   }
 
-  const heroCards = [
-    {
-      label: 'Total Students',
-      value: integer(stats.activeLearners),
-      note: `${integer(stats.activeLearners)} active | ${stats.totalBoys || 0} Male / ${stats.totalGirls || 0} Female`,
-      trend: stats.activeLearners > 0 ? `+${integer(stats.activeLearners)}` : '0',
-      bgClass: 'bg-[#1a237e]',
-      icon: Users,
-    },
-    {
-      label: 'Outstanding Balance',
-      value: currency(stats.feePending),
-      note: `${Math.round(100 - collectionRate)}% uncollected · ${integer(outstandingByGrade.length)} grade streams`,
-      trend: `-${Math.round(100 - collectionRate)}%`,
-      bgClass: 'bg-[#109B82]',
-      icon: AlertTriangle,
-    },
-    {
-      label: 'Total Expenses',
-      value: currency(totalExpenses),
-      note: `${currency(expensesSummary.thisMonth || 0)} this month · ${integer(expensesSummary.pendingBills?.count || 0)} pending`,
-      trend: `${Math.round(budgetUsagePct)}% of rev`,
-      bgClass: 'bg-[#e11d48]',
-      icon: Wallet,
-    },
-    {
-      label: 'Revenue Collected',
-      value: currency(feeCollected),
-      note: `${Math.round(collectionRate)}% collection rate · ${currency(expensesSummary.thisMonth || 0)} spent`,
-      trend: `${Math.round(collectionRate)}%`,
-      bgClass: 'bg-[#059669]',
-      icon: CircleDollarSign,
-    },
-  ];
-
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-[var(--app-page-bg)] pb-24">
-      {/* Greeting header — design system style matching SuperAdmin console */}
-      <div className={`${isMobile ? 'px-4 pt-5 pb-4' : 'px-6 lg:px-10 pt-7 pb-4'} bg-white border-b border-slate-200 flex items-center justify-between gap-4`}>
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-blue-600">School Dashboard</p>
-          <h1 className="mt-1.5 text-xl font-black text-slate-950">{salutation}, {displayName}!</h1>
-          <p className="mt-1 text-sm font-semibold text-slate-500">
-            Today is{' '}
-            <span className="font-bold text-slate-700">
-              {new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date())}
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      <div className={`${isMobile ? 'px-4 pt-4 pb-3' : 'px-6 pt-5 pb-3 lg:px-10'} border-b border-slate-200 bg-white`}>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-label font-medium uppercase text-[var(--brand-secondary)]">School dashboard</p>
+            <h1 className="mt-1 truncate text-heading font-semibold text-gray-900">
+              {greeting}, {displayName}
+            </h1>
+            <p className="mt-0.5 text-body-sm text-gray-500">
+              {new Intl.DateTimeFormat('en-GB', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+              }).format(new Date())}
+              {dashboard?.context?.term ? ` · ${String(dashboard.context.term).replace('_', ' ')}` : ''}
+            </p>
+          </div>
+          {loading && (
+            <span className="flex flex-shrink-0 items-center gap-1.5 text-caption font-medium text-gray-400">
+              <RefreshCw size={12} className="animate-spin" />
+              Refreshing
             </span>
-            {' '}· {greetingSubtitle}
-          </p>
+          )}
         </div>
-        {loading && (
-          <span className="text-xs font-semibold text-slate-400 animate-pulse shrink-0">Refreshing…</span>
-        )}
       </div>
 
-      {/* Quick Actions navigation strip */}
       <QuickActions onNavigate={onNavigate} currentPage="dashboard" user={accessUser} />
 
-      {/* Tutors Attendance KPI row */}
-      {!isMobile && (
-        <div className="px-6 lg:px-10 pt-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {/* Total Tutors */}
-            <div className="relative overflow-hidden p-5 text-white select-none" style={{ backgroundColor: '#172554' }}>
-              <div className="pointer-events-none absolute -bottom-4 -right-4 text-white/10">
-                <GraduationCap size={90} strokeWidth={1} />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/70 mb-3">Total Tutors</p>
-              <div className="flex items-end justify-between gap-2">
-                <p className="text-4xl font-black tracking-tight leading-none text-white">{integer(stats.activeTeachers ?? 0)}</p>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-white/20 border border-white/30">
-                  <GraduationCap size={18} strokeWidth={2.2} className="text-white/90" />
-                </span>
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-white/70">Active teaching staff</p>
-            </div>
-
-            {/* Attendance Today */}
-            <div className="relative overflow-hidden p-5 text-white select-none col-span-1 sm:col-span-2" style={{ backgroundColor: '#1B5E20' }}>
-              <div className="pointer-events-none absolute -bottom-4 -right-4 text-white/10">
-                <GraduationCap size={90} strokeWidth={1} />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/70 mb-3">Tutor Attendance Today</p>
-              <div className="flex items-end justify-between gap-2">
-                <div>
-                  <p className="text-4xl font-black tracking-tight leading-none text-white">
-                    {stats.presentTeachers ?? integer(stats.activeTeachers ?? 0)}
-                  </p>
-                  <div className="mt-2 flex items-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setTutorsPopup({ open: true, statusFilter: 'PRESENT', title: 'Present Tutors Today' })}
-                      className="flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-white/15 transition-colors"
-                    >
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-300" />
-                      <span className="text-sm font-black text-white">{stats.presentTeachers ?? '—'}</span>
-                      <span className="text-[10px] font-semibold text-white/60 uppercase">Present</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTutorsPopup({ open: true, statusFilter: 'ABSENT', title: 'Absent Tutors Today' })}
-                      className="flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-white/15 transition-colors"
-                    >
-                      <span className="w-2.5 h-2.5 rounded-full bg-red-300" />
-                      <span className="text-sm font-black text-white">{stats.absentTeachers ?? '—'}</span>
-                      <span className="text-[10px] font-semibold text-white/60 uppercase">Absent</span>
-                    </button>
-                  </div>
-                </div>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-white/20 border border-white/30 self-start">
-                  <GraduationCap size={18} strokeWidth={2.2} className="text-white/90" />
-                </span>
-              </div>
-            </div>
-
-            {/* Teacher Attendance Rate */}
-            <div className="relative overflow-hidden p-5 text-white select-none" style={{ backgroundColor: '#0F766E' }}>
-              <div className="pointer-events-none absolute -bottom-4 -right-4 text-white/10">
-                <GraduationCap size={90} strokeWidth={1} />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/70 mb-3">Attendance Rate</p>
-              <div className="flex items-end justify-between gap-2">
-                <p className="text-4xl font-black tracking-tight leading-none text-white">{percent(stats.teacherAttendanceRate ?? 0)}</p>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-white/20 border border-white/30">
-                  <GraduationCap size={18} strokeWidth={2.2} className="text-white/90" />
-                </span>
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-white/70">Tutors present today</p>
-            </div>
+      <div className={`${isMobile ? 'px-4 pt-4' : 'px-6 pt-5 lg:px-10'} space-y-5`}>
+        {/* ── Verdict ──────────────────────────────────────────────────── */}
+        <div className={`flex items-start gap-3 rounded-lg border px-4 py-3.5 ${verdictTone.box}`}>
+          <Activity size={17} className={`mt-0.5 flex-shrink-0 ${verdictTone.icon}`} />
+          <div className="min-w-0">
+            <p className={`text-body font-medium ${verdictTone.head}`}>{verdict.headline}</p>
+            <p className={`mt-0.5 text-body-sm ${verdictTone.body}`}>{verdict.detail}</p>
           </div>
         </div>
-      )}
 
-      {/* Staff Attendance Drill-down Popup */}
-      <StaffPopup
-        open={tutorsPopup.open}
-        onClose={() => setTutorsPopup(p => ({ ...p, open: false }))}
-        mode="attendance"
-        title={tutorsPopup.title}
-        statusFilter={tutorsPopup.statusFilter}
-      />
-
-      {/* Hero Metric Cards — temporarily hidden */}
-      {false && (
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-px bg-slate-200">
-        {heroCards.map((item) => (
-          <DashboardMetric
-            key={item.label}
-            label={item.label}
-            value={item.value}
-            note={item.note}
-            trend={item.trend}
-            bgClass={item.bgClass}
-            icon={item.icon}
+        {/* ── Four headline numbers ────────────────────────────────────── */}
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <MetricCard
+            label="Learners"
+            value={integer(stats.activeStudents ?? stats.totalStudents)}
+            note={`${integer(stats.males || stats.totalBoys)} male · ${integer(stats.females || stats.totalGirls)} female`}
+            icon={Users}
           />
-        ))}
-      </section>
-      )}
+          <MetricCard
+            label="Collected"
+            value={currency(feeCollected)}
+            note={`${percent(collectionRate)} of billing this term`}
+            icon={CircleDollarSign}
+            tone={collectionRate >= 80 ? 'good' : collectionRate >= 50 ? 'warn' : 'bad'}
+          />
+          <MetricCard
+            label="Outstanding"
+            value={currency(feePending)}
+            note={`${integer(outstandingByGrade.length)} grade streams carrying a balance`}
+            icon={AlertTriangle}
+            tone={feePending > 0 ? 'bad' : 'good'}
+          />
+          <MetricCard
+            label="Expenses"
+            value={currency(totalExpenses)}
+            note={`${percent(budgetUsagePct)} of collected revenue`}
+            icon={Wallet}
+            tone={budgetUsagePct > 90 ? 'bad' : 'neutral'}
+          />
+        </div>
 
-      <div className={`${isMobile ? 'px-4 pt-5' : 'px-6 lg:px-10 pt-8'} space-y-8 pb-10`}>
-        {/* Module Section */}
-        <section ref={moduleSectionRef} className="space-y-5">
-
-          {/* Grid: active card floats to top (col-span-full), rest fill below in 2-3 col layout */}
-          <div className={isMobile ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-5 xl:grid-cols-2 2xl:grid-cols-3'}>
-
-            {/* ── School Pulse — full-width above all module cards, desktop only ── */}
-            {!isMobile && (
-              <div className="col-span-1 xl:col-span-2 2xl:col-span-3">
-                <SchoolPulseCard onNavigate={onNavigate} />
+        {/* ── Tutors row (desktop only) ────────────────────────────────── */}
+        {!isMobile && (
+          <div className="surface-panel px-4 py-3">
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+              <div className="flex items-center gap-2">
+                <GraduationCap size={16} className="text-slate-400" />
+                <MiniStat label="Tutors" value={integer(stats.activeTeachers ?? 0)} />
               </div>
-            )}
-
-            {sortedModules.map((module) => {
-              if (isMobile) {
-                return <ExecutiveMobileModuleCard key={module.id} module={module} onNavigate={onNavigate} />;
-              }
-
-              const isActive = activeModule === module.id;
-              return (
-                <ExecutiveModuleCard
-                  key={module.id}
-                  module={module}
-                  open={isActive}
-                  onToggle={() => setActiveModule((current) => (current === module.id ? '' : module.id))}
-                  expandedContent={expandedModules[module.id]}
-                  outstandingByGrade={outstandingByGrade}
-                  currency={currency}
-                  wrapperClassName={isActive ? 'col-span-1 xl:col-span-2 2xl:col-span-3' : ''}
+              <MiniStat label="Present today" value={integer(stats.presentTeachers ?? 0)} />
+              <button
+                type="button"
+                onClick={() => setTutorsPopup({ open: true, statusFilter: 'ABSENT', title: 'Absent Tutors Today' })}
+                className="text-left transition hover:opacity-70"
+              >
+                <MiniStat
+                  label="Absent today"
+                  value={integer(stats.absentTeachers ?? 0)}
+                  tone={Number(stats.absentTeachers || 0) > 0 ? 'text-rose-700' : undefined}
                 />
-              );
-            })}
+              </button>
+              <MiniStat label="Attendance rate" value={percent(stats.teacherAttendanceRate ?? 0)} />
+              <div className="ml-auto flex items-center gap-1.5 text-caption text-gray-400">
+                <CalendarDays size={13} />
+                {integer(upcomingEvents.length)} upcoming events
+              </div>
+            </div>
           </div>
+        )}
+
+        <StaffPopup
+          open={tutorsPopup.open}
+          onClose={() => setTutorsPopup((p) => ({ ...p, open: false }))}
+          mode="attendance"
+          title={tutorsPopup.title}
+          statusFilter={tutorsPopup.statusFilter}
+        />
+
+        {/* ── School pulse ─────────────────────────────────────────────── */}
+        {!isMobile && (
+          <div>
+            <SectionHeading icon={Activity} title="School pulse" note="Live activity across the school today" />
+            <SchoolPulseCard onNavigate={onNavigate} />
+          </div>
+        )}
+
+        {/* ── Modules ──────────────────────────────────────────────────── */}
+        <section ref={moduleSectionRef}>
+          <SectionHeading
+            icon={BarChart2}
+            title="Modules"
+            note="Open a card for detail, or jump straight in"
+          />
+
+          {isMobile ? (
+            <div className="space-y-2">
+              {sortedModules.map((module) => (
+                <MobileModuleRow key={module.id} module={module} onNavigate={onNavigate} />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+              {sortedModules.map((module) => {
+                const isActive = activeModule === module.id;
+                return (
+                  <ModuleCard
+                    key={module.id}
+                    module={module}
+                    open={isActive}
+                    onToggle={() => setActiveModule((current) => (current === module.id ? '' : module.id))}
+                    onNavigate={onNavigate}
+                    expandedContent={expandedModules[module.id]}
+                    className={isActive ? 'col-span-1 xl:col-span-2 2xl:col-span-3' : ''}
+                  />
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     </div>
