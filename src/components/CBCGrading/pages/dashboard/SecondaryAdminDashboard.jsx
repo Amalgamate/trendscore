@@ -172,7 +172,7 @@ const SecondaryAdminDashboard = ({ learners = [], pagination, teachers = [], use
   const visibleShortcuts = [
     { label: 'Admissions',   icon: UserPlus,       color: 'bg-violet-700 text-white',  path: 'learners-admissions' },
     { label: 'Collect Fees', icon: Receipt,         color: 'bg-cyan-700 text-white',    path: 'fees-collection' },
-    { label: 'Attendance',   icon: ClipboardCheck,  color: 'bg-amber-600 text-white',   path: 'attendance-daily' },
+    { label: 'Attendance',   icon: ClipboardCheck,  color: 'bg-amber-600 text-white',   path: 'presence-dashboard' },
     { label: 'Assessments',  icon: BookOpen,        color: 'bg-rose-700 text-white',    path: 'assess-summative-assessment' },
     { label: 'Inventory',    icon: Package,         color: 'bg-teal-700 text-white',    path: 'inventory-items' },
     { label: 'Settings',     icon: Settings,        color: 'bg-slate-700 text-white',   path: 'settings-academic' },

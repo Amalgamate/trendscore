@@ -414,7 +414,7 @@ export default function SchoolAdminDashboard({ user, onNavigate }) {
             value={`${attendanceRate}%`}
             note={`${formatNumber(stats.presentToday)} present · ${formatNumber(stats.absentToday)} absent`}
             icon={ClipboardCheck}
-            onClick={canOpen('attendance-daily') ? () => onNavigate('attendance-daily') : undefined}
+            onClick={canOpen('presence-dashboard') ? () => onNavigate('presence-dashboard') : undefined}
           />
           <MetricTile
             label="Fees due"

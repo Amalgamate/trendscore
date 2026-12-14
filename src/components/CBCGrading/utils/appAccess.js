@@ -145,6 +145,12 @@ const PAGE_APP_REQUIREMENTS = {
   'hostel-fees': 'transport',
   'transport-reports': 'transport',
 
+  // Facility Management — classes, streams and hostel allocation. The
+  // 'facilities' slug is checked only when the school has a module list;
+  // an empty module list means every module is available.
+  'facilities-classes': 'facilities',
+  'hostel-allocation': 'facilities',
+
   'biometric-dashboard': 'biometric',
   'biometric-enrollment': 'biometric',
   'biometric-devices': 'biometric',
