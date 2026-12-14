@@ -3,7 +3,7 @@
  */
 
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { Upload, Download, Eye, Edit, Trash2, LogOut, ChevronLeft, ChevronRight, Search, RefreshCw, Users, MoreVertical, MessageCircle, MessageSquare, X, Loader2, Send, Filter, Plus, Bus, UserCheck, UserX, Users2, ArrowRightLeft } from 'lucide-react';
+import { Upload, Download, Eye, Edit, Trash2, LogOut, ChevronLeft, ChevronRight, Search, RefreshCw, Users, MessageCircle, MessageSquare, X, Loader2, Send, Filter, Bus, UserCheck, UserX, Users2, ArrowRightLeft } from 'lucide-react';
 import StatusBadge from '../shared/StatusBadge';
 import EmptyState from '../shared/EmptyState';
 import { usePermissions } from '../../../hooks/usePermissions';
@@ -42,7 +42,6 @@ const LearnersList = ({
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [selectedLearners, setSelectedLearners] = useState([]);
   const [selectAllDatabase, setSelectAllDatabase] = useState(false);
-  const [showQuickActions, setShowQuickActions] = useState(false);
   const [showGlobalFilters, setShowGlobalFilters] = useState(false);
   const [showStreamDropdown, setShowStreamDropdown] = useState(false);
   const [totalStudentsCount, setTotalStudentsCount] = useState(null);
@@ -842,49 +841,19 @@ const LearnersList = ({
             </div>
 
             {canCreateLearner && (
-              <>
-                {/* Add Student Button - visible on all screens */}
-                <button
-                  type="button"
-                  onClick={onAddLearner}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand-teal px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-teal/90 active:scale-[0.98]"
-                >
-                  <Plus size={18} />
-                  <span className="hidden sm:inline">Add Student</span>
-                  <span className="inline sm:hidden">Add</span>
-                </button>
-
-                {/* 3-Dot Menu */}
-                <div className="relative">
-                  <button
-                    onClick={() => setShowQuickActions(!showQuickActions)}
-                    className="p-2 bg-gray-50 text-gray-600 border border-gray-200 hover:bg-gray-100 rounded-lg transition"
-                    title="Quick Actions"
-                  >
-                    <MoreVertical size={20} />
-                  </button>
-                  {showQuickActions && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-40"
-                        onClick={() => setShowQuickActions(false)}
-                      />
-                      <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-xl border border-gray-100 z-50 py-1">
-                        <button
-                          onClick={() => {
-                            setShowQuickActions(false);
-                            setShowBulkModal(true);
-                          }}
-                          className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                        >
-                          <Upload size={16} />
-                          Bulk Operations
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </>
+              /* Bulk upload / export is the primary admission intake action on this
+                 page. It used to be buried in a 3-dot menu next to an "Add Student"
+                 button; the button is gone and the menu action is now inline. */
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(true)}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand-teal px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-teal/90 active:scale-[0.98]"
+                title="Upload students in bulk or export records"
+              >
+                <Upload size={18} />
+                <span className="hidden sm:inline">Upload &amp; Export</span>
+                <span className="inline sm:hidden">Upload</span>
+              </button>
             )}
           </div>
         </div>
@@ -1038,8 +1007,8 @@ const LearnersList = ({
           message={searchTerm || filterGrade !== 'all' || filterStatus !== 'all' || filterStream !== 'all'
             ? "No students match your search criteria."
             : "No students have been added yet."}
-          actionText={!searchTerm && filterGrade === 'all' && filterStatus === 'all' && filterStream === 'all' && canCreateLearner ? "Add Your First Student" : null}
-          onAction={canCreateLearner ? onAddLearner : undefined}
+          actionText={!searchTerm && filterGrade === 'all' && filterStatus === 'all' && filterStream === 'all' && canCreateLearner ? "Upload Students" : null}
+          onAction={canCreateLearner ? () => setShowBulkModal(true) : undefined}
         />
       ) : isMobile ? (
         // ******************** MOBILE CARDS VIEW ********************
@@ -1694,7 +1663,7 @@ const LearnersList = ({
       <BulkOperationsModal
         isOpen={showBulkModal}
         onClose={() => setShowBulkModal(false)}
-        title="Bulk Student Operations"
+        title="Upload & Export Students"
         entityType="learners"
         onUploadComplete={() => {
           setShowBulkModal(false);

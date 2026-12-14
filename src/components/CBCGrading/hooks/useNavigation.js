@@ -29,7 +29,7 @@ import {
     Layers, CalendarRange, Banknote,
 } from 'lucide-react';
 
-const focusModules = ['dashboard', 'learners', 'teachers', 'attendance', 'assessment', 'finance', 'communications', 'planner', 'digital-learning', 'learning-hub', 'docs-center', 'settings', 'hr', 'inventory', 'transport', 'pathway-planner', 'reports-center'];
+const focusModules = ['dashboard', 'learners', 'teachers', 'attendance', 'assessment', 'finance', 'communications', 'planner', 'digital-learning', 'learning-hub', 'docs-center', 'settings', 'hr', 'inventory', 'transport', 'facilities', 'pathway-planner', 'reports-center'];
 const SCHOOL_SECTION_ORDER = ['learners', 'students', 'teachers', 'lecturers', 'attendance', 'assessment', 'secondary-assessment', 'tertiary-assessment'];
 
 const STUDENT_PORTAL_ITEMS = [
@@ -461,8 +461,10 @@ export const allNavSections = [
         ]
     },
 
-    // ── Unified Attendance Module — consolidates Daily Attendance, Presence,
-    //    Biometrics, and Analytics into a single top-level section. ─────────────
+    // ── Unified Attendance Module ───────────────────────────────────────────
+    // Admin-facing viewing surface. The landing page is Presence & Movement
+    // Overview (presence-dashboard). Daily/class register marking is a teacher
+    // workflow and is not exposed in this module's navigation.
     {
         id: 'attendance',
         label: 'Attendance',
@@ -470,16 +472,6 @@ export const allNavSections = [
         app: 'attendance',
         permission: null,
         items: [
-            {
-                id: 'group-attendance-daily',
-                label: 'Daily Attendance',
-                type: 'group',
-                icon: CheckSquare,
-                items: [
-                    { id: 'attendance-daily', label: 'Daily / Class Attendance', path: 'attendance-daily', permission: 'MARK_ATTENDANCE' },
-                    { id: 'attendance-staff', label: 'Staff Attendance',         path: 'hr-attendance',    permission: 'HR_MANAGEMENT', app: 'staff-hr' },
-                ]
-            },
             {
                 id: 'group-attendance-presence',
                 label: 'Presence & Movement',
@@ -605,7 +597,6 @@ export const allNavSections = [
                     { id: 'transport-reports', label: 'Transport Reports', path: 'transport-reports', permission: 'TRANSPORT_MANAGEMENT' },
                 ],
             },
-            { id: 'hostel-allocation', label: 'Hostel Allocation', path: 'hostel-allocation', permission: 'TRANSPORT_MANAGEMENT' },
         ]
     },
     {
@@ -789,11 +780,19 @@ export const allNavSections = [
 
     {
         id: 'facilities',
-        label: 'The Campus',
+        label: 'Facilities',
         icon: Building2,
+        app: 'facilities',
         permission: 'MANAGE_FACILITIES',
         items: [
-            { id: 'facilities-classes',  label: 'Classes & Streams',      path: 'facilities-classes',  permission: 'MANAGE_FACILITIES' }
+            {
+                id: 'facilities-campus', label: 'Campus & Hostels', type: 'group', icon: Building2, items: [
+                    { id: 'facilities-classes',  label: 'Classes & Streams', path: 'facilities-classes', permission: 'MANAGE_FACILITIES' },
+                    // Hostel allocation is a campus/residence concern, not a
+                    // transport one — it moved here from the Transport module.
+                    { id: 'hostel-allocation',   label: 'Hostel Allocation', path: 'hostel-allocation', permission: 'MANAGE_FACILITIES' },
+                ],
+            },
         ]
     },
 
@@ -997,7 +996,12 @@ export const useNavigation = () => {
             if (item.app && !isModuleEnabled(item.app)) return false;
             if (item.path && !hasPageAccess(accessUser, item.path)) return false;
             if (item.permission && !can(item.permission)) return false;
-            
+            // Optional explicit role allow-list. Used where a permission alone
+            // is too broad — e.g. the class register is a TEACHER tool, but
+            // MARK_ATTENDANCE also covers ADMIN and SUPER_ADMIN, who read the
+            // outcome rather than mark the roll.
+            if (item.roles && !item.roles.some((allowedRole) => isRole(allowedRole))) return false;
+
             return true;
         };
 
@@ -1132,6 +1136,8 @@ export const useNavigation = () => {
             if (item.app && !isModuleEnabled(item.app)) return false;
             if (item.path && !hasPageAccess(accessUser, item.path)) return false;
             if (item.permission && !can(item.permission)) return false;
+            // Optional explicit role allow-list — see the note in buildNav above.
+            if (item.roles && !item.roles.some((allowedRole) => isRole(allowedRole))) return false;
             return true;
         };
 
@@ -1242,7 +1248,7 @@ export const useNavigation = () => {
             ];
         }
         return navSections.filter(s => 
-            ['hr', 'finance', 'inventory', 'library', 'transport', 'attendance'].includes(s.id)
+            ['hr', 'finance', 'inventory', 'library', 'transport', 'facilities', 'attendance'].includes(s.id)
         );
     }, [navSections, role]);
 
@@ -1398,6 +1404,7 @@ const OWNER_GROUP_ORDER = [
 const OWNER_SECTION_ORDER = {
     finance: ['finance'],
     'presence-movement': ['attendance', 'transport'],
+    operations: ['facilities'],
     insights: ['reports-center'],
     communication: ['communications', 'docs-center'],
 };
@@ -1492,7 +1499,11 @@ export const groupNavigationByCategory = (nav) => {
     );
 
     // Populate remaining operational areas.
-    const operationsIds = ['hr', 'inventory', 'library'];
+    //
+    // `facilities` lives in backOfficeSections but was never listed in any
+    // group, so the whole Facility Management module was unreachable — the
+    // section existed, its page existed, and nothing rendered it.
+    const operationsIds = ['facilities', 'hr', 'inventory', 'library'];
     const operationsSections = nav.backOfficeSections?.filter(s => operationsIds.includes(s.id)) || [];
     if (operationsSections.length > 0) {
         groups.operations.items.push(...operationsSections);

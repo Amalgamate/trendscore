@@ -416,7 +416,7 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
       {
         id: 'attendance',
         app: 'attendance',
-        path: 'attendance-daily',
+        path: 'presence-dashboard',
         title: 'Attendance',
         caption: `${percent(attendanceRate)} of learners present today`,
         icon: Users,
@@ -484,7 +484,7 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
     const pathFor = {
       fees: 'fees-overview',
       assessment: 'assess-mobile-dashboard',
-      attendance: 'attendance-daily',
+      attendance: 'presence-dashboard',
       expenses: 'accounting-expenses',
       transport: 'hostel-fees',
       planner: 'annual-planner',

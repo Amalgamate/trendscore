@@ -43,7 +43,9 @@ import { resolveLearnerSaveIntent } from './utils/learnerSaveIntent';
 import { useModuleAccess } from '../../contexts/ModuleAccessContext';
 
 const PWA_SHORTCUT_PAGES = {
-  attendance: { default: 'attendance-daily', parent: 'parent-portal-attendance' },
+  // Attendance is a viewing module for school leadership — the shortcut
+  // lands on Presence & Movement Overview, not the register.
+  attendance: { default: 'presence-dashboard', parent: 'parent-portal-attendance' },
   fees: { default: 'fees-collection', parent: 'parent-portal-fees' },
   messages: { default: 'comm-messages', parent: 'parent-portal-messages' },
   learners: { default: 'learners-list', parent: 'parent-portal-children' },

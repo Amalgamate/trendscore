@@ -295,12 +295,6 @@ const HorizontalSubmenu = ({ currentPage, pageParams, onNavigate }) => {
     [activeSection]
   );
 
-  const canAddLearner = useMemo(
-    () => flattenLeafItems(activeSection?.items || []).some((item) => item.path === 'learners-admissions'),
-    [activeSection]
-  );
-  const showLearnerAddAction = activeSection?.id === 'learners' && currentPage === 'learners-list' && canAddLearner;
-
   const canAddTeacher = useMemo(
     () => ['teachers', 'lecturers'].includes(activeSection?.id),
     [activeSection]
@@ -321,8 +315,8 @@ const HorizontalSubmenu = ({ currentPage, pageParams, onNavigate }) => {
   if (activeSection.hideHorizontalSubmenu) return null;
   if (hasGroups && !(activeSection.items || []).length) return null;
   // A single destination normally does not need a second navigation row.
-  // Learners and Tutors retain the bar when an inline add action is available.
-  if (!hasGroups && flatItems.length < 2 && !showLearnerAddAction && !showTeacherAddAction) return null;
+  // Tutors retain the bar when the inline add action is available.
+  if (!hasGroups && flatItems.length < 2 && !showTeacherAddAction) return null;
 
   return (
     <div className="horizontal-menu-shell border-b border-gray-200 bg-gray-100/95 backdrop-blur-md">
@@ -378,17 +372,6 @@ const HorizontalSubmenu = ({ currentPage, pageParams, onNavigate }) => {
                 {idx < flatItems.length - 1 && <span className="h-4 w-px bg-gray-300" />}
               </React.Fragment>
             ))}
-
-        {showLearnerAddAction && (
-          <button
-            type="button"
-            onClick={() => onNavigate('learners-admissions')}
-            className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand-purple px-2.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-brand-purple/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple/30"
-          >
-            <Plus size={14} />
-            Add Student
-          </button>
-        )}
 
         {showTeacherAddAction && (
           <button

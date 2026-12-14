@@ -8,7 +8,7 @@ import {
   TrendingUp, Settings, BookOpen, Users2, Truck,
   CreditCard, PieChart, Package, Receipt, FileText,
   ClipboardList, BarChart3, Award, BookMarked, Activity, Wrench, Brain,
-  UserPlus
+  UserPlus, Building2
 } from 'lucide-react';
 
 export const secondaryNavSections = [
@@ -183,6 +183,7 @@ export const secondaryNavSections = [
   },
 
   // ── Presence & Attendance ─────────────────────────────────────────────────
+  // Admin-facing viewing surface. Landing page is Presence & Movement Overview.
   {
     id: 'presence-attendance',
     label: 'Attendance',
@@ -190,21 +191,12 @@ export const secondaryNavSections = [
     permission: null,
     items: [
       {
-        id: 'group-attendance-daily',
-        label: 'Daily Attendance',
-        type: 'group',
-        items: [
-          { id: 'attendance-daily',  label: 'Class Register',  path: 'attendance-daily',  permission: 'MARK_ATTENDANCE'  },
-          { id: 'attendance-staff',  label: 'Staff Attendance', path: 'hr-attendance',    permission: 'HR_MANAGEMENT', app: 'staff-hr' },
-        ],
-      },
-      {
         id: 'group-attendance-presence',
         label: 'Presence & Movement',
         type: 'group',
         items: [
-          { id: 'presence-dashboard', label: 'Today\'s Overview',  path: 'presence-dashboard', permission: 'VIEW_ALL_PRESENCE'      },
-          { id: 'presence-timeline',  label: 'Learner Timeline',   path: 'presence-timeline',  permission: 'VIEW_PRESENCE_TIMELINE' },
+          { id: 'presence-dashboard', label: 'Overview',         path: 'presence-dashboard', permission: 'VIEW_ALL_PRESENCE'      },
+          { id: 'presence-timeline',  label: 'Learner Timeline', path: 'presence-timeline',  permission: 'VIEW_PRESENCE_TIMELINE' },
         ],
       },
       {
@@ -336,7 +328,7 @@ export const secondaryNavSections = [
   },
   {
     id: 'transport',
-    label: 'Transport & Hostel',
+    label: 'Transport',
     icon: Truck,
     permission: 'TRANSPORT_MANAGEMENT',
     items: [
@@ -361,7 +353,23 @@ export const secondaryNavSections = [
           { id: 'transport-reports', label: 'Transport Reports', path: 'transport-reports', permission: 'TRANSPORT_MANAGEMENT' },
         ],
       },
-      { id: 'hostel-allocation', label: 'Hostel Allocation', path: 'hostel-allocation', permission: 'TRANSPORT_MANAGEMENT' },
+    ],
+  },
+
+  // Facility Management — campus, classes/streams and hostel allocation.
+  // Hostel Allocation moved here from Transport: a residence is a facility.
+  {
+    id: 'facilities',
+    label: 'Facilities',
+    icon: Building2,
+    permission: 'MANAGE_FACILITIES',
+    items: [
+      {
+        id: 'facilities-campus', label: 'Campus & Hostels', type: 'group', icon: Building2, items: [
+          { id: 'facilities-classes', label: 'Classes & Streams', path: 'facilities-classes', permission: 'MANAGE_FACILITIES' },
+          { id: 'hostel-allocation', label: 'Hostel Allocation', path: 'hostel-allocation', permission: 'MANAGE_FACILITIES' },
+        ],
+      },
     ],
   },
 
@@ -434,5 +442,5 @@ export const secondaryNavSections = [
 export const SECONDARY_SCHOOL_SECTIONS     = ['students', 'teachers', 'presence-attendance', 'secondary-assessment', 'secondary-academics', 'pathway-planner'];
 export const SECONDARY_PATHWAY_SECTIONS    = ['pathway-planner'];  // kept for reference
 export const SECONDARY_RESULTS_SECTIONS    = ['secondary-results'];
-export const SECONDARY_BACKOFFICE_SECTIONS = ['finance', 'hr', 'transport', 'inventory'];
+export const SECONDARY_BACKOFFICE_SECTIONS = ['finance', 'hr', 'transport', 'facilities', 'inventory'];
 export const SECONDARY_SYSTEM_SECTIONS     = ['settings'];

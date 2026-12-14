@@ -9,7 +9,7 @@ import {
   CreditCard, PieChart, Package, Receipt, FileText,
   ClipboardList, BarChart3,
   Award, Fingerprint, BookMarked, Activity, Wrench, Calendar,
-  UserPlus
+  UserPlus, Building2
 } from 'lucide-react';
 
 export const tertiaryNavSections = [
@@ -145,6 +145,7 @@ export const tertiaryNavSections = [
   },
 
   // ── Unified Attendance Module ──────────────────────────────────────────────
+  // Admin-facing viewing surface. Landing page is Presence & Movement Overview.
   {
     id: 'attendance',
     label: 'Attendance',
@@ -152,13 +153,13 @@ export const tertiaryNavSections = [
     permission: null,
     items: [
       {
-        id: 'group-attendance-daily',
-        label: 'Daily Attendance',
+        id: 'group-attendance-presence',
+        label: 'Presence & Movement',
         type: 'group',
-        icon: ClipboardList,
+        icon: Activity,
         items: [
-          { id: 'attendance-daily',   label: 'Lecture Attendance', path: 'attendance-daily',   permission: 'MARK_ATTENDANCE' },
-          { id: 'attendance-reports', label: 'Attendance Reports', path: 'attendance-reports', permission: 'GENERATE_ATTENDANCE_REPORTS' },
+          { id: 'presence-dashboard', label: 'Overview',         path: 'presence-dashboard', permission: 'VIEW_ALL_PRESENCE'      },
+          { id: 'presence-timeline',  label: 'Learner Timeline', path: 'presence-timeline',  permission: 'VIEW_PRESENCE_TIMELINE' },
         ],
       },
       {
@@ -170,6 +171,16 @@ export const tertiaryNavSections = [
         items: [
           { id: 'biometric-dashboard',  label: 'Biometric Authority',    path: 'biometric-dashboard',                permission: 'BIOMETRIC_ATTENDANCE' },
           { id: 'biometric-enrollment', label: 'Fingerprint Enrollment', path: 'biometric-dashboard?tab=enrollment', permission: 'ENROLL_FINGERPRINTS'  },
+        ],
+      },
+      {
+        id: 'group-attendance-reports',
+        label: 'Reports & Analytics',
+        type: 'group',
+        icon: BarChart3,
+        items: [
+          { id: 'attendance-reports',  label: 'Attendance Reports', path: 'attendance-reports',  permission: 'GENERATE_ATTENDANCE_REPORTS' },
+          { id: 'analytics-dashboard', label: 'Insights & Alerts',  path: 'analytics-dashboard', permission: null                         },
         ],
       },
       {
@@ -217,15 +228,32 @@ export const tertiaryNavSections = [
   },
 
   // ── Student Affairs ───────────────────────────────────────────────────────
+  // Hostel allocation is campus accommodation, so it lives in Facilities below;
+  // this section keeps the student-life workflows.
   {
     id: 'student-affairs',
     label: 'Student Affairs',
     icon: Award,
     permission: 'MANAGE_FACILITIES',
     items: [
-      { id: 'tert-hostels',   label: 'Hostel Allocation', path: 'hostel-allocation', permission: 'MANAGE_FACILITIES' },
       { id: 'tert-clubs',     label: 'Clubs & Societies', path: 'tert-clubs',        permission: 'MANAGE_FACILITIES' },
       { id: 'tert-clearance', label: 'Student Clearance', path: 'tert-clearance',    permission: 'MANAGE_FACILITIES' },
+    ],
+  },
+
+  // ── Facilities ────────────────────────────────────────────────────────────
+  {
+    id: 'facilities',
+    label: 'Facilities',
+    icon: Building2,
+    permission: 'MANAGE_FACILITIES',
+    items: [
+      {
+        id: 'facilities-campus', label: 'Campus & Hostels', type: 'group', icon: Building2, items: [
+          { id: 'facilities-classes', label: 'Classes & Streams', path: 'facilities-classes', permission: 'MANAGE_FACILITIES' },
+          { id: 'hostel-allocation',  label: 'Hostel Allocation', path: 'hostel-allocation',  permission: 'MANAGE_FACILITIES' },
+        ],
+      },
     ],
   },
 
@@ -353,5 +381,5 @@ export const tertiaryNavSections = [
 // ── Tertiary category groupings ───────────────────────────────────────────────
 export const TERTIARY_SCHOOL_SECTIONS     = ['students', 'lecturers', 'attendance', 'tertiary-assessment', 'tertiary-programs'];
 export const TERTIARY_RESULTS_SECTIONS    = ['tertiary-results', 'student-affairs'];
-export const TERTIARY_BACKOFFICE_SECTIONS = ['finance', 'hr', 'inventory'];
+export const TERTIARY_BACKOFFICE_SECTIONS = ['finance', 'hr', 'facilities', 'inventory'];
 export const TERTIARY_SYSTEM_SECTIONS     = ['settings'];
