@@ -181,104 +181,6 @@ const ChartFrame = ({ title, subtitle, height = 'h-56', children }) => (
   </div>
 );
 
-/**
- * The year strip.
- *
- * Carried over from SchoolAdminDashboard because it answers the question the
- * headline numbers cannot: "where are we in the year". Three stacked bars
- * sized by real term length, a tick for today. Terms without dates render as
- * an outlined placeholder rather than a fake bar.
- */
-const TERM_FILL = {
-  closed: 'bg-slate-200',
-  current: 'bg-brand-purple',
-  upcoming: 'bg-brand-purple/30',
-  undated: 'bg-transparent',
-};
-
-const formatDayFull = (value) => {
-  if (!value) return 'Not set';
-  return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-
-const YearStrip = ({ terms = [], currentWeek, totalWeeks }) => {
-  const dated = terms.filter((t) => t.startDate && t.endDate);
-  const yearStart = dated.length
-    ? Math.min(...dated.map((t) => new Date(t.startDate).getTime()))
-    : null;
-  const yearEnd = dated.length
-    ? Math.max(...dated.map((t) => new Date(t.endDate).getTime()))
-    : null;
-  const span = yearStart && yearEnd ? Math.max(1, yearEnd - yearStart) : 1;
-  const now = Date.now();
-  const todayPct = yearStart ? Math.max(0, Math.min(100, ((now - yearStart) / span) * 100)) : null;
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-body font-semibold text-gray-900">
-          {currentWeek && totalWeeks ? `Week ${currentWeek} of ${totalWeeks}` : 'Term dates not set'}
-        </p>
-        <p className="text-body-sm text-gray-500">
-          {dated.length ? `${formatDayFull(yearStart)} – ${formatDayFull(yearEnd)}` : 'Open Term Setup to add dates'}
-        </p>
-      </div>
-
-      <div className="relative">
-        {todayPct !== null && (
-          <div
-            className="pointer-events-none absolute -top-1 bottom-0 z-10 w-px bg-brand-purple"
-            style={{ left: `${todayPct}%` }}
-            aria-hidden="true"
-          />
-        )}
-        <div className="space-y-1.5">
-          {terms.map((term) => {
-            const left = yearStart && term.startDate
-              ? Math.max(0, Math.min(100, ((new Date(term.startDate).getTime() - yearStart) / span) * 100))
-              : 0;
-            const width = yearStart && term.startDate && term.endDate
-              ? Math.max(1.5, ((new Date(term.endDate).getTime() - new Date(term.startDate).getTime()) / span) * 100)
-              : 100;
-
-            return (
-              <div key={term.term} className="flex items-center gap-3">
-                <span className="w-12 shrink-0 text-label font-semibold uppercase tracking-wider text-gray-500">
-                  {term.label}
-                </span>
-                <div className="relative h-7 flex-1 overflow-hidden rounded bg-slate-100">
-                  {term.state === 'undated' ? (
-                    <div className="flex h-full items-center justify-center rounded border border-dashed border-slate-300">
-                      <span className="text-micro font-semibold uppercase tracking-wider text-slate-400">No dates</span>
-                    </div>
-                  ) : (
-                    <div
-                      className={`absolute inset-y-0 rounded ${TERM_FILL[term.state] || TERM_FILL.upcoming}`}
-                      style={{ left: `${left}%`, width: `${width}%` }}
-                    />
-                  )}
-                  {term.state === 'current' && (
-                    <span className="relative z-20 flex h-full items-center px-2 text-micro font-semibold uppercase tracking-wider text-white">
-                      {term.daysLeft} days left
-                    </span>
-                  )}
-                </div>
-                <span className="w-16 shrink-0 text-right text-body-sm text-gray-500">
-                  {term.state === 'undated' ? '—' : `${term.eventCount} ev`}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {todayPct !== null && (
-        <p className="text-body-sm text-gray-400">Today · {formatDayFull(now)}</p>
-      )}
-    </div>
-  );
-};
-
 // ── Module card ──────────────────────────────────────────────────────────────
 
 /**
@@ -1238,31 +1140,6 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
             <p className={`mt-0.5 text-body-sm ${verdictTone.body}`}>{verdict.detail}</p>
           </div>
         </div>
-
-        {/* ── The year ────────────────────────────────────────────────── */}
-        {plannerTerms.length > 0 && (
-          <div className="surface-panel p-4">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
-                <CalendarDays size={14} strokeWidth={2} />
-              </span>
-              <div className="min-w-0">
-                <p className="text-body font-medium text-gray-900">The year</p>
-                <p className="text-caption text-gray-500">Where today sits between term dates</p>
-              </div>
-              {plannerCurrentTerm.daysLeft > 0 && (
-                <span className="ml-auto flex-shrink-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-caption font-medium text-gray-600">
-                  {plannerCurrentTerm.daysLeft} teaching days left
-                </span>
-              )}
-            </div>
-            <YearStrip
-              terms={plannerTerms}
-              currentWeek={planner.currentWeek}
-              totalWeeks={planner.totalWeeks}
-            />
-          </div>
-        )}
 
         {/* ── Four headline numbers ────────────────────────────────────── */}
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">

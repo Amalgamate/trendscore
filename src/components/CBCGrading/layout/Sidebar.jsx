@@ -16,7 +16,7 @@ import {
   Receipt,
   ShieldAlert,
 } from 'lucide-react';
-import { useNavigation, groupNavigationByCategory } from '../hooks/useNavigation';
+import { useNavigation, groupNavigationByCategory, applyOwnerNavigationOrder } from '../hooks/useNavigation';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { getSchoolDisplayName } from '../../../utils/schoolDisplayName';
 import { hasPageAccess } from '../utils/appAccess';
@@ -144,6 +144,7 @@ const getCollapsedIconColor = (id, isActive) => {
     case 'library':         return 'text-violet-500 drop-shadow-[0_0_6px_rgba(139,92,246,0.7)]  group-hover:text-violet-400 group-hover:drop-shadow-[0_0_10px_rgba(139,92,246,0.9)]';
     case 'transport':       return 'text-rose-500   drop-shadow-[0_0_6px_rgba(244,63,94,0.7)]   group-hover:text-rose-400   group-hover:drop-shadow-[0_0_10px_rgba(244,63,94,0.9)]';
     case 'inventory':       return 'text-yellow-500 drop-shadow-[0_0_6px_rgba(234,179,8,0.7)]   group-hover:text-yellow-400 group-hover:drop-shadow-[0_0_10px_rgba(234,179,8,0.9)]';
+    case 'reports-center':  return 'text-violet-400 drop-shadow-[0_0_6px_rgba(167,139,250,0.7)] group-hover:text-violet-300 group-hover:drop-shadow-[0_0_10px_rgba(167,139,250,0.9)]';
     case 'settings':
     case 'dashboard':       return 'text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.7)] group-hover:text-white group-hover:drop-shadow-[0_0_10px_rgba(255,255,255,0.9)]';
     default:                return 'text-white/60 group-hover:text-white group-hover:drop-shadow-md';
@@ -293,10 +294,16 @@ const Sidebar = React.memo(({
 
   const navData = useNavigation();
 
+  // The owner reads the school end to end, not module by module, so their
+  // sidebar follows the questions an owner asks rather than the shared
+  // staff ordering. Everything else gets the module order.
+  const isOwnerView = role === 'OWNER' || role === 'ADMIN';
+
   // Group navigation into simplified categories
   const groupedNav = useMemo(() => {
-    return groupNavigationByCategory(navData);
-  }, [navData]);
+    const grouped = groupNavigationByCategory(navData);
+    return isOwnerView ? applyOwnerNavigationOrder(grouped) : grouped;
+  }, [navData, isOwnerView]);
 
   // ── Accordion state ──────────────────────────────────────────────────────
   // Only one section (1st-level menu, e.g. "Scholars") may be open at a time.
