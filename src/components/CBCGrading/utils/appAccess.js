@@ -15,6 +15,7 @@ const PAGE_APP_REQUIREMENTS = {
   'teacher-learner-analysis': 'student-registry',
   'learners-admissions': 'student-registry',
   'learners-reports': 'student-registry',
+  'learner-profile-report': 'student-registry',
   'learners-transfers-in': 'student-registry',
   'learners-exited': 'student-registry',
   'learners-promotion': 'student-registry',

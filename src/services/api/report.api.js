@@ -2,6 +2,15 @@ import { fetchWithAuth } from './core';
 import axiosInstance from './axiosConfig';
 
 export const reportAPI = {
+  /**
+   * Full per-learner analytics dossier — assessment, attendance, fees,
+   * formative, competencies, values, co-curricular and teacher comments
+   * merged into one payload.
+   */
+  getLearnerProfile: async (learnerId, params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/reports/profile/${learnerId}${queryString ? `?${queryString}` : ''}`);
+  },
   getFormativeReport: async (learnerId, params = {}) => {
     const queryString = new URLSearchParams(params).toString();
     return fetchWithAuth(`/reports/formative/${learnerId}${queryString ? `?${queryString}` : ''}`);
