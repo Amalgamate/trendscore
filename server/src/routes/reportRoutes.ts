@@ -11,6 +11,22 @@ import { rateLimit } from '../middleware/enhanced-rateLimit.middleware';
 const router = express.Router();
 
 // ============================================
+// LEARNER PROFILE DOSSIER
+// ============================================
+
+/**
+ * Get the full per-learner analytics dossier (assessment, attendance, fees,
+ * formative, competencies, values, co-curricular and comments in one payload)
+ * GET /api/reports/profile/:learnerId?academicYear=2026
+ */
+router.get(
+  '/profile/:learnerId',
+  authenticate,
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  reportController.getLearnerProfile
+);
+
+// ============================================
 // FORMATIVE REPORT
 // ============================================
 

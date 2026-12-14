@@ -19,6 +19,7 @@ import FeeCollectionPage from '../pages/FeeCollectionPage';
 const LearnersList = lazy(() => import('../pages/LearnersList'));
 const StudentOverviewPage = lazy(() => import('../pages/StudentOverviewPage'));
 const StudentReportsPage = lazy(() => import('../pages/StudentReportsPage'));
+const StudentProfileReportPage = lazy(() => import('../pages/StudentProfileReportPage'));
 const TeacherLearnerAnalysis = lazy(() => import('../pages/dashboard/TeacherLearnerAnalysis'));
 const TeachersList = lazy(() => import('../pages/TeachersList'));
 const AddEditTeacherPage = lazy(() => import('../pages/AddEditTeacherPage'));
@@ -547,7 +548,17 @@ const PageRouter = ({
           case 'learners-overview':
             return <StudentOverviewPage learners={learners} onNavigate={handleNavigate} />;
           case 'learners-reports':
-            return <StudentReportsPage learners={learners} />;
+            return <StudentReportsPage learners={learners} onNavigate={handleNavigate} />;
+          case 'learner-profile-report':
+            return (
+              <ErrorBoundary>
+                <StudentProfileReportPage
+                  learners={learners}
+                  onNavigate={handleNavigate}
+                  pageParams={pageParams}
+                />
+              </ErrorBoundary>
+            );
           case 'learners-list':
             return (
               <ErrorBoundary>

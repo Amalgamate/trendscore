@@ -13,6 +13,7 @@ import { parentAccessService } from '../services/parent-access.service';
 import { getInstitutionType } from '../utils/institutionNormalizer';
 import * as reportService from '../services/report.service';
 import * as reportEngineService from '../services/reportEngine.service';
+import * as learnerProfileReportService from '../services/learnerProfileReport.service';
 
 import logger from '../utils/logger';
 const CATEGORY_BUCKETS = ['STEM', 'SOCIAL', 'ARTS'] as const;
@@ -517,6 +518,46 @@ export const reportController = {
       res.status(error.statusCode || 500).json({
         success: false,
         message: error.message || 'Failed to get learner analytics'
+      });
+    }
+  },
+
+  /**
+   * Get the full per-learner analytics dossier.
+   *
+   * One request merges assessment, attendance, fees, formative, competencies,
+   * values, co-curricular and teacher comments so the student report page
+   * renders every chart from a single payload.
+   *
+   * GET /api/reports/profile/:learnerId?academicYear=2026
+   */
+  getLearnerProfile: async (req: AuthRequest, res: Response) => {
+    try {
+      const { learnerId } = req.params;
+      const { academicYear } = req.query;
+
+      if (!academicYear) {
+        throw new ApiError(400, 'Academic year is required');
+      }
+
+      await assertLearnerAccess(req, learnerId);
+
+      const yearValue = parseInt(academicYear as string);
+      if (!Number.isFinite(yearValue)) {
+        throw new ApiError(400, 'Academic year must be a number');
+      }
+
+      const profile = await learnerProfileReportService.buildLearnerProfile(learnerId, {
+        academicYear: yearValue,
+      });
+
+      res.json({ success: true, data: profile });
+
+    } catch (error: any) {
+      logger.error('Error building learner profile report:', error);
+      res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Failed to build learner profile report'
       });
     }
   },

@@ -157,6 +157,7 @@ export const PAGE_TITLES = {
   'teacher-learner-analysis': 'My Learners Analysis',
   'learners-admissions': 'Admissions',
   'learners-reports': 'Student Reports',
+  'learner-profile-report': 'Student Report',
   'learners-transfers-in': 'Incoming Transfers',
   'learners-exited': 'Exited Scholars',
   'learners-promotion': 'Promotion',
