@@ -29,7 +29,7 @@ import {
     Layers, CalendarRange, Banknote,
 } from 'lucide-react';
 
-const focusModules = ['dashboard', 'learners', 'teachers', 'attendance', 'assessment', 'finance', 'communications', 'planner', 'digital-learning', 'learning-hub', 'docs-center', 'settings', 'hr', 'inventory', 'transport', 'pathway-planner'];
+const focusModules = ['dashboard', 'learners', 'teachers', 'attendance', 'assessment', 'finance', 'communications', 'planner', 'digital-learning', 'learning-hub', 'docs-center', 'settings', 'hr', 'inventory', 'transport', 'pathway-planner', 'reports-center'];
 const SCHOOL_SECTION_ORDER = ['learners', 'students', 'teachers', 'lecturers', 'attendance', 'assessment', 'secondary-assessment', 'tertiary-assessment'];
 
 const STUDENT_PORTAL_ITEMS = [
@@ -95,6 +95,7 @@ const restrictNavSections = (nav, allowedIds, labelsById = {}) => {
         studentLmsSection: isAllowed(nav.studentLmsSection) ? withRestrictedLabel(nav.studentLmsSection) : null,
         backOfficeSections: filterSections(nav.backOfficeSections),
         docsCenterSection: isAllowed(nav.docsCenterSection) ? withRestrictedLabel(nav.docsCenterSection) : null,
+        reportsSection: isAllowed(nav.reportsSection) ? withRestrictedLabel(nav.reportsSection) : null,
         systemAdminSections: filterSections(nav.systemAdminSections)
     };
 };
@@ -139,6 +140,7 @@ const filterNavByModules = (nav, accessUser, isModuleEnabled) => {
         studentLmsSection: filterOne(nav.studentLmsSection),
         backOfficeSections: filterSectionsByModule(nav.backOfficeSections || [], accessUser, isModuleEnabled),
         docsCenterSection: filterOne(nav.docsCenterSection),
+        reportsSection: filterOne(nav.reportsSection),
         systemAdminSections: filterSectionsByModule(nav.systemAdminSections || [], accessUser, isModuleEnabled),
     };
 };
@@ -1248,6 +1250,25 @@ export const useNavigation = () => {
         return navSections.find(s => s.id === 'docs-center');
     }, [navSections]);
 
+    /**
+     * The Reports tree.
+     *
+     * This section was fully defined — three expandable report groups
+     * (Academic, Operations, Finance) and a routed ReportsCenterPage — but it
+     * was unreachable: its id appeared in no filter list, so every role's
+     * sidebar rendered without it. It is exposed here and surfaced in the
+     * Insights category.
+     */
+    const reportsSection = useMemo(() => {
+        const section = navSections.find(s => s.id === 'reports-center');
+        if (!section) return null;
+        return {
+            ...section,
+            label: 'Reports',
+            items: section.items || [],
+        };
+    }, [navSections]);
+
     const communicationSection = useMemo(() => {
         const section = navSections.find(s => s.id === 'communications');
         if (!section) return null;
@@ -1302,6 +1323,7 @@ export const useNavigation = () => {
                 studentLmsSection,
                 backOfficeSections,
                 docsCenterSection,
+                reportsSection,
                 systemAdminSections
             };
         }
@@ -1328,8 +1350,81 @@ export const useNavigation = () => {
         studentLmsSection,
         backOfficeSections,
         docsCenterSection,
+        reportsSection,
         systemAdminSections
     ]);
+};
+
+/**
+ * The owner's sidebar order.
+ *
+ * The shared staff nav is organised by module — Academics, Presence,
+ * Finance, Operations — which is the right shape for someone who works in
+ * one of those modules all day. An owner does not work in a module; they
+ * check the school end to end. So for OWNER / ADMIN the groups are reordered
+ * to follow the questions an owner actually asks, in the order they ask
+ * them:
+ *
+ *   Overview  →  did the money come in?
+ *   Finance   →  what is owed, and by whom?
+ *   Presence  →  is the school full and safe today?
+ *   Academics →  is the teaching happening?
+ *   Insights  →  what do the numbers say?
+ *   Operations→  what is the school spending on?
+ *   Communication → who needs to hear from me?
+ *
+ * Money moves up because unpaid fees are the single most common reason an
+ * owner opens the dashboard, and Academics drops below Presence because a
+ * school can be fully taught and still have a visible attendance problem.
+ */
+const OWNER_GROUP_ORDER = [
+    'home',
+    'finance',
+    'presence-movement',
+    'academics',
+    'insights',
+    'operations',
+    'communication',
+    'more',
+];
+
+/**
+ * Within a group, the owner sees the outcome-oriented section first.
+ *
+ * 'reports-center' is promoted inside Insights because "Reports" is the
+ * section an owner opens deliberately, and it is the one section that was
+ * previously unreachable.
+ */
+const OWNER_SECTION_ORDER = {
+    finance: ['finance'],
+    'presence-movement': ['attendance', 'transport'],
+    insights: ['reports-center'],
+    communication: ['communications', 'docs-center'],
+};
+
+const orderByPreference = (items = [], preferredOrder = []) => {
+    if (!preferredOrder.length) return items;
+    const orderIndex = new Map(preferredOrder.map((id, index) => [id, index]));
+    return [...items].sort((a, b) => {
+        const aIndex = orderIndex.has(a.id) ? orderIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const bIndex = orderIndex.has(b.id) ? orderIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+        return aIndex - bIndex;
+    });
+};
+
+/**
+ * Reorders the grouped sidebar for the owner.
+ *
+ * Sections the owner cannot see are simply absent from the group, so the
+ * ordering is applied to whatever survived filtering rather than to a fixed
+ * list. Groups that end up empty are dropped, exactly as in the shared path.
+ */
+export const applyOwnerNavigationOrder = (groupedNav = []) => {
+    const reordered = orderByPreference(groupedNav, OWNER_GROUP_ORDER).map((group) => ({
+        ...group,
+        items: orderByPreference(group.items, OWNER_SECTION_ORDER[group.id] || []),
+    }));
+    return reordered.filter((group) => group.items.length > 0);
 };
 
 /**
@@ -1409,6 +1504,15 @@ export const groupNavigationByCategory = (nav) => {
     }
     if (nav.docsCenterSection) {
         groups.communication.items.push(nav.docsCenterSection);
+    }
+
+    // Populate Insights — the Reports tree lives here.
+    //
+    // The "insights" group was declared but never filled, so it was always
+    // filtered out as empty and the whole Reports section (Academic,
+    // Operations and Finance report groups) had nowhere to render.
+    if (nav.reportsSection) {
+        groups.insights.items.push(nav.reportsSection);
     }
 
     // Populate More (less-used sections)
