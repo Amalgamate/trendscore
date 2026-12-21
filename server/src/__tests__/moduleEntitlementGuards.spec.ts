@@ -270,4 +270,19 @@ describe('module entitlement guards', () => {
 
     expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 503, code: 'SINGLE_SCHOOL_REQUIRED' });
   });
+
+  it('queries only active, non-archived schools so a leftover archived duplicate cannot trigger a 503', async () => {
+    mockedPrisma.school.findMany.mockClear();
+    mockedPrisma.school.findMany.mockResolvedValue([{ id: 'school-1', active: true, archived: false }]);
+    const req = makeRequest({}) as Request & { schoolContext?: { schoolId: string } };
+    const next: NextFunction = jest.fn();
+
+    await requireSingleSchoolContext(req, {} as Response, next);
+
+    expect(mockedPrisma.school.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { active: true, archived: false } })
+    );
+    expect(req.schoolContext).toEqual({ schoolId: 'school-1' });
+    expect(next).toHaveBeenCalledWith();
+  });
 });
