@@ -7,28 +7,31 @@ import { toast } from 'react-hot-toast';
 import { mpesaAPI } from '../../../services/api';
 
 const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuccess }) => {
-  const [amount, setAmount] = useState(invoice?.balance || 0);
+  const [amount, setAmount] = useState(invoice?.isAdvancePayment ? '' : invoice?.balance || 0);
   const [phone, setPhone] = useState(parentPhone || '');
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('idle'); // 'idle' | 'initiating' | 'pending' | 'success' | 'failed'
   const [checkoutId, setCheckoutId] = useState(null);
   const [error, setError] = useState(null);
   const [statusMessage, setStatusMessage] = useState('Waiting for confirmation from M-Pesa…');
-  const activeInvoiceId = useRef(invoice?.id || null);
+  const paymentKey = invoice?.isAdvancePayment
+    ? `advance:${invoice.creditScope}:${invoice.learnerId || ''}`
+    : invoice?.id || null;
+  const activePaymentKey = useRef(paymentKey);
 
   useEffect(() => {
-    if (!invoice?.id || activeInvoiceId.current === invoice.id) return;
-    activeInvoiceId.current = invoice.id;
+    if (!paymentKey || activePaymentKey.current === paymentKey) return;
+    activePaymentKey.current = paymentKey;
     setStatus('idle');
     setCheckoutId(null);
     setError(null);
     setLoading(false);
     setStatusMessage('Waiting for confirmation from M-Pesa…');
-    setAmount(invoice.balance || 0);
-  }, [invoice?.id, invoice?.balance]);
+    setAmount(invoice?.isAdvancePayment ? '' : invoice?.balance || 0);
+  }, [paymentKey, invoice?.balance, invoice?.isAdvancePayment]);
 
   useEffect(() => {
-    if (invoice?.balance) setAmount(invoice.balance);
+    if (invoice?.balance && !invoice?.isAdvancePayment) setAmount(invoice.balance);
     if (parentPhone) setPhone(parentPhone);
   }, [invoice, parentPhone]);
 
@@ -38,7 +41,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
     if (status === 'pending' && checkoutId) {
       pollInterval = setInterval(async () => {
         try {
-          const response = await mpesaAPI.checkPaymentStatus(checkoutId, invoice.id);
+          const response = await mpesaAPI.checkPaymentStatus(checkoutId, invoice.isAdvancePayment ? 'advance' : invoice.id);
           if (response.status === 'COMPLETE') {
             setStatus('success');
             clearInterval(pollInterval);
@@ -60,7 +63,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
       }, 3000);
     }
     return () => clearInterval(pollInterval);
-  }, [status, checkoutId, invoice?.id, onClose, onPaymentSuccess]);
+  }, [status, checkoutId, invoice?.id, invoice?.isAdvancePayment, onClose, onPaymentSuccess]);
 
   if (!isOpen) return null;
 
@@ -68,10 +71,10 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
     e.preventDefault();
     if (!amount || amount <= 0) return toast.error('Please enter a valid amount');
     const invoiceBalance = Number(invoice?.balance || 0);
-    if (invoiceBalance > 0 && Number(amount) > invoiceBalance) {
+    if (!invoice?.isAdvancePayment && invoiceBalance > 0 && Number(amount) > invoiceBalance) {
       return toast.error(`Payment cannot exceed this invoice balance of KES ${invoiceBalance.toLocaleString()}`);
     }
-    if (!invoice?.id) return toast.error('Choose a fee invoice before paying.');
+    if (!invoice?.id && !invoice?.isAdvancePayment) return toast.error('Choose a fee invoice before paying.');
     if (!phone) return toast.error('Please enter an M-Pesa phone number');
 
     setLoading(true);
@@ -82,7 +85,13 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
       const response = await mpesaAPI.initiatePayment({
         amount: Number(amount),
         phoneNumber: phone,
-        invoiceId: invoice.id,
+        ...(invoice.isAdvancePayment
+          ? {
+            paymentType: 'ADVANCE_CREDIT',
+            creditScope: invoice.creditScope,
+            studentId: invoice.learnerId,
+          }
+          : { invoiceId: invoice.id }),
       });
 
       if (response.success) {
@@ -111,7 +120,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
             <div className="p-1.5 bg-white/20 rounded-lg backdrop-blur-md">
               <CreditCard size={18} className="text-white" />
             </div>
-            <h3 className="text-sm font-medium uppercase tracking-wider">Fee Payment</h3>
+            <h3 className="text-sm font-medium uppercase tracking-wider">{invoice?.isAdvancePayment ? 'Advance Fee Payment' : 'Fee Payment'}</h3>
           </div>
           <button
             type="button"
@@ -134,6 +143,16 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
                   <p className="mt-1 text-[11px] text-slate-700">Outstanding: KES {Number(invoice.balance || 0).toLocaleString()}</p>
                 </div>
               )}
+              {invoice?.isAdvancePayment && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5">
+                  <p className="text-xs font-bold text-blue-950">
+                    {invoice.creditScope === 'FAMILY' ? 'Shared family balance' : `${invoice.learnerName || 'Learner'}’s balance`}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-5 text-blue-900">
+                    This payment will be held as advance fee credit. Choose an invoice later to apply it{invoice.creditScope === 'FAMILY' ? ' to a linked child' : ''}.
+                  </p>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 ml-1">Payment Amount (KES)</label>
                 <div className="relative group">
@@ -144,7 +163,9 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
                     type="number"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    max={Number(invoice?.balance || 0) || undefined}
+                    max={!invoice?.isAdvancePayment ? Number(invoice?.balance || 0) || undefined : undefined}
+                    min="1"
+                    step="1"
                     className="w-full pl-14 pr-4 py-3.5 bg-slate-50 border-2 border-slate-100 rounded-2xl text-lg font-semibold text-slate-900 focus:bg-white focus:border-orange-500 focus:ring-0 transition-all outline-none"
                     placeholder="0.00"
                     required
@@ -195,7 +216,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
               <div className="relative">
                 <div className="absolute inset-0 bg-orange-600/20 rounded-full animate-ping" />
                 <div className="relative p-6 bg-orange-50 rounded-full text-orange-600">
-                  <Smartphone size={48} className="animate-bounce" />
+                  <Smartphone size={48} />
                 </div>
               </div>
               <div className="space-y-2">
@@ -220,7 +241,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
               <div className="space-y-1">
                 <h4 className="text-2xl font-semibold text-slate-900 uppercase tracking-tight">Payment Complete!</h4>
                 <p className="text-sm font-semibold text-slate-500">
-                  Transaction of KES {amount} was successful.
+                  {invoice?.isAdvancePayment ? 'Advance credit of ' : 'Transaction of '}KES {amount} {invoice?.isAdvancePayment ? 'was added to your balance.' : 'was successful.'}
                 </p>
               </div>
               <div className="p-4 w-full bg-slate-50 rounded-2xl border border-slate-100 text-left">
@@ -230,7 +251,7 @@ const MpesaPaymentModal = ({ isOpen, onClose, invoice, parentPhone, onPaymentSuc
                 </div>
                 <div className="h-px bg-slate-200 w-full mb-2" />
                 <p className="text-[10px] font-semibold text-slate-500">
-                  Your student ledger has been updated. You will receive an SMS receipt shortly.
+                  {invoice?.isAdvancePayment ? 'Your advance credit balance has been updated. You will receive an SMS receipt shortly.' : 'Your student ledger has been updated. You will receive an SMS receipt shortly.'}
                 </p>
               </div>
             </div>

@@ -28,6 +28,7 @@ import { FeeController } from '../controllers/fee.controller';
 import { feeWaiverController } from '../controllers/feeWaiver.controller';
 import { feeCommentsController } from '../controllers/feeComments.controller';
 import { learnerFeeConfigurationController } from '../controllers/learnerFeeConfiguration.controller';
+import * as parentFeeCreditController from '../controllers/parentFeeCredit.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { requireAnyPermission, requirePermission, requireRole, auditLog } from '../middleware/permissions.middleware';
 import { requireSchoolContext } from '../middleware/school.middleware';
@@ -92,6 +93,11 @@ const processPaymentSchema = z.object({
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Allocated amounts cannot exceed total payment amount' });
     }
   }
+});
+
+const applyParentFeeCreditSchema = z.object({
+  invoiceId: z.string().min(1),
+  scope: z.enum(['LEARNER', 'FAMILY']),
 });
 
 const markInvoicePaidSchema = z.object({
@@ -208,6 +214,21 @@ router.use(authenticate, requireSchoolContext);
 // ─── Fee Types ─────────────────────────────────────────────────────────────
 
 router.use('/types', rateLimit({ windowMs: 60_000, maxRequests: 50 }), feeTypeRoutes);
+
+router.get(
+  '/parent-credits',
+  requirePermission('VIEW_OWN_BALANCE'),
+  rateLimit({ windowMs: 60_000, maxRequests: 60 }),
+  asyncHandler(parentFeeCreditController.getParentCredits),
+);
+router.post(
+  '/parent-credits/apply',
+  requirePermission('VIEW_OWN_BALANCE'),
+  validate(applyParentFeeCreditSchema),
+  rateLimit({ windowMs: 60_000, maxRequests: 20 }),
+  auditLog('APPLY_PARENT_FEE_CREDIT'),
+  asyncHandler(parentFeeCreditController.applyCreditToInvoice),
+);
 
 // ─── Fee Structures ────────────────────────────────────────────────────────
 

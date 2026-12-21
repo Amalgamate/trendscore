@@ -1,7 +1,7 @@
 import { fetchWithAuth } from './core';
 
 export const mpesaAPI = {
-    /** Start an invoice-bound STK Push collection. */
+    /** Start an invoice payment or a parent advance-credit STK Push collection. */
     initiatePayment: (data) =>
         fetchWithAuth('/mpesa/initiate', {
             method: 'POST',

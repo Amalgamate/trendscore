@@ -103,6 +103,44 @@ export class ParentAccessService {
       throw error;
     }
   }
+
+  async canPayFeesForLearner(parentUserId: string, learnerId: string): Promise<boolean> {
+    const learner = await prisma.learner.findUnique({
+      where: { id: learnerId },
+      select: { id: true, parentId: true, archived: true },
+    });
+    if (!learner || learner.archived) return false;
+    if (learner.parentId === parentUserId) return true;
+
+    try {
+      const familyMember = await prisma.familyMember.findUnique({
+        where: { userId: parentUserId },
+        select: {
+          status: true,
+          canLogin: true,
+          canPayFees: true,
+          familyAccount: {
+            select: {
+              status: true,
+              archived: true,
+              learners: { where: { learnerId }, select: { learnerId: true } },
+            },
+          },
+        },
+      });
+      return Boolean(
+        familyMember?.status === ACTIVE &&
+        familyMember.canLogin !== false &&
+        familyMember.canPayFees === true &&
+        familyMember.familyAccount?.status === ACTIVE &&
+        familyMember.familyAccount.archived === false &&
+        familyMember.familyAccount.learners.some((link) => link.learnerId === learnerId)
+      );
+    } catch (error) {
+      if (isMissingFamilyTableError(error)) return false;
+      throw error;
+    }
+  }
 }
 
 export const parentAccessService = new ParentAccessService();

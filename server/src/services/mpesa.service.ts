@@ -1,6 +1,6 @@
 import { darajaService } from './daraja.service';
 import prisma from '../config/database';
-import { MpesaStatus, MpesaTransactionType } from '@prisma/client';
+import { MpesaStatus, MpesaTransactionType, Prisma } from '@prisma/client';
 import logger from '../utils/logger';
 
 /**
@@ -19,6 +19,7 @@ class MpesaService {
         invoiceId?: string;
         firstName?: string;
         lastName?: string;
+        metadata?: Prisma.InputJsonValue;
     }) {
         return darajaService.initiateStkPush(params);
     }

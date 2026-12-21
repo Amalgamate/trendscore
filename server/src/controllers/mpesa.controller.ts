@@ -10,14 +10,32 @@ import { accountingService } from '../services/accounting.service';
 import { overpaymentCreditService } from '../services/overpayment-credit.service';
 import type { AuthRequest } from '../middleware/permissions.middleware';
 import { assertCanAccessInvoicePayment } from '../services/finance-access.service';
+import { parentAccessService } from '../services/parent-access.service';
 
 import logger from '../utils/logger';
 export const initiatePayment = async (req: AuthRequest, res: Response) => {
-    const { phoneNumber, amount, studentId, invoiceId } = req.body;
+    const { phoneNumber, amount, studentId, invoiceId, paymentType, creditScope } = req.body;
     const parsedAmount = Number(amount);
+    const isAdvanceCredit = paymentType === 'ADVANCE_CREDIT';
 
-    if (!phoneNumber || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || !invoiceId) {
-        return res.status(400).json({ success: false, message: 'Choose a fee invoice and enter a valid amount and phone number.' });
+    if (!phoneNumber || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || (!isAdvanceCredit && !invoiceId)) {
+        return res.status(400).json({ success: false, message: 'Choose an invoice or advance-credit balance, and enter a valid amount and phone number.' });
+    }
+
+    if (isAdvanceCredit) {
+        if (!Number.isInteger(parsedAmount)) {
+            return res.status(400).json({ success: false, message: 'M-Pesa advance payments must be a whole number of Kenyan shillings.' });
+        }
+        const parentUserId = req.user?.userId;
+        if (req.user?.role !== 'PARENT' || !parentUserId) {
+            return res.status(403).json({ success: false, message: 'Only a linked parent can make an advance fee payment.' });
+        }
+        if (creditScope !== 'LEARNER' && creditScope !== 'FAMILY') {
+            return res.status(400).json({ success: false, message: 'Choose a learner or family credit balance.' });
+        }
+        if (creditScope === 'LEARNER' && (!studentId || !(await parentAccessService.canPayFeesForLearner(parentUserId, String(studentId))))) {
+            return res.status(403).json({ success: false, message: 'You are not allowed to pay fees for this learner.' });
+        }
     }
 
     // ── Provider on/off switch ──────────────────────────────────────────────
@@ -41,6 +59,42 @@ export const initiatePayment = async (req: AuthRequest, res: Response) => {
     }
 
     try {
+        if (isAdvanceCredit) {
+            const parentUserId = req.user!.userId;
+            const pendingTransactions = await prisma.mpesaTransaction.findMany({
+                where: {
+                    type: 'COLLECTION',
+                    invoiceId: null,
+                    status: 'PENDING',
+                    createdAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
+                },
+                select: { metadata: true, studentId: true },
+            });
+            const pendingStk = pendingTransactions.some((pending) => {
+                const metadata = pending.metadata as Record<string, unknown> | null;
+                return metadata?.paymentType === 'ADVANCE_CREDIT' &&
+                    metadata.parentUserId === parentUserId &&
+                    metadata.creditScope === creditScope &&
+                    (creditScope !== 'LEARNER' || pending.studentId === String(studentId));
+            });
+            if (pendingStk) {
+                return res.status(409).json({
+                    success: false,
+                    message: 'An advance payment request is already waiting for approval on your phone. Approve it, or try again in about two minutes.',
+                });
+            }
+
+            const result = await mpesaService.initiateStkPush({
+                phoneNumber,
+                amount: parsedAmount,
+                studentId: creditScope === 'LEARNER' ? String(studentId) : undefined,
+                metadata: { paymentType: 'ADVANCE_CREDIT', creditScope, parentUserId },
+            });
+            return result.success
+                ? res.json({ ...result, message: 'Advance payment request sent. Approve it on your M-Pesa phone to add the credit.' })
+                : res.status(502).json({ ...result, message: result.message || 'We could not send the M-Pesa request. Please try again.' });
+        }
+
         const invoice = await prisma.feeInvoice.findUnique({
             where: { id: String(invoiceId) },
             include: { learner: true },
@@ -115,6 +169,35 @@ export const queryStatus = async (req: AuthRequest, res: Response) => {
 
     try {
         const existing = await prisma.mpesaTransaction.findUnique({ where: { checkoutRequestId } });
+        if (invoiceId === 'advance') {
+            const metadata = existing?.metadata as Record<string, unknown> | null;
+            if (
+                !existing ||
+                existing.type !== 'COLLECTION' ||
+                existing.invoiceId ||
+                metadata?.paymentType !== 'ADVANCE_CREDIT' ||
+                metadata.parentUserId !== req.user?.userId
+            ) {
+                return res.status(404).json({ success: false, message: 'We could not find this advance payment request.' });
+            }
+            if (existing.status === 'SUCCESS') {
+                return res.json({ success: true, status: 'COMPLETE', message: 'Payment received and added to your advance fee credit.' });
+            }
+            if (existing.status === 'FAILED' || existing.status === 'CANCELLED') {
+                return res.json({ success: true, status: 'FAILED', message: 'The M-Pesa request was not completed. You can try again.' });
+            }
+
+            const result = await mpesaService.queryStatus(checkoutRequestId);
+            return res.json({
+                success: true,
+                status: result.state === 'COMPLETE' ? 'PROCESSING' : result.state,
+                message: result.state === 'COMPLETE'
+                    ? 'M-Pesa confirmed the request. We are waiting for the receipt to update your advance credit.'
+                    : result.state === 'FAILED'
+                        ? 'The M-Pesa request was not completed. You can try again.'
+                        : 'Your payment is still being confirmed.',
+            });
+        }
         if (!existing || existing.type !== 'COLLECTION' || !existing.invoiceId || existing.invoiceId !== invoiceId) {
             return res.status(404).json({ success: false, message: 'We could not find a payment request for this invoice.' });
         }
@@ -216,6 +299,7 @@ export const handleCallback = async (req: Request, res: Response) => {
 
         // ── 3. STK-initiated flow (transaction exists) ────────────────────────
         if (transaction) {
+            const wasAlreadySuccessful = transaction.status === 'SUCCESS';
             // Log raw callback
             await prisma.mpesaCallback.create({
                 data: { transactionId: transaction.id, rawBody: req.body }
@@ -351,9 +435,70 @@ export const handleCallback = async (req: Request, res: Response) => {
                     }
                 }
 
+                const initialMetadata = transaction.metadata as Record<string, unknown> | null;
+                const isAdvanceCredit = initialMetadata?.paymentType === 'ADVANCE_CREDIT';
+                if (!transaction.invoiceId && isAdvanceCredit) {
+                    const parentUserId = initialMetadata?.parentUserId;
+                    const creditScope = initialMetadata?.creditScope;
+                    if (
+                        typeof parentUserId !== 'string' ||
+                        (creditScope !== 'LEARNER' && creditScope !== 'FAMILY') ||
+                        (creditScope === 'LEARNER' && !transaction.studentId)
+                    ) {
+                        logger.error(`[MpesaCallback] Advance credit transaction ${transaction.id} has invalid ownership metadata; left pending for review.`);
+                        await prisma.mpesaTransaction.update({
+                            where: { id: transaction.id },
+                            data: { resultCode, resultDesc: 'Advance credit ownership data is invalid; review required' },
+                        });
+                        return res.json({ success: true });
+                    }
+
+                    await accountingService.ensureDefaultAccountingSetup();
+                    await prisma.$transaction(async (tx) => {
+                        const existingCredit = await tx.parentFeeCreditEntry.findUnique({
+                            where: { mpesaTransactionId: transaction.id },
+                        });
+                        if (!existingCredit) {
+                            await tx.parentFeeCreditEntry.create({
+                                data: {
+                                    parentUserId,
+                                    learnerId: creditScope === 'LEARNER' ? transaction.studentId : null,
+                                    mpesaTransactionId: transaction.id,
+                                    scope: creditScope,
+                                    entryType: 'DEPOSIT',
+                                    amount,
+                                    reference: receipt,
+                                },
+                            });
+                        }
+                        await accountingService.postAdvanceCreditDeposit({
+                            amount,
+                            receiptNumber: `ADV-MPESA-${receipt}`,
+                            paymentDate: new Date(),
+                        }, tx);
+                        await accountingService.postMpesaCharge(amount, `ADV-MPESA-${receipt}`, tx);
+                    }, { isolationLevel: 'Serializable' });
+
+                    await invalidateParentDashboardCache();
+                    if (!wasAlreadySuccessful) {
+                        try {
+                            const school = await prisma.school.findFirst();
+                            await messageService.createAndDispatchMessage({
+                                senderId: 'system',
+                                senderType: 'ADMIN',
+                                recipientType: 'INDIVIDUAL',
+                                recipients: [{ recipientPhone: phone }],
+                                body: `Advance fee payment of KES ${amount.toLocaleString()} received. Receipt: ${receipt}. The credit is available in your ${creditScope === 'FAMILY' ? 'family' : 'learner'} balance. Thank you, ${school?.name || PRODUCT_DISPLAY_NAME}.`,
+                                messageType: 'SMS',
+                            });
+                        } catch (notifErr) {
+                            logger.error('[MpesaCallback] Advance credit SMS error:', notifErr);
+                        }
+                    }
+                }
+
                 // ── Marketplace hook: try to complete purchase if no invoiceId ────────
-                // (Marketplace purchases don't have invoiceId, so this branch executes for them)
-                if (!transaction.invoiceId && checkoutRequestId) {
+                if (!transaction.invoiceId && !isAdvanceCredit && checkoutRequestId) {
                     try {
                         await LMSMarketplaceService.completeByCheckoutRequestId(
                             checkoutRequestId,
@@ -374,7 +519,7 @@ export const handleCallback = async (req: Request, res: Response) => {
                         resultDesc,
                         transactionId: receipt || null,
                         phoneNumber: phone || null,
-                        metadata: { amount, phone, receipt }
+                        metadata: { ...initialMetadata, amount, phone, receipt }
                     }
                 });
 

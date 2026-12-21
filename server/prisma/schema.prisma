@@ -158,8 +158,10 @@ model User {
   pathwayInterventions       PathwayIntervention[]       @relation("PathwayInterventionCounsellor")
 
   // ── Refund workflow ──────────────────────────────────────────────────────────
-  refundSubmissions          Refund[]                    @relation("RefundSubmitter")
-  refundApprovals            Refund[]                    @relation("RefundApprover")
+  refundSubmissions      Refund[]               @relation("RefundSubmitter")
+  refundApprovals        Refund[]               @relation("RefundApprover")
+  advanceCreditRefunds   Refund[]               @relation("AdvanceCreditRefundOwner")
+  parentFeeCreditEntries ParentFeeCreditEntry[] @relation("ParentFeeCreditOwner")
 
   // ── Performance indexes ─────────────────────────────────────────────────────────────────
   @@index([role, archived, status])
@@ -186,7 +188,7 @@ model School {
   faviconUrl                             String?
   pwaLogoUrl                             String?
   schoolType                             String?
-  accommodationType                     String?
+  accommodationType                      String?
   provisioningApplicationId              String?                    @unique
   motto                                  String?
   vision                                 String?
@@ -241,20 +243,20 @@ model School {
   // tenant's configured SCHOOL_CODE/subdomain and is resolved server-side.
   // Preserve the existing DB column with @map so this rename requires no
   // data-moving migration and does not alter live school records.
-  schoolCode                             String?                    @unique @map("driverCode")
+  schoolCode String? @unique @map("driverCode")
 
-  driverDevices                          DriverDevice[]
-  welcomeTitle                           String?
-  onboardingMessage                      String?
-  onboardingTitle                        String?
-  primaryColor                           String?
-  secondaryColor                         String?
-  accentColor1                           String?
-  accentColor2                           String?
-  kraPin                                 String?
-  vatNumber                              String?
-  etimsConfig                            Json?
-  nemisConfig                            Json?
+  driverDevices     DriverDevice[]
+  welcomeTitle      String?
+  onboardingMessage String?
+  onboardingTitle   String?
+  primaryColor      String?
+  secondaryColor    String?
+  accentColor1      String?
+  accentColor2      String?
+  kraPin            String?
+  vatNumber         String?
+  etimsConfig       Json?
+  nemisConfig       Json?
 
   // ── eReport Engine (Phase 2/3) ──────────────────────────────────────────────
   reportEngine     ReportEngine @default(LEGACY)
@@ -825,6 +827,10 @@ model Learner {
   pathwayProfile         LearnerPathwayProfile?
   pathwayConversation    PathwayConversationMessage[]
   refunds                Refund[]
+  parentFeeCreditEntries ParentFeeCreditEntry[]         @relation("ParentFeeCreditLearner")
+  // Confirmed bus skips. TransportAssignment.passengerId is a loose string
+  // reference (no FK), so this is the only hard transport FK onto Learner.
+  transportNoShows       TransportNoShow[]
 
   @@index([admissionNumber])
   @@index([parentId])
@@ -836,9 +842,6 @@ model Learner {
   @@index([grade, status, archived])
   // Learner lists and class rosters exclude archived rows first; this covers that filter alone.
   @@index([archived], map: "learners_archived_idx")
-  // Confirmed bus skips. TransportAssignment.passengerId is a loose string
-  // reference (no FK), so this is the only hard transport FK onto Learner.
-  transportNoShows      TransportNoShow[]
   @@map("learners")
 }
 
@@ -1171,55 +1174,55 @@ model Attendance {
 }
 
 model FormativeAssessment {
-  id                   String                  @id @default(uuid())
-  learnerId            String
-  term                 Term                    @default(TERM_1)
-  academicYear         Int                     @default(2026)
-  learningArea         String
-  strand               String?
-  subStrand            String?
-  overallRating        RubricRating
-  detailedRating       DetailedRubricRating?
-  gradeCode            String?
-  achievementLevel     Int?
-  competencyBand       String?
-  gradeDescription     String?
-  assessmentStatusCode String?
-  points               Int?
-  percentage           Float?
-  exceedingCount       Int                     @default(0)
-  meetingCount         Int                     @default(0)
-  approachingCount     Int                     @default(0)
-  belowCount           Int                     @default(0)
-  strengths            String?
-  areasImprovement     String?
-  remarks              String?
-  recommendations      String?
-  teacherId            String
-  type                 FormativeAssessmentType @default(OPENER)
-  status               AssessmentStatus        @default(DRAFT)
-  title                String?
-  date                 DateTime?               @default(now())
-  maxScore             Float?
-  weight               Float                   @default(1.0)
-  locked               Boolean                 @default(false)
-  lockedAt             DateTime?
-  lockedBy             String?
-  archived             Boolean                 @default(false)
-  archivedAt           DateTime?
-  archivedBy           String?
-  createdAt            DateTime                @default(now())
-  updatedAt            DateTime                @updatedAt
-  learningAreaId       String?
-  levelId              String?                 @map("level_id")
+  id                    String                  @id @default(uuid())
+  learnerId             String
+  term                  Term                    @default(TERM_1)
+  academicYear          Int                     @default(2026)
+  learningArea          String
+  strand                String?
+  subStrand             String?
+  overallRating         RubricRating
+  detailedRating        DetailedRubricRating?
+  gradeCode             String?
+  achievementLevel      Int?
+  competencyBand        String?
+  gradeDescription      String?
+  assessmentStatusCode  String?
+  points                Int?
+  percentage            Float?
+  exceedingCount        Int                     @default(0)
+  meetingCount          Int                     @default(0)
+  approachingCount      Int                     @default(0)
+  belowCount            Int                     @default(0)
+  strengths             String?
+  areasImprovement      String?
+  remarks               String?
+  recommendations       String?
+  teacherId             String
+  type                  FormativeAssessmentType @default(OPENER)
+  status                AssessmentStatus        @default(DRAFT)
+  title                 String?
+  date                  DateTime?               @default(now())
+  maxScore              Float?
+  weight                Float                   @default(1.0)
+  locked                Boolean                 @default(false)
+  lockedAt              DateTime?
+  lockedBy              String?
+  archived              Boolean                 @default(false)
+  archivedAt            DateTime?
+  archivedBy            String?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  learningAreaId        String?
+  levelId               String?                 @map("level_id")
   // ── KICD curriculum catalogue references (nullable: legacy rows predate it)
   curriculumSubStrandId String?
-  curriculumOutcomeIds  String[]               @default([])
-  learner              Learner                 @relation(fields: [learnerId], references: [id], onDelete: Cascade)
-  learningAreaRef      LearningArea?           @relation(fields: [learningAreaId], references: [id])
-  curriculumSubStrand  CurriculumSubStrand?    @relation(fields: [curriculumSubStrandId], references: [id])
-  level                GradingRange?           @relation(fields: [levelId], references: [id])
-  teacher              User                    @relation("TeacherFormativeAssessments", fields: [teacherId], references: [id])
+  curriculumOutcomeIds  String[]                @default([])
+  learner               Learner                 @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  learningAreaRef       LearningArea?           @relation(fields: [learningAreaId], references: [id])
+  curriculumSubStrand   CurriculumSubStrand?    @relation(fields: [curriculumSubStrandId], references: [id])
+  level                 GradingRange?           @relation(fields: [levelId], references: [id])
+  teacher               User                    @relation("TeacherFormativeAssessments", fields: [teacherId], references: [id])
 
   @@unique([learnerId, term, academicYear, learningArea, type, title])
   @@index([learnerId])
@@ -1651,14 +1654,15 @@ model FeeInvoice {
   feeConfigurationId  String?
   revisionNumber      Int      @default(0)
 
-  feeStructure FeeStructure         @relation(fields: [feeStructureId], references: [id])
-  learner      Learner              @relation("LearnerInvoices", fields: [learnerId], references: [id], onDelete: Cascade)
-  payments     FeePayment[]
-  comments     FeeComment[]
-  pledges      FeePledge[]
-  waivers      FeeWaiver[]
-  revisions    FeeInvoiceRevision[]
-  refunds      Refund[]
+  feeStructure           FeeStructure           @relation(fields: [feeStructureId], references: [id])
+  learner                Learner                @relation("LearnerInvoices", fields: [learnerId], references: [id], onDelete: Cascade)
+  payments               FeePayment[]
+  comments               FeeComment[]
+  pledges                FeePledge[]
+  waivers                FeeWaiver[]
+  revisions              FeeInvoiceRevision[]
+  refunds                Refund[]
+  parentFeeCreditEntries ParentFeeCreditEntry[] @relation("ParentFeeCreditInvoice")
 
   @@index([learnerId])
   @@index([term, academicYear])
@@ -1752,14 +1756,55 @@ model FeePayment {
 
   transportAmount Decimal @default(0) @db.Decimal(10, 2)
 
-  invoice  FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  recorder User       @relation("RecordedPayments", fields: [recordedBy], references: [id], onDelete: SetNull)
-  refunds  Refund[]
+  invoice            FeeInvoice            @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recorder           User                  @relation("RecordedPayments", fields: [recordedBy], references: [id], onDelete: SetNull)
+  refunds            Refund[]
+  advanceCreditEntry ParentFeeCreditEntry? @relation("FeePaymentCreditEntry")
 
   @@index([invoiceId])
   @@index([paymentDate])
   @@index([paymentMethod])
   @@map("fee_payments")
+}
+
+enum ParentFeeCreditScope {
+  LEARNER
+  FAMILY
+}
+
+enum ParentFeeCreditEntryType {
+  DEPOSIT
+  APPLICATION
+  REFUND
+  REFUND_REVERSAL
+}
+
+model ParentFeeCreditEntry {
+  id                 String                   @id @default(uuid())
+  parentUserId       String
+  learnerId          String?
+  invoiceId          String?
+  mpesaTransactionId String?                  @unique
+  feePaymentId       String?                  @unique
+  refundId           String?
+  scope              ParentFeeCreditScope
+  entryType          ParentFeeCreditEntryType
+  amount             Decimal                  @db.Decimal(10, 2)
+  reference          String?
+  createdAt          DateTime                 @default(now())
+
+  parentUser       User              @relation("ParentFeeCreditOwner", fields: [parentUserId], references: [id], onDelete: Restrict)
+  learner          Learner?          @relation("ParentFeeCreditLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  invoice          FeeInvoice?       @relation("ParentFeeCreditInvoice", fields: [invoiceId], references: [id], onDelete: SetNull)
+  mpesaTransaction MpesaTransaction? @relation("ParentFeeCreditMpesa", fields: [mpesaTransactionId], references: [id], onDelete: SetNull)
+  feePayment       FeePayment?       @relation("FeePaymentCreditEntry", fields: [feePaymentId], references: [id], onDelete: SetNull)
+  refund           Refund?           @relation("RefundCreditEntries", fields: [refundId], references: [id], onDelete: SetNull)
+
+  @@unique([refundId, entryType])
+  @@index([parentUserId, scope, learnerId])
+  @@index([invoiceId])
+  @@index([refundId])
+  @@map("parent_fee_credit_entries")
 }
 
 model Message {
@@ -3003,27 +3048,27 @@ model BankStatement {
 }
 
 model BankStatementLine {
-  id            String        @id @default(uuid())
-  statementId   String
-  date          DateTime
-  description   String
-  amount        Decimal       @db.Decimal(15, 2)
-  reference     String?
-  status        String        @default("UNRECONCILED")
-  journalItemId String?       @unique
-  matchType     String?
-  matchedId     String?
-  reconciledById String?
-  reconciledAt  DateTime?
+  id                 String                    @id @default(uuid())
+  statementId        String
+  date               DateTime
+  description        String
+  amount             Decimal                   @db.Decimal(15, 2)
+  reference          String?
+  status             String                    @default("UNRECONCILED")
+  journalItemId      String?                   @unique
+  matchType          String?
+  matchedId          String?
+  reconciledById     String?
+  reconciledAt       DateTime?
   reconciliationNote String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  journalItem   JournalItem?  @relation(fields: [journalItemId], references: [id])
-  statement     BankStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
-  matchEvents   BankStatementMatchEvent[]
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  journalItem        JournalItem?              @relation(fields: [journalItemId], references: [id])
+  statement          BankStatement             @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  matchEvents        BankStatementMatchEvent[]
 
-  @@index([statementId])
   @@unique([matchType, matchedId])
+  @@index([statementId])
   @@map("bank_statement_lines")
 }
 
@@ -3194,7 +3239,7 @@ model AssetAssignment {
 }
 
 model SchemeOfWork {
-  id            String             @id @default(uuid())
+  id            String                 @id @default(uuid())
   teacherId     String
   grade         String
   learningArea  String
@@ -3204,18 +3249,18 @@ model SchemeOfWork {
   // Empty string means "the whole grade", never NULL, so the compound unique
   // below still works (Postgres treats NULLs as distinct). A teacher with two
   // streams of one subject gets classKey = the class id per stream.
-  classKey      String             @default("")
+  classKey      String                 @default("")
   title         String?
-  status        SoWStatus          @default(DRAFT)
+  status        SoWStatus              @default(DRAFT)
   reviewedBy    String?
   reviewedAt    DateTime?
   reviewComment String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  archived      Boolean            @default(false)
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  archived      Boolean                @default(false)
   weeks         SchemeOfWorkWeek[]
   approvals     SchemeOfWorkApproval[]
-  teacher       User               @relation("TeacherSchemes", fields: [teacherId], references: [id])
+  teacher       User                   @relation("TeacherSchemes", fields: [teacherId], references: [id])
 
   @@unique([teacherId, grade, learningArea, term, academicYear, classKey], map: "schemes_of_work_identity_key")
   @@index([grade, term, academicYear])
@@ -3228,14 +3273,14 @@ model SchemeOfWork {
 /// this table is the audit trail of how it got there and who decided.
 /// Mirrors PathwayApproval's shape so the two read the same in the UI.
 model SchemeOfWorkApproval {
-  id         String   @id @default(uuid())
+  id         String       @id @default(uuid())
   schemeId   String
   toStatus   String
   fromStatus String?
   actorId    String?
   actorRole  String?
   comment    String?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime     @default(now())
   scheme     SchemeOfWork @relation(fields: [schemeId], references: [id], onDelete: Cascade)
 
   @@index([schemeId, createdAt])
@@ -3244,7 +3289,7 @@ model SchemeOfWorkApproval {
 }
 
 model SchemeOfWorkWeek {
-  id                    String       @id @default(uuid())
+  id                    String               @id @default(uuid())
   schemeId              String
   weekNumber            Int
   // Dates make overdue work detectable; strand/subStrand text stays as display
@@ -3266,7 +3311,7 @@ model SchemeOfWorkWeek {
   resources             String?
   assessment            String?
   remarks               String?
-  scheme                SchemeOfWork @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  scheme                SchemeOfWork         @relation(fields: [schemeId], references: [id], onDelete: Cascade)
 
   @@unique([schemeId, weekNumber])
   @@index([schemeId])
@@ -3507,28 +3552,29 @@ model TransportAssignment {
 // schools — so the schema is annotated to match rather than the reverse.
 
 model TransportTrip {
-  id             String                   @id @default(uuid())
-  schoolId       String                   @map("school_id")
-  routeId        String                   @map("route_id")
+  id             String                     @id @default(uuid())
+  schoolId       String                     @map("school_id")
+  routeId        String                     @map("route_id")
   // Per-run vehicle override, used for breakdowns or temporary substitutions.
   // Null means use the route's normally assigned vehicle.
-  vehicleId      String?                  @map("vehicle_id")
-  date           DateTime                 @db.Date
+  vehicleId      String?                    @map("vehicle_id")
+  date           DateTime                   @db.Date
   // OUTBOUND = morning (home → school)  INBOUND = afternoon (school → home)
   direction      String // OUTBOUND | INBOUND
-  departedAt     DateTime?                @map("departed_at")
-  arrivedAt      DateTime?                @map("arrived_at")
-  driverUserId   String?                  @map("driver_user_id") // optional link to users.id
-  status         String                   @default("SCHEDULED") // SCHEDULED | IN_PROGRESS | COMPLETED | CANCELLED
+  departedAt     DateTime?                  @map("departed_at")
+  arrivedAt      DateTime?                  @map("arrived_at")
+  driverUserId   String?                    @map("driver_user_id") // optional link to users.id
+  status         String                     @default("SCHEDULED") // SCHEDULED | IN_PROGRESS | COMPLETED | CANCELLED
   notes          String?
-  archived       Boolean                  @default(false)
-  createdAt      DateTime                 @default(now()) @map("created_at")
-  updatedAt      DateTime                 @updatedAt @map("updated_at")
-  route          TransportRoute           @relation(fields: [routeId], references: [id])
-  vehicle        TransportVehicle?        @relation("TripVehicle", fields: [vehicleId], references: [id], onDelete: SetNull)
+  archived       Boolean                    @default(false)
+  createdAt      DateTime                   @default(now()) @map("created_at")
+  updatedAt      DateTime                   @updatedAt @map("updated_at")
+  route          TransportRoute             @relation(fields: [routeId], references: [id])
+  vehicle        TransportVehicle?          @relation("TripVehicle", fields: [vehicleId], references: [id], onDelete: SetNull)
   boardingEvents TransportBoardingEvent[]
   noShows        TransportNoShow[]
   liveLocation   TransportTripLiveLocation?
+
   @@unique([routeId, date, direction], map: "transport_trips_route_date_direction_unique")
   @@index([routeId, date])
   @@index([schoolId, date])
@@ -3537,24 +3583,25 @@ model TransportTrip {
 }
 
 model TransportTripLiveLocation {
-  id              String        @id @default(uuid())
-  tripId           String        @unique @map("trip_id")
-  driverUserId     String        @map("driver_user_id")
-  vehicleId        String?       @map("vehicle_id")
-  latitude         Float
-  longitude        Float
-  accuracyMeters   Float?        @map("accuracy_meters")
-  speedMps         Float?        @map("speed_mps")
-  headingDegrees   Float?        @map("heading_degrees")
-  capturedAt       DateTime      @map("captured_at")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
-  trip             TransportTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  id             String        @id @default(uuid())
+  tripId         String        @unique @map("trip_id")
+  driverUserId   String        @map("driver_user_id")
+  vehicleId      String?       @map("vehicle_id")
+  latitude       Float
+  longitude      Float
+  accuracyMeters Float?        @map("accuracy_meters")
+  speedMps       Float?        @map("speed_mps")
+  headingDegrees Float?        @map("heading_degrees")
+  capturedAt     DateTime      @map("captured_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  trip           TransportTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
   @@index([driverUserId])
   @@index([capturedAt])
   @@map("transport_trip_live_locations")
 }
+
 model TransportBoardingEvent {
   id         String        @id @default(uuid())
   tripId     String        @map("trip_id")
@@ -3583,21 +3630,21 @@ model TransportBoardingEvent {
 ///
 /// Snake_case like the other transport trip tables (see TransportTrip).
 model TransportNoShow {
-  id          String    @id @default(uuid())
-  tripId      String    @map("trip_id")
-  learnerId   String    @map("learner_id")
+  id                 String    @id @default(uuid())
+  tripId             String    @map("trip_id")
+  learnerId          String    @map("learner_id")
   // NO_ANSWER | REFUSED | ABSENT | ALREADY_COLLECTED | LATE | OTHER
-  reason      String    @default("NO_ANSWER")
-  note        String?
-  reportedBy  String?   @map("reported_by")
-  reportedAt  DateTime  @default(now()) @map("reported_at")
+  reason             String    @default("NO_ANSWER")
+  note               String?
+  reportedBy         String?   @map("reported_by")
+  reportedAt         DateTime  @default(now()) @map("reported_at")
   // Whether the guardian alert actually went out. Kept separate from "created"
   // so a failed SMS can be retried without the driver having to re-report.
   guardianNotifiedAt DateTime? @map("guardian_notified_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
 
-  trip     TransportTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  learner  Learner       @relation(fields: [learnerId], references: [id])
+  trip    TransportTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  learner Learner       @relation(fields: [learnerId], references: [id])
 
   // One confirmed skip per learner per run. Re-reporting updates in place
   // rather than spamming the guardian a second time.
@@ -3606,6 +3653,7 @@ model TransportNoShow {
   @@index([tripId])
   @@map("transport_no_shows")
 }
+
 /// A physical phone that has asked to drive for this school.
 ///
 /// Device approval is REQUIRED (owner decision, 2026-10-03). Knowing a school
@@ -3623,10 +3671,10 @@ model DriverDevice {
   deviceId String @map("device_id")
 
   /// Free-text label the driver typed, e.g. "Rico's Pixel 8".
-  label    String?
+  label String?
 
   // PENDING | APPROVED | REVOKED
-  status   String   @default("PENDING")
+  status String @default("PENDING")
 
   requestedAt DateTime  @default(now()) @map("requested_at")
   approvedAt  DateTime? @map("approved_at")
@@ -4692,6 +4740,7 @@ enum PaymentMethod {
   CHEQUE
   CARD
   OTHER
+  ADVANCE_CREDIT
 }
 
 enum MessageType {
@@ -5175,7 +5224,8 @@ model MpesaTransaction {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  callbacks MpesaCallback[]
+  callbacks              MpesaCallback[]
+  parentFeeCreditEntries ParentFeeCreditEntry[] @relation("ParentFeeCreditMpesa")
 }
 
 model MpesaCallback {
@@ -5252,61 +5302,66 @@ model UnmatchedPayment {
 // ============================================================================
 
 enum RefundStatus {
-  PENDING       // Submitted by finance staff, awaiting owner approval
-  APPROVED      // Owner approved — disbursement in progress
-  REJECTED      // Owner rejected
-  DISBURSED     // B2C return completed successfully
-  FAILED        // B2C return failed
-  MANUAL        // B2C not available — refund processed manually (cash/cheque)
+  PENDING // Submitted by finance staff, awaiting owner approval
+  APPROVED // Owner approved — disbursement in progress
+  REJECTED // Owner rejected
+  DISBURSED // B2C return completed successfully
+  FAILED // B2C return failed
+  MANUAL // B2C not available — refund processed manually (cash/cheque)
 }
 
 enum RefundMethod {
-  B2C           // Daraja B2C disbursement to parent's M-Pesa
-  CASH          // Cash refund (manual)
-  CHEQUE        // Cheque refund (manual)
+  B2C // Daraja B2C disbursement to parent's M-Pesa
+  CASH // Cash refund (manual)
+  CHEQUE // Cheque refund (manual)
   BANK_TRANSFER // Bank transfer (manual)
 }
 
 model Refund {
-  id              String       @id @default(uuid())
-  paymentId       String       // The FeePayment being refunded
-  invoiceId       String       // The invoice the payment was applied to
-  learnerId       String?      // The learner (for quick lookup)
-  amount          Decimal      @db.Decimal(10, 2)
-  reason          String
-  status          RefundStatus @default(PENDING)
-  method          RefundMethod @default(B2C)
+  id                    String                @id @default(uuid())
+  paymentId             String? // The FeePayment being refunded, when invoice-linked
+  invoiceId             String? // The invoice the payment was applied to, when invoice-linked
+  learnerId             String? // The learner (for quick lookup)
+  advanceCreditParentId String?
+  advanceCreditScope    ParentFeeCreditScope?
+  amount                Decimal               @db.Decimal(10, 2)
+  reason                String
+  status                RefundStatus          @default(PENDING)
+  method                RefundMethod          @default(B2C)
 
   // Workflow participants
-  submittedById   String       // Finance staff who submitted
-  approvedById    String?      // School owner who approved
-  submittedAt     DateTime     @default(now())
-  approvedAt      DateTime?
-  disbursedAt     DateTime?
+  submittedById String // Finance staff who submitted
+  approvedById  String? // School owner who approved
+  submittedAt   DateTime  @default(now())
+  approvedAt    DateTime?
+  disbursedAt   DateTime?
 
   // B2C disbursement tracking
-  b2cConversationId     String? // Daraja ConversationID for the B2C return
-  b2cTransactionId      String? // M-Pesa receipt for the B2C disbursement
-  b2cFailureReason      String? // Error description if B2C failed
+  b2cConversationId String? // Daraja ConversationID for the B2C return
+  b2cTransactionId  String? // M-Pesa receipt for the B2C disbursement
+  b2cFailureReason  String? // Error description if B2C failed
 
   // Approval request linkage
   approvalRequestId String? // Linked ApprovalRequest ID
 
-  notes            String?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // ── Relations ────────────────────────────────────────────────────────────
-  payment          FeePayment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  invoice          FeeInvoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  learner          Learner?     @relation(fields: [learnerId], references: [id], onDelete: SetNull)
-  submittedBy      User         @relation("RefundSubmitter", fields: [submittedById], references: [id])
-  approvedBy       User?        @relation("RefundApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  payment              FeePayment?            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice              FeeInvoice?            @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  learner              Learner?               @relation(fields: [learnerId], references: [id], onDelete: SetNull)
+  advanceCreditParent  User?                  @relation("AdvanceCreditRefundOwner", fields: [advanceCreditParentId], references: [id], onDelete: Restrict)
+  advanceCreditEntries ParentFeeCreditEntry[] @relation("RefundCreditEntries")
+  submittedBy          User                   @relation("RefundSubmitter", fields: [submittedById], references: [id])
+  approvedBy           User?                  @relation("RefundApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@index([invoiceId])
   @@index([learnerId])
   @@index([submittedById])
+  @@index([advanceCreditParentId, advanceCreditScope, status])
   @@map("refunds")
 }
 
@@ -6453,22 +6508,22 @@ enum CurriculumSourceKind {
 }
 
 model CurriculumLearningArea {
-  id           String   @id @default(uuid())
-  grade        Grade
-  name         String
-  slug         String
-  sortOrder    Int      @default(0)
+  id            String               @id @default(uuid())
+  grade         Grade
+  name          String
+  slug          String
+  sortOrder     Int                  @default(0)
   // Provenance: which KICD document and Drive file this was transcribed from.
-  sourceKind   CurriculumSourceKind @default(CURRICULUM_DESIGN)
-  sourceDocId  String?
+  sourceKind    CurriculumSourceKind @default(CURRICULUM_DESIGN)
+  sourceDocId   String?
   sourceDriveId String?
-  sourceLabel  String?
-  version      String   @default("2024")
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  sourceLabel   String?
+  version       String               @default("2024")
+  active        Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
-  strands      CurriculumStrand[]
+  strands CurriculumStrand[]
 
   @@unique([grade, slug])
   @@index([grade, sortOrder])
@@ -6476,23 +6531,23 @@ model CurriculumLearningArea {
 }
 
 model CurriculumStrand {
-  id               String   @id @default(uuid())
-  learningAreaId   String
+  id             String   @id @default(uuid())
+  learningAreaId String
   // Strand number within the learning area, e.g. "1" or "1.2" for the
   // language designs where a strand repeats per theme.
-  number           String
-  name             String
+  number         String
+  name           String
   // Language designs repeat four canonical strands under each theme; the theme
   // is recorded here so the UI can group them. Non-language designs use 0.
-  themeNumber      Int      @default(0)
-  themeName        String?
-  sortOrder        Int      @default(0)
-  sourcePage       Int?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  themeNumber    Int      @default(0)
+  themeName      String?
+  sortOrder      Int      @default(0)
+  sourcePage     Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  learningArea     CurriculumLearningArea @relation(fields: [learningAreaId], references: [id], onDelete: Cascade)
-  subStrands       CurriculumSubStrand[]
+  learningArea CurriculumLearningArea @relation(fields: [learningAreaId], references: [id], onDelete: Cascade)
+  subStrands   CurriculumSubStrand[]
 
   @@unique([learningAreaId, number, themeNumber])
   @@index([learningAreaId, sortOrder])
@@ -6500,22 +6555,22 @@ model CurriculumStrand {
 }
 
 model CurriculumSubStrand {
-  id             String   @id @default(uuid())
-  strandId       String
+  id         String   @id @default(uuid())
+  strandId   String
   // Normalised "<strand>.<sub>" key, letter-suffixed when a design reuses a
   // number for several distinct sub-strands (e.g. Kiswahili Sarufi 1.4a/b/c).
-  number         String
-  name           String
-  lessons        Int?
-  sortOrder      Int      @default(0)
-  sourcePage     Int?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  number     String
+  name       String
+  lessons    Int?
+  sortOrder  Int      @default(0)
+  sourcePage Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  strand                CurriculumStrand @relation(fields: [strandId], references: [id], onDelete: Cascade)
-  outcomes              CurriculumOutcome[]
-  formativeAssessments  FormativeAssessment[]
-  schemeOfWeeks         SchemeOfWorkWeek[]
+  strand               CurriculumStrand      @relation(fields: [strandId], references: [id], onDelete: Cascade)
+  outcomes             CurriculumOutcome[]
+  formativeAssessments FormativeAssessment[]
+  schemeOfWeeks        SchemeOfWorkWeek[]
 
   @@unique([strandId, number])
   @@index([strandId, sortOrder])
@@ -6523,16 +6578,16 @@ model CurriculumSubStrand {
 }
 
 model CurriculumOutcome {
-  id             String   @id @default(uuid())
-  subStrandId    String
+  id          String   @id @default(uuid())
+  subStrandId String
   // Position of the lettered outcome (a, b, c ...) within the sub-strand.
-  letter         String
-  text           String
-  sortOrder      Int      @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  letter      String
+  text        String
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  subStrand      CurriculumSubStrand @relation(fields: [subStrandId], references: [id], onDelete: Cascade)
+  subStrand CurriculumSubStrand @relation(fields: [subStrandId], references: [id], onDelete: Cascade)
 
   @@unique([subStrandId, letter])
   @@index([subStrandId, sortOrder])

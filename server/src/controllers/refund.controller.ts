@@ -17,11 +17,32 @@ import prisma from '../config/database';
 
 // ─── Submit Refund ──────────────────────────────────────────────────────────
 export const submitRefund = async (req: Request, res: Response) => {
-    const { paymentId, reason, method, notes } = req.body;
-    const userId = (req as any).user?.userId || (req as any).user?.id;
+    const { paymentId, reason, method, notes, advanceCreditScope, learnerId, amount } = req.body;
+    const user = (req as any).user;
+    const userId = user?.userId || user?.id;
     const schoolId = (req as any).schoolId || (req as any).user?.schoolId;
 
-    if ((req as any).user?.role === 'PARENT') {
+    if (advanceCreditScope) {
+        if (user?.role !== 'PARENT') {
+            return res.status(403).json({ success: false, message: 'Only a parent can request a refund from advance fee credit.' });
+        }
+        try {
+            const result = await refundService.submitAdvanceCreditRefund({
+                parentUserId: userId,
+                scope: advanceCreditScope,
+                learnerId,
+                amount: Number(amount),
+                reason,
+                schoolId: schoolId || '',
+            });
+            return res.json({ success: true, ...result });
+        } catch (error: any) {
+            logger.error('[RefundController] Advance credit refund submit error:', error.message);
+            return res.status(400).json({ success: false, message: error.message });
+        }
+    }
+
+    if (user?.role === 'PARENT') {
         const payment = await prisma.feePayment.findUnique({
             where: { id: paymentId }, select: { invoice: { select: { learnerId: true } } },
         });
@@ -114,6 +135,7 @@ export const listRefunds = async (req: Request, res: Response) => {
             page: Number(page) || 1,
             limit: Number(limit) || 50,
             learnerIds,
+            parentUserId: user?.role === 'PARENT' ? user.userId : undefined,
         });
         res.json({ success: true, ...result });
     } catch (error: any) {
@@ -128,7 +150,11 @@ export const getRefund = async (req: Request, res: Response) => {
     try {
         const user = (req as any).user;
         const learnerIds = user?.role === 'PARENT' ? await parentAccessService.getAccessibleLearnerIds(user.userId) : undefined;
-        const refund = await refundService.getRefund(id, learnerIds);
+        const refund = await refundService.getRefund(
+            id,
+            learnerIds,
+            user?.role === 'PARENT' ? user.userId : undefined,
+        );
         if (!refund) {
             return res.status(404).json({ success: false, message: 'Refund not found' });
         }

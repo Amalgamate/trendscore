@@ -506,12 +506,13 @@ export class AccountingService {
         const numericAmount = Number(amount);
         if (!Number.isFinite(numericAmount) || numericAmount <= 0) throw new Error('Fee payment ledger amount must be positive.');
         if (!String(receiptNumber || '').trim()) throw new Error('Fee payment receipt is required for ledger posting.');
+        const isAdvanceCredit = String(method).toUpperCase() === 'ADVANCE_CREDIT';
 
         if (client === prisma) {
             const [asset, receivable, journal] = await Promise.all([
-                this.getAccountByCode(['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE'].includes(String(method).toUpperCase()) ? '1210' : '1200'),
+                this.getAccountByCode(isAdvanceCredit ? '2100' : ['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE'].includes(String(method).toUpperCase()) ? '1210' : '1200'),
                 this.getAccountByCode('1100'),
-                this.getJournalByCode(['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE'].includes(String(method).toUpperCase()) ? 'BNK1' : 'CSH1'),
+                this.getJournalByCode(isAdvanceCredit ? 'MISC' : ['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE'].includes(String(method).toUpperCase()) ? 'BNK1' : 'CSH1'),
             ]);
             if (!asset || !receivable || !journal) {
                 await this.ensureDefaultAccountingSetup();
@@ -527,9 +528,8 @@ export class AccountingService {
         // Only CASH and OTHER go to Cash in Hand.
         const bankMethods = new Set(['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE']);
         const isBank = bankMethods.has(method?.toUpperCase?.() ?? method);
-
-        const assetCode = isBank ? '1210' : '1200';
-        const journalCode = isBank ? 'BNK1' : 'CSH1';
+        const assetCode = isAdvanceCredit ? '2100' : isBank ? '1210' : '1200';
+        const journalCode = isAdvanceCredit ? 'MISC' : isBank ? 'BNK1' : 'CSH1';
 
         const [assetAccount, arAccount, journal] = await Promise.all([
             this.getAccountByCode(assetCode, client),
@@ -559,12 +559,139 @@ export class AccountingService {
             reference: receiptNumber,
             date: entryDate,
             items: [
-                { accountId: assetAccount.id, debit: numericAmount, label: `Fee Payment Received: ${receiptNumber}` },
+                { accountId: assetAccount.id, debit: numericAmount, label: `${isAdvanceCredit ? 'Advance credit applied' : 'Fee Payment Received'}: ${receiptNumber}` },
                 { accountId: arAccount.id, credit: numericAmount, label: `Settlement: ${receiptNumber}` }
             ]
         }, client);
 
         return this.postJournalEntry(entry.id, client);
+    }
+
+    async postAdvanceCreditDeposit(payment: { amount: number; receiptNumber: string; paymentDate?: Date }, client: any = prisma): Promise<void> {
+        const amount = Number(payment.amount);
+        const receiptNumber = String(payment.receiptNumber || '').trim();
+        if (!Number.isFinite(amount) || amount <= 0 || !receiptNumber) {
+            throw new Error('Advance credit amount and receipt are required for ledger posting.');
+        }
+
+        if (client === prisma) {
+            const [bank, deposits, journal] = await Promise.all([
+                this.getAccountByCode('1210'),
+                this.getAccountByCode('2100'),
+                this.getJournalByCode('BNK1'),
+            ]);
+            if (!bank || !deposits || !journal) {
+                await this.ensureDefaultAccountingSetup();
+                this.clearCache();
+            }
+            await prisma.$transaction((tx) => this.postAdvanceCreditDeposit(payment, tx), { isolationLevel: 'Serializable' });
+            return;
+        }
+
+        const [bank, deposits, journal] = await Promise.all([
+            this.getAccountByCode('1210', client),
+            this.getAccountByCode('2100', client),
+            this.getJournalByCode('BNK1', client),
+        ]);
+        if (!bank || !deposits || !journal) {
+            throw new Error('Advance fee credit accounts or bank journal are not configured.');
+        }
+        const reference = receiptNumber;
+        const existing = await client.journalEntry.findFirst({ where: { journalId: journal.id, reference }, include: { items: true } });
+        if (existing) {
+            if (existing.status === 'DRAFT') await this.postJournalEntry(existing.id, client);
+            return;
+        }
+        const entry = await this.createJournalEntry({
+            journalId: journal.id,
+            reference,
+            date: payment.paymentDate || new Date(),
+            items: [
+                { accountId: bank.id, debit: amount, label: `Advance fee payment received: ${receiptNumber}` },
+                { accountId: deposits.id, credit: amount, label: `Parent advance fee credit: ${receiptNumber}` },
+            ],
+        }, client);
+        await this.postJournalEntry(entry.id, client);
+    }
+
+    async postAdvanceCreditRefundToLedger(refund: { id: string; amount: number }, client: any = prisma): Promise<void> {
+        const amount = Number(refund.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || !refund.id) throw new Error('Advance credit refund amount and ID are required.');
+        if (client === prisma) {
+            const [deposits, bank, journal] = await Promise.all([
+                this.getAccountByCode('2100'),
+                this.getAccountByCode('1210'),
+                this.getJournalByCode('BNK1'),
+            ]);
+            if (!deposits || !bank || !journal) {
+                await this.ensureDefaultAccountingSetup();
+                this.clearCache();
+            }
+            await prisma.$transaction((tx) => this.postAdvanceCreditRefundToLedger(refund, tx), { isolationLevel: 'Serializable' });
+            return;
+        }
+        const [deposits, bank, journal] = await Promise.all([
+            this.getAccountByCode('2100', client),
+            this.getAccountByCode('1210', client),
+            this.getJournalByCode('BNK1', client),
+        ]);
+        if (!deposits || !bank || !journal) throw new Error('Advance credit refund accounts or bank journal are not configured.');
+        const reference = `ADV-REFUND/${refund.id}`;
+        const existing = await client.journalEntry.findFirst({ where: { reference } });
+        if (existing) {
+            if (existing.status === 'DRAFT') await this.postJournalEntry(existing.id, client);
+            return;
+        }
+        const entry = await this.createJournalEntry({
+            journalId: journal.id,
+            reference,
+            date: new Date(),
+            items: [
+                { accountId: deposits.id, debit: amount, label: `Advance credit refund: ${refund.id}` },
+                { accountId: bank.id, credit: amount, label: `Advance credit refund payout: ${refund.id}` },
+            ],
+        }, client);
+        await this.postJournalEntry(entry.id, client);
+    }
+
+    async postAdvanceCreditRefundReversal(refund: { id: string; amount: number }, client: any = prisma): Promise<void> {
+        const amount = Number(refund.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || !refund.id) throw new Error('Advance credit refund amount and ID are required.');
+        if (client === prisma) {
+            const [bank, deposits, journal] = await Promise.all([
+                this.getAccountByCode('1210'),
+                this.getAccountByCode('2100'),
+                this.getJournalByCode('BNK1'),
+            ]);
+            if (!bank || !deposits || !journal) {
+                await this.ensureDefaultAccountingSetup();
+                this.clearCache();
+            }
+            await prisma.$transaction((tx) => this.postAdvanceCreditRefundReversal(refund, tx), { isolationLevel: 'Serializable' });
+            return;
+        }
+        const [bank, deposits, journal] = await Promise.all([
+            this.getAccountByCode('1210', client),
+            this.getAccountByCode('2100', client),
+            this.getJournalByCode('BNK1', client),
+        ]);
+        if (!bank || !deposits || !journal) throw new Error('Advance credit refund accounts or bank journal are not configured.');
+        const reference = `ADV-REFUND-REV/${refund.id}`;
+        const existing = await client.journalEntry.findFirst({ where: { reference } });
+        if (existing) {
+            if (existing.status === 'DRAFT') await this.postJournalEntry(existing.id, client);
+            return;
+        }
+        const entry = await this.createJournalEntry({
+            journalId: journal.id,
+            reference,
+            date: new Date(),
+            items: [
+                { accountId: bank.id, debit: amount, label: `Failed advance credit refund reversal: ${refund.id}` },
+                { accountId: deposits.id, credit: amount, label: `Restore advance fee credit: ${refund.id}` },
+            ],
+        }, client);
+        await this.postJournalEntry(entry.id, client);
     }
 
     /**
