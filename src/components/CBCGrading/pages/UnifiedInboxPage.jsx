@@ -1228,7 +1228,7 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
       {/* ── Main Grid ── */}
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,1fr)_240px]">
         {/* ── List + Thread + Compose (left column) ── */}
-        <div className={`order-2 min-h-0 flex-col bg-white md:order-1 ${mode === 'list' ? 'flex' : 'hidden md:flex'}`}>
+        <div className="order-2 min-h-0 flex-col bg-white md:order-1 flex">
           {mode === 'compose' ? (
             <ComposeForm user={user} onNavigate={onNavigate} onBack={() => { setMode('list'); setComposePrefill(null); }} prefill={composePrefill} />
           ) : selected ? (
