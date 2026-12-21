@@ -17,11 +17,12 @@ export const requireSingleSchoolContext = async (
 ) => {
   try {
     const schools = await prisma.school.findMany({
+      where: { active: true, archived: false },
       select: { id: true, active: true, archived: true },
       take: 2,
     });
 
-    if (schools.length !== 1 || !schools[0].active || schools[0].archived) {
+    if (schools.length !== 1) {
       return next(
         new ApiError(503, 'Finance services require exactly one active school in this database')
           .withCode('SINGLE_SCHOOL_REQUIRED')
