@@ -5872,6 +5872,15 @@ enum AchievementType {
   EARLY_BIRD
   ASSIGNMENT_ACE
   RESOURCE_SHARER
+  // Repeatable — one record per event
+  LESSON_COMPLETED
+  QUIZ_PASSED
+  DAILY_LOGIN
+  // Once-only milestones
+  FIRST_UPLOAD
+  FIRST_PURCHASE
+  PROFILE_COMPLETE
+  FIRST_ENROLMENT
 }
 
 // ── Pathway Planner — Batch: Pathway Planner Phase 0 ─────────────────────────
