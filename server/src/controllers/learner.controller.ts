@@ -148,10 +148,22 @@ export class LearnerController {
     const currentUserRole = req.user!.role;
     const currentUserId = req.user!.userId;
     const institutionType = getInstitutionType(req);
-    const { grade, stream, status, search, page = 1, limit = 50 } = req.query;
+    const {
+      grade,
+      stream,
+      status,
+      search,
+      page = 1,
+      limit = 50,
+      academicYear,
+      term,
+      includeHistorical,
+    } = req.query;
     const skip = (Number(page) - 1) * Number(limit);
 
-    logger.info('📚 [LEARNER] getAllLearners called with filters:', { grade, stream, status, search, page, limit });
+    logger.info('📚 [LEARNER] getAllLearners called with filters:', {
+      grade, stream, status, search, page, limit, academicYear, term, includeHistorical,
+    });
 
     let whereClause: any = { archived: false, institutionType };
     whereClause = applyInstitutionGradeScope(institutionType, whereClause);
@@ -161,13 +173,58 @@ export class LearnerController {
     if (currentUserRole === 'TEACHER') {
       whereClause.AND = [await getTeacherLearnerScope(currentUserId)];
     }
-    if (grade && String(grade).toLowerCase() !== 'all') {
+
+    // Historical academic views (e.g. the Full Assessment Matrix for a past
+    // year/term) must resolve the learners who were assessed then — not the
+    // learners sitting in that grade today. Promotion only updates
+    // `learner.grade`; the assessment rows keep pointing at the same learner
+    // ids, so we can anchor the cohort on those results.
+    const wantsHistorical =
+      String(includeHistorical).toLowerCase() === 'true' ||
+      String(includeHistorical) === '1';
+
+    let hasHistoricalResults = false;
+    if (wantsHistorical && grade && String(grade).toLowerCase() !== 'all') {
+      const year = Number(academicYear);
+      const normalizedTerm = String(term || '').trim().toUpperCase().replace(/\s+/g, '_');
+      if (Number.isFinite(year) && normalizedTerm) {
+        const historicalResults = await prisma.summativeResult.findMany({
+          where: {
+            archived: false,
+            test: {
+              grade: String(grade).trim(),
+              academicYear: year,
+              term: normalizedTerm as any,
+              archived: false,
+            },
+          },
+          select: { learnerId: true },
+          distinct: ['learnerId'],
+        });
+        const historicalIds = historicalResults.map((r) => r.learnerId);
+        if (historicalIds.length === 0) {
+          return res.json({
+            success: true,
+            data: [],
+            pagination: { total: 0, page: Number(page), limit: Number(limit), pages: 0 },
+          });
+        }
+        whereClause.id = { in: historicalIds };
+        hasHistoricalResults = true;
+      }
+    }
+    if (!hasHistoricalResults && grade && String(grade).toLowerCase() !== 'all') {
       whereClause.grade = { equals: String(grade).trim(), mode: 'insensitive' };
     }
     if (stream && String(stream).toLowerCase() !== 'all') {
       whereClause.stream = { equals: String(stream).trim(), mode: 'insensitive' };
     }
-    if (status) whereClause.status = String(status).toUpperCase() as LearnerStatus;
+    // In historical mode the cohort is anchored on assessment results, so a
+    // `status: ACTIVE` filter must NOT reject learners who have since been
+    // promoted out of the grade (they are still ACTIVE, just in the next grade).
+    if (status && !hasHistoricalResults) {
+      whereClause.status = String(status).toUpperCase() as LearnerStatus;
+    }
     if (search) {
       whereClause.OR = [
         { firstName:       { contains: search as string, mode: 'insensitive' } },

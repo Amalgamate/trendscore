@@ -335,6 +335,9 @@ const SummaryReportPage = ({
         grade: stagedGrade,
         status: 'ACTIVE',
         limit: 1000,
+        academicYear: stagedYear,
+        term: stagedTerm,
+        includeHistorical: 'true',
       };
       if (apiParams.stream) studentsParams.stream = apiParams.stream;
 
@@ -345,7 +348,7 @@ const SummaryReportPage = ({
 
       const students = studentsResp?.data || (Array.isArray(studentsResp) ? studentsResp : []);
       if (!Array.isArray(students)) throw new Error('Failed to fetch students');
-      const rawResults = resultsResp.data || [];
+      const rawResults = resultsResp?.data || [];
 
       if (students.length === 0) {
         setNoStudentsFound(true);
