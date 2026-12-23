@@ -318,7 +318,8 @@ const SummaryReportPage = ({
       const apiParams: Record<string, any> = {
         grade: stagedGrade,
         academicYear: stagedYear,
-        term: stagedTerm
+        term: stagedTerm,
+        includeHistorical: 'true'
       };
       if (stagedStream && stagedStream !== 'all') {
           apiParams.stream = stagedStream;
