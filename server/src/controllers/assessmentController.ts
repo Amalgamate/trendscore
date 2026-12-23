@@ -2245,10 +2245,14 @@ export const getTestResults = async (req: AuthRequest, res: Response) => {
  */
 export const getBulkSummativeResults = async (req: AuthRequest, res: Response) => {
   try {
-    const { grade, stream, academicYear, term, testType, testId, testDate } = req.query;
+    const { grade, stream, academicYear, term, testType, testId, testDate, includeHistorical } = req.query;
+
+    const wantsHistorical =
+      String(includeHistorical).toLowerCase() === 'true' ||
+      String(includeHistorical) === '1';
 
     logger.info('━━━ 📊 [ASSESSMENT] getBulkSummativeResults STARTED', {
-      grade, stream, academicYear, term, testType, testId, testDate,
+      grade, stream, academicYear, term, testType, testId, testDate, includeHistorical,
       timestamp: new Date().toISOString()
     });
 
@@ -2288,11 +2292,19 @@ export const getBulkSummativeResults = async (req: AuthRequest, res: Response) =
 
     const testTypeFilter = testType ? getSummativeTestTypeVariants(String(testType)) : null;
 
+    // Historical mode (e.g. Full Assessment Matrix for a past year/term after
+    // promotion) must NOT filter results by the learner's CURRENT grade/stream.
+    // Promotion only updates learner.grade; summative_results still point at the
+    // same learner ids, so we anchor on the test's grade/year/term only.
     const whereClause: any = {
-      learner: {
-        grade: grade as string,
-        ...(stream ? { stream: stream as string } : {})
-      },
+      ...(wantsHistorical
+        ? {}
+        : {
+            learner: {
+              grade: grade as string,
+              ...(stream ? { stream: stream as string } : {})
+            }
+          }),
       test: {
         grade: grade as string,          // FIX: scope results to the requested grade only
         academicYear: parseInt(academicYear as string),
@@ -2344,13 +2356,15 @@ export const getBulkSummativeResults = async (req: AuthRequest, res: Response) =
         const conditions: Prisma.Sql[] = [
           Prisma.sql`sr.archived = false`,
           Prisma.sql`st.archived = false`,
-          Prisma.sql`l.grade = ${String(grade)}`,
+          ...(wantsHistorical
+            ? []
+            : [Prisma.sql`l.grade = ${String(grade)}`]),
           Prisma.sql`st.grade = ${String(grade)}`,
           Prisma.sql`st."academicYear" = ${parseInt(academicYear as string)}`,
           Prisma.sql`st.term::text = ANY(${termVariants})`,
         ];
 
-        if (stream) conditions.push(Prisma.sql`l.stream = ${String(stream)}`);
+        if (stream && !wantsHistorical) conditions.push(Prisma.sql`l.stream = ${String(stream)}`);
         if (testId) conditions.push(Prisma.sql`st.id = ${String(testId)}`);
         if (parsedTestDate && !Number.isNaN(parsedTestDate.getTime())) {
           conditions.push(Prisma.sql`st."testDate" = ${parsedTestDate}`);
