@@ -9,6 +9,24 @@ import { assertLearnerRecordAccess } from '../services/learner-record-access.ser
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
+/**
+ * Who counts as a transport student.
+ *
+ * `isTransportStudent` is a sticky flag: it is set when a learner is put on a
+ * route (or marked by hand) and is NOT cleared when the learner graduates,
+ * drops out or transfers. Left as a bare flag filter it kept counting leavers —
+ * 74 flagged learners against 68 actually billed — so every transport count
+ * goes through this scope instead.
+ *
+ * A learner is on the transport roll only while they are ACTIVE and not
+ * archived. This matches applyInvoiceInstitutionScope, which is what decides
+ * whether the learner's invoice still appears in the active fee roll, so the
+ * student count and the transport amount can never disagree again.
+ */
+function activeTransportLearnerWhere(extra: Record<string, any> = {}) {
+    return { ...extra, isTransportStudent: true, status: 'ACTIVE' as const, archived: false };
+}
+
 /** Resolve the active term + academic year from TermConfig (best-effort). */
 async function getActiveTerm(): Promise<{ term: string; academicYear: number } | null> {
     const config = await prisma.termConfig.findFirst({
@@ -701,7 +719,7 @@ export class TransportController {
                 prisma.transportVehicle.count({ where: { archived: false } }),
                 prisma.transportRoute.count({ where: { archived: false } }),
                 prisma.transportAssignment.count({ where: { archived: false } }),
-                prisma.learner.count({ where: { isTransportStudent: true, archived: false } })
+                prisma.learner.count({ where: activeTransportLearnerWhere() })
             ]);
 
             const routesWithCapacity = await prisma.transportRoute.findMany({
@@ -770,8 +788,15 @@ export class TransportController {
             });
 
             // ── 3. Transport billing from fee invoices ───────────────────────
+            // Active-roll invoices only: retired invoices (archived with an
+            // INACTIVE_STUDENT_BALANCE reason) carry zeroed transport columns,
+            // but an invoice still held by a leaver must not inflate billing.
             const invoices = await prisma.feeInvoice.findMany({
-                where: { archived: false, transportBilled: { gt: 0 } },
+                where: {
+                    archived: false,
+                    transportBilled: { gt: 0 },
+                    learner: { status: 'ACTIVE', archived: false }
+                },
                 select: {
                     transportBilled: true,
                     transportPaid: true,
@@ -793,7 +818,7 @@ export class TransportController {
             });
 
             const learners = await prisma.learner.findMany({
-                where: { isTransportStudent: true, archived: false },
+                where: activeTransportLearnerWhere(),
                 select: {
                     id: true,
                     firstName: true,
@@ -948,9 +973,14 @@ export class TransportController {
             const assignedLearnerIds = assignments.map(a => a.passengerId);
 
             // 2. Get all transport learners
+            //
+            // Active learners only: the flag and any leftover route assignment
+            // both outlive the learner's time at the school, so a leaver must
+            // not reappear in the fee roster as an "unbilled transport student".
             const learners = await prisma.learner.findMany({
                 where: {
                     archived: false,
+                    status: 'ACTIVE',
                     OR: [
                         { isTransportStudent: true },
                         { id: { in: assignedLearnerIds } }
@@ -1239,10 +1269,12 @@ export class TransportController {
             const assignmentByPassengerId = new Map(assignments.map(a => [a.passengerId, a]));
             const assignedLearnerIds = assignments.map(a => a.passengerId);
 
-            // Fetch all transport learners
+            // Fetch all transport learners (active roll only — a graduated or
+            // dropped-out learner must never be billed a new transport term)
             const learners = await prisma.learner.findMany({
                 where: {
                     archived: false,
+                    status: 'ACTIVE',
                     OR: [
                         { isTransportStudent: true },
                         { id: { in: assignedLearnerIds } }

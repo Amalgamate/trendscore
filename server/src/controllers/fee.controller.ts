@@ -2708,6 +2708,14 @@ await assertCanViewFeeRecord(req, invoice);
       if (grade && grade !== 'all') paymentWhere.invoice.learner = { grade: grade as string };
     }
 
+    // Active fee reporting: only invoices that still count toward the term's
+    // fee roll. Without this the stats include invoices already retired to the
+    // inactive-student-balances bucket (archived) and invoices held by learners
+    // who have left the active roll — which is what made the card read
+    // 339 invoices / KES 4,675,350 against the 324 / KES 4,658,550 fee roll.
+    applyInvoiceInstitutionScope(req, invoiceWhere);
+    invoiceWhere.archived = false;
+
     const [totalInvoices, invoicesByStatus] = await Promise.all([
       prisma.feeInvoice.count({ where: invoiceWhere }),
       prisma.feeInvoice.groupBy({
@@ -2790,9 +2798,15 @@ await assertCanViewFeeRecord(req, invoice);
     }));
 
     // Transport metrics
+    //
+    // A learner counts as a transport student only while they are on the active
+    // roll. `isTransportStudent` is a sticky flag — it is set when the learner
+    // is put on a route and is never cleared when they graduate or drop out —
+    // so filtering on the flag alone counted 74 students against a billed
+    // population of 68 (the 6 leavers still carried the flag).
     const transportLearnerIds = learnerIds.length > 0
       ? await prisma.learner.findMany({
-          where: { id: { in: learnerIds }, isTransportStudent: true },
+          where: { id: { in: learnerIds }, isTransportStudent: true, status: 'ACTIVE', archived: false },
           select: { id: true }
         })
       : [];
