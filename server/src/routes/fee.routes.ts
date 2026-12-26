@@ -671,6 +671,17 @@ router.get(
   asyncHandler(feeController.getPaymentStats.bind(feeController))
 );
 
+// ─── Inactive Student Balances ─────────────────────────────────────────────
+// Carry-forward balances owed by learners who have left the active roll
+// (graduated / dropped out / transferred out). Kept out of every active fee
+// report; this is the one place they surface. Read-only.
+router.get(
+  '/inactive-balances',
+  requirePermission('VIEW_ALL_BALANCES'),
+  rateLimit({ windowMs: 60_000, maxRequests: 50 }),
+  asyncHandler(feeController.getInactiveBalances.bind(feeController))
+);
+
 // ─── Fee Waivers ───────────────────────────────────────────────────────────
 
 router.post(

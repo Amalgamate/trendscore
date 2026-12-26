@@ -1635,6 +1635,10 @@ model FeeInvoice {
   archived         Boolean          @default(false)
   archivedAt       DateTime?
   archivedBy       String?
+  /// Why the invoice left the active fee roll (e.g. INACTIVE_STUDENT_BALANCE).
+  /// Null for ordinary active invoices, and for invoices archived before this
+  /// column existed.
+  archivedReason   String?
   complianceStatus ComplianceStatus @default(PENDING)
   etimsControlCode String?
   etimsQRCodeUrl   String?

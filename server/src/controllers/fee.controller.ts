@@ -36,6 +36,7 @@ import { getInstitutionType } from '../utils/institutionNormalizer';
 import { SchoolNotificationTriggerService } from '../services/school-notification-trigger.service';
 import { assertCanViewFeeRecord } from '../services/finance-access.service';
 import { invalidateParentDashboardCache } from '../services/payment-resolver.service';
+import { listInactiveBalances } from '../services/inactiveBalance.service';
 
 import logger from '../utils/logger';
 function normalizeEnumValue(value?: string): string | undefined {
@@ -2824,6 +2825,38 @@ await assertCanViewFeeRecord(req, invoice);
    * of the binary totalWithTransport/totalWithoutTransport pre-calculation, so
    * route-specific pricing is honoured for each student individually.
    */
+  /**
+   * Inactive Student Balances report.
+   *
+   * Lists the carry-forward balances still owed by learners who have left the
+   * active roll (graduated / dropped out / transferred out). These balances are
+   * deliberately kept OUT of every active fee report — see
+   * applyInvoiceInstitutionScope, which only counts ACTIVE learners — so this is
+   * the single place they surface.
+   *
+   * Read-only: no ledger or invoice mutation happens here.
+   */
+  async getInactiveBalances(req: AuthRequest, res: Response) {
+    const { academicYear, term, grade, status } = req.query;
+
+    const filters: { academicYear?: number; term?: string; grade?: string; status?: string } = {};
+    if (academicYear && academicYear !== 'all') filters.academicYear = parseInt(academicYear as string, 10);
+    if (term && term !== 'all') filters.term = normalizeEnumValue(term as string) || (term as string);
+    if (grade && grade !== 'all') filters.grade = grade as string;
+    if (status && status !== 'all') filters.status = status as string;
+
+    const result = await listInactiveBalances(filters);
+
+    res.json({
+      success: true,
+      data: {
+        ...result.summary,
+        summary: result.summary,
+        rows: result.rows,
+      },
+    });
+  }
+
   async bulkGenerateInvoices(req: AuthRequest, res: Response) {
     const { feeStructureId, term, academicYear, dueDate, grade, stream, scope } = req.body;
     const userId = req.user!.userId;

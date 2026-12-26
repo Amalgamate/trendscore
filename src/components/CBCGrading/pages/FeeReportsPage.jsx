@@ -41,6 +41,8 @@ const FeeReportsPage = () => {
   const [detailedLoading, setDetailedLoading] = useState(false);
   const [collectionEntries, setCollectionEntries] = useState([]);
   const [collectionLoading, setCollectionLoading] = useState(false);
+  const [inactiveBalances, setInactiveBalances] = useState(null);
+  const [inactiveLoading, setInactiveLoading] = useState(false);
   const [dateRange, setDateRange] = useState({
     startDate: new Date(new Date().getFullYear(), 0, 1).toISOString().split('T')[0],
     endDate: new Date().toISOString().split('T')[0]
@@ -180,6 +182,23 @@ const FeeReportsPage = () => {
     }
   }, [dateRange, filterGrade, filterTerm, showError, isSecondaryPortal, isSecondaryGrade]);
 
+  // Inactive balances tab: carry-forward owed by learners who left the active roll
+  const fetchInactiveBalances = React.useCallback(async () => {
+    try {
+      setInactiveLoading(true);
+      const params = {};
+      if (filterGrade !== 'all') params.grade = filterGrade;
+      if (filterTerm !== 'all') params.term = filterTerm;
+      const res = await api.fees.getInactiveBalances(params);
+      const rows = Array.isArray(res?.data?.rows) ? res.data.rows : (Array.isArray(res?.rows) ? res.rows : []);
+      setInactiveBalances({ rows, summary: res?.data?.summary || res?.data || {} });
+    } catch (error) {
+      showError('Failed to load inactive student balances');
+    } finally {
+      setInactiveLoading(false);
+    }
+  }, [filterGrade, filterTerm, showError]);
+
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
@@ -189,8 +208,9 @@ const FeeReportsPage = () => {
     if (reportType === 'defaulters') fetchDefaulters();
     else if (reportType === 'detailed') fetchDetailed();
     else if (reportType === 'collection') fetchCollection();
+    else if (reportType === 'inactive') fetchInactiveBalances();
     // 'summary' and 'learner' are handled by fetchStats + per-learner fetch below
-  }, [reportType, fetchDefaulters, fetchDetailed, fetchCollection]);
+  }, [reportType, fetchDefaulters, fetchDetailed, fetchCollection, fetchInactiveBalances]);
 
   // Fetch individual learner invoices when a learner is selected on the learner tab
   useEffect(() => {
@@ -285,6 +305,7 @@ const FeeReportsPage = () => {
             { id: 'collection', label: 'Payments' },
             { id: 'defaulters', label: 'Overdue' },
             { id: 'learner', label: 'By Student' },
+            { id: 'inactive', label: 'Inactive Balances' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -693,6 +714,62 @@ const FeeReportsPage = () => {
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* INACTIVE BALANCES TAB */}
+      {reportType === 'inactive' && (
+        <div className="bg-white rounded-lg shadow p-3">
+          <div className="flex items-center gap-2 mb-2">
+            <Users size={16} className="text-blue-500" />
+            <h3 className="text-sm font-medium text-gray-800">Inactive Student Balances</h3>
+            {!inactiveLoading && inactiveBalances && (
+              <span className="ml-auto text-xs text-gray-600 font-semibold">
+                {inactiveBalances.summary?.learners ?? inactiveBalances.rows.length} learners · {fmtKES(inactiveBalances.summary?.balance ?? 0)}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-gray-500 mb-2">
+            Carry-forward balances owed by learners who have left the active roll (graduated, dropped out or transferred out). These are excluded from the active fee reports.
+          </p>
+          {inactiveLoading ? (
+            <div className="flex items-center justify-center py-8"><Loader2 size={20} className="animate-spin text-blue-500" /></div>
+          ) : !inactiveBalances || inactiveBalances.rows.length === 0 ? (
+            <p className="text-center text-xs text-gray-500 py-6">No inactive student balances found.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead className="border-b">
+                  <tr className="text-left text-[10px] uppercase text-gray-500 font-semibold">
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Learner</th>
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Admission #</th>
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Grade</th>
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Status</th>
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Invoice #</th>
+                    <th className="px-3 py-1.5 border-r border-gray-100 text-[11px] font-medium uppercase">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {inactiveBalances.rows.map((inv) => (
+                    <tr key={inv.id} className="hover:bg-gray-50">
+                      <td className="px-3 py-1.5 border-r border-gray-100">
+                        {inv.learner ? `${inv.learner.firstName} ${inv.learner.lastName}` : '—'}
+                      </td>
+                      <td className="px-3 py-1.5 border-r border-gray-100 font-mono">{inv.learner?.admissionNumber || '—'}</td>
+                      <td className="px-3 py-1.5 border-r border-gray-100">{inv.learner?.grade?.replace(/_/g, ' ') || '—'}</td>
+                      <td className="px-3 py-1.5 border-r border-gray-100">
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700">
+                          {String(inv.learner?.status || '—').replace(/_/g, ' ')}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 border-r border-gray-100 font-mono text-blue-700">{inv.invoiceNumber}</td>
+                      <td className={`px-3 py-1.5 font-semibold ${outstandingClass(Number(inv.balance || 0))}`}>{fmtKES(inv.balance)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
