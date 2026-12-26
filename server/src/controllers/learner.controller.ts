@@ -18,6 +18,7 @@ import type { ParentAccountCredentials, ParentWithCredentials } from '../service
 import { parentAccessService } from '../services/parent-access.service';
 import { assertLearnerRecordAccess, assertTeacherClassAccess, getStudentLearnerIds, getTeacherLearnerScope } from '../services/learner-record-access.service';
 import { ensureStudentAccountForLearner } from '../services/studentAccount.service';
+import { retireInactiveLearnerInvoices } from '../services/inactiveBalance.service';
 import { auditService } from '../services/audit.service';
 import { buildPromotionReadiness } from '../services/promotionReadiness.service';
 import { v2 as cloudinary } from 'cloudinary';
@@ -1252,6 +1253,9 @@ export class LearnerController {
       return res.json({ success: true, message: 'Permanently deleted' });
     }
     await prisma.learner.update({ where: { id }, data: { archived: true, archivedAt: new Date(), archivedBy: req.user!.userId, status: 'DROPPED_OUT', exitDate: new Date() } });
+    // The learner has just left the active roll: take their open invoices out
+    // of active fee reporting and keep only what they already owed.
+    await retireInactiveLearnerInvoices([id], { userId: req.user!.userId });
     res.json({ success: true, message: 'Learner archived' });
   }
 
@@ -1269,6 +1273,9 @@ export class LearnerController {
       where: { id: { in: ids } },
       data: { archived: true, archivedAt: new Date(), archivedBy: req.user!.userId, status: 'DROPPED_OUT', exitDate: new Date() }
     });
+    // Learners have just left the active roll: retire any open invoices so the
+    // active fee reports stop including them, while retaining genuine arrears.
+    await retireInactiveLearnerInvoices(ids, { userId: req.user!.userId });
     res.json({ success: true, count: result.count, message: `${result.count} learners deleted` });
   }
 
@@ -1565,6 +1572,14 @@ export class LearnerController {
             },
           });
         }
+        // Graduates are no longer on the active roll: their open invoices must
+        // leave active fee reporting, keeping only a genuine carry-forward as
+        // an inactive-student balance. Runs inside the promotion transaction so
+        // an invoice can never be left dangling against an alumnus.
+        await retireInactiveLearnerInvoices(learnerIds, {
+          userId,
+          reasonNote: `Graduation ${preview.destination.academicYear} ${preview.destination.term}: invoice moved to inactive-student balances.`,
+        }, tx);
       } else {
         const placementsByClass = new Map<string, string[]>();
         for (const placement of preview.placements as any[]) {

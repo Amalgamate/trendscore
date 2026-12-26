@@ -90,6 +90,17 @@ export const feeAPI = {
     const query = new URLSearchParams(params).toString();
     return fetchWithAuth(`/fees/stats${query ? `?${query}` : ''}`);
   },
+  /**
+   * Carry-forward balances owed by learners who have left the active roll
+   * (graduated / dropped out / transferred out). Deliberately excluded from
+   * every active fee report — this is the one place they surface.
+   */
+  getInactiveBalances: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    ).toString();
+    return fetchWithAuth(`/fees/inactive-balances${query ? `?${query}` : ''}`);
+  },
   exportInvoices: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
       const token = getAuthItem('token');
