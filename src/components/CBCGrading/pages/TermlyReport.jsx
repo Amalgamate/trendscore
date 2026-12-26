@@ -87,7 +87,23 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
       });
 
       if (response.success) {
-        setReportData(response.data);
+        const data = response.data;
+        const hasReportData = Boolean(
+          data?.summative?.results?.length ||
+          data?.formative?.assessments?.length ||
+          data?.attendance?.totalDays ||
+          data?.coreCompetencies ||
+          data?.values ||
+          data?.coCurricular?.length ||
+          data?.comments
+        );
+        if (!hasReportData) {
+          setReportData(null);
+          setViewMode('setup');
+          showError(`No report data found for ${setup.selectedTerm} ${setup.academicYear}`);
+          return;
+        }
+        setReportData(data);
         setViewMode('report');
       } else {
         throw new Error(response.message || 'Failed to load report');

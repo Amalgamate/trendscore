@@ -201,7 +201,23 @@ export class LearnerController {
           select: { learnerId: true },
           distinct: ['learnerId'],
         });
-        const historicalIds = historicalResults.map((r) => r.learnerId);
+        let historicalIds = historicalResults.map((r) => r.learnerId);
+        if (stream && String(stream).toLowerCase() !== 'all') {
+          const historicalEnrollments = await prisma.classEnrollment.findMany({
+            where: {
+              class: {
+                grade: { equals: String(grade).trim(), mode: 'insensitive' },
+                academicYear: year,
+                term: normalizedTerm as any,
+                stream: { equals: String(stream).trim(), mode: 'insensitive' },
+              },
+            },
+            select: { learnerId: true },
+            distinct: ['learnerId'],
+          });
+          const historicalStreamIds = new Set(historicalEnrollments.map((enrollment) => enrollment.learnerId));
+          historicalIds = historicalIds.filter((learnerId) => historicalStreamIds.has(learnerId));
+        }
         if (historicalIds.length === 0) {
           return res.json({
             success: true,
@@ -216,7 +232,7 @@ export class LearnerController {
     if (!hasHistoricalResults && grade && String(grade).toLowerCase() !== 'all') {
       whereClause.grade = { equals: String(grade).trim(), mode: 'insensitive' };
     }
-    if (stream && String(stream).toLowerCase() !== 'all') {
+    if (stream && String(stream).toLowerCase() !== 'all' && !hasHistoricalResults) {
       whereClause.stream = { equals: String(stream).trim(), mode: 'insensitive' };
     }
     // In historical mode the cohort is anchored on assessment results, so a

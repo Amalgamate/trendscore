@@ -1336,6 +1336,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
   // Local learner fetching state
   const [fetchedReportLearners, setFetchedReportLearners] = useState([]);
+  const [fetchedReportLearnersFor, setFetchedReportLearnersFor] = useState('');
   const [loadingLearners, setLoadingLearners] = useState(false);
 
   // SMS sending state
@@ -1377,6 +1378,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
   // Get terms from hook
   const terms = setup.terms;
   const academicYear = setup.academicYear;
+  const reportTerm = reportData?.term || reportData?.meta?.term || stagedTerm || selectedTerm;
+  const reportAcademicYear = reportData?.academicYear || stagedAcademicYear || setup.academicYear;
 
   // Selection mappings - use local state for learner selection
   const [selectedLearnerIds, setSelectedLearnerIds] = useState([]);
@@ -1455,12 +1458,25 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     );
   }, [setup.selectedTerm, setup.academicYear, pageParams?.term, pageParams?.academicYear]);
 
-  // Dynamic learner fetching whenever grade or stream changes
+  const reportLearnerQueryKey = JSON.stringify([
+    stagedGrade,
+    stagedStream,
+    stagedTerm,
+    stagedAcademicYear,
+  ]);
+
   useEffect(() => {
+    setSelectedLearnerIds([]);
+  }, [reportLearnerQueryKey]);
+
+  // Resolve report cohorts from the selected academic period, not the current roster.
+  useEffect(() => {
+    let cancelled = false;
     const fetchReportLearners = async () => {
-      // If grade is not selected, we don't fetch specific learners
       if (!stagedGrade || stagedGrade === 'all') {
         setFetchedReportLearners([]);
+        setFetchedReportLearnersFor(reportLearnerQueryKey);
+        setLoadingLearners(false);
         return;
       }
 
@@ -1468,33 +1484,43 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
         setLoadingLearners(true);
         const params = {
           grade: stagedGrade,
-          limit: 1000 // Ensure we get all students for the grade
+          term: stagedTerm,
+          academicYear: stagedAcademicYear,
+          includeHistorical: 'true',
+          limit: 1000,
         };
         if (stagedStream && stagedStream !== 'all') params.stream = stagedStream;
 
         const response = await api.learners.getAll(params);
 
-        if (response.success) {
-          const data = response.data || [];
+        if (!cancelled) {
+          const data = response.success && Array.isArray(response.data) ? response.data : [];
           setFetchedReportLearners(data.sort((a, b) =>
             `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
           ));
+          setFetchedReportLearnersFor(reportLearnerQueryKey);
         }
       } catch (err) {
         console.error('❌ Error fetching learners in SummativeReport:', err);
+        if (!cancelled) {
+          setFetchedReportLearners([]);
+          setFetchedReportLearnersFor(reportLearnerQueryKey);
+        }
       } finally {
-        setLoadingLearners(false);
+        if (!cancelled) setLoadingLearners(false);
       }
     };
 
     fetchReportLearners();
-  }, [stagedGrade, stagedStream]);
+    return () => {
+      cancelled = true;
+    };
+  }, [stagedGrade, stagedStream, stagedTerm, stagedAcademicYear, reportLearnerQueryKey]);
 
   // Filter learners by grade and stream - Properly named useMemo
   const filteredLearners = useMemo(() => {
-    // Priority: Use locally fetched learners if we have a grade selection
-    if (stagedGrade && stagedGrade !== 'all' && fetchedReportLearners.length > 0) {
-      return fetchedReportLearners;
+    if (stagedGrade && stagedGrade !== 'all') {
+      return fetchedReportLearnersFor === reportLearnerQueryKey ? fetchedReportLearners : [];
     }
 
     // Fallback: Use the learners prop passed from parent (limited to 50)
@@ -1513,7 +1539,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
       return true;
     }).sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
-  }, [learners, fetchedReportLearners, stagedGrade, stagedStream]);
+  }, [learners, fetchedReportLearners, fetchedReportLearnersFor, reportLearnerQueryKey, stagedGrade, stagedStream]);
 
   // Fetch learners on component mount
   useEffect(() => {
@@ -1585,11 +1611,12 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
   // Fetch tests when grade, term or year changes - use local state
   useEffect(() => {
+    let cancelled = false;
     const fetchTests = async () => {
       try {
         const params = {
           term: stagedTerm,
-          academicYear: academicYear // from setup hook or local
+          academicYear: stagedAcademicYear
         };
 
         if (stagedGrade && stagedGrade !== 'all') {
@@ -1598,7 +1625,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
         const res = await api.assessments.getTests(params);
 
-        if (res.success) {
+        if (!cancelled && res.success) {
           // Reset selections when available tests change significantly
           setStagedTestGroups([]);
           setStagedTestIds([]);
@@ -1611,7 +1638,10 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
       }
     };
     fetchTests();
-  }, [stagedGrade, stagedTerm, academicYear]);
+    return () => {
+      cancelled = true;
+    };
+  }, [stagedGrade, stagedTerm, stagedAcademicYear]);
 
   // Helper to extract group from test
   const getTestGroup = (test) => {
@@ -2134,7 +2164,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     const learner = row.learner;
     // 1. Data Preparation (Priority: Parent/Guardian -> Parent)
     const parentName = learner.guardianName || learner.parent?.firstName || 'Parent';
-    const termLabel = terms.find(t => t.value === selectedTerm)?.label || selectedTerm;
+    const termLabel = terms.find(t => t.value === reportTerm)?.label || reportTerm;
     const schoolName = getSchoolDisplayName(brandingSettings?.schoolName, user?.school?.name, user?.schoolName, { fallback: 'School' });
     const assessmentReportName = getAssessmentReportName(row, termLabel);
 
@@ -2201,7 +2231,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     // Get parent phone from learner data (Priority: Guardian -> Parent)
     const parentPhone = getLearnerPhone(learner);
     const parentName = learner.guardianName || learner.parent?.firstName || 'Parent';
-    const termLabel = terms.find(t => t.value === selectedTerm)?.label || selectedTerm;
+    const termLabel = terms.find(t => t.value === reportTerm)?.label || reportTerm;
     const contactOptions = getLearnerContactOptions(learner);
 
     // Proceed to SMS preview even if phone is missing (user can enter it)
@@ -2255,7 +2285,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     // 1. Data Preparation (Priority: Guardian -> Parent)
     const parentPhone = getLearnerPhone(learnerObj);
     const parentName = learnerObj.guardianName || learnerObj.parent?.firstName || 'Parent';
-    const termLabel = terms.find(t => t.value === selectedTerm)?.label || selectedTerm;
+    const termLabel = terms.find(t => t.value === reportTerm)?.label || reportTerm;
     const schoolName = getSchoolDisplayName(brandingSettings?.schoolName, user?.school?.name, user?.schoolName, { fallback: 'School' });
     const assessmentReportName = getAssessmentReportName(row, termLabel);
 
@@ -2353,8 +2383,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
         learnerGrade: learnerObj.grade,
         parentPhone: parentPhone,
         parentName: parentName,
-        term: selectedTerm,
-        academicYear: setup.academicYear,
+        term: reportTerm,
+        academicYear: reportAcademicYear,
         totalTests: results.length,
         averageScore: averageScore,
         overallGrade: overallGrade,
@@ -2421,8 +2451,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
     try {
       const response = await api.notifications.previewAssessmentReportSmsBulk({
-        term: selectedTerm,
-        academicYear: Number(setup.academicYear || academicYear || new Date().getFullYear()),
+        term: reportTerm,
+        academicYear: Number(reportAcademicYear || academicYear || new Date().getFullYear()),
         entries,
       });
       setBulkSmsEntries(entries);
@@ -2451,8 +2481,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
     try {
       const response = await api.notifications.sendAssessmentReportSmsBulk({
-        term: selectedTerm,
-        academicYear: Number(setup.academicYear || academicYear || new Date().getFullYear()),
+        term: reportTerm,
+        academicYear: Number(reportAcademicYear || academicYear || new Date().getFullYear()),
         entries: bulkSmsEntries.map(entry => ({
           ...entry,
           ...(testNumber ? { phoneOverride: testNumber } : {}),
@@ -2501,7 +2531,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     const fetchedComments = {};
     for (const row of rowsToPrint) {
       try {
-        const res = await api.cbc.getComments(row.learner.id, { term: selectedTerm, academicYear: academicYear });
+        const res = await api.cbc.getComments(row.learner.id, { term: reportTerm, academicYear: reportAcademicYear });
         if (res.success) fetchedComments[row.learner.id] = res.data;
       } catch (_) { }
     }
@@ -2562,7 +2592,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
     // Pre-fetch comment for single download
     try {
-      const res = await api.cbc.getComments(row.learner.id, { term: selectedTerm, academicYear: academicYear });
+      const res = await api.cbc.getComments(row.learner.id, { term: reportTerm, academicYear: reportAcademicYear });
       setSingleCommentData(res.success ? res.data : null);
     } catch (_) {
       setSingleCommentData(null);
@@ -2616,8 +2646,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
       }
 
       const response = await api.notifications.sendAssessmentReportSmsBulk({
-        term: selectedTerm,
-        academicYear: Number(setup.academicYear || academicYear || new Date().getFullYear()),
+        term: reportTerm,
+        academicYear: Number(reportAcademicYear || academicYear || new Date().getFullYear()),
         entries: [{
           learnerId: smsPreviewData.learnerId,
           message: smsPreviewData.message,
@@ -2681,7 +2711,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     const commentMap = {};
     for (const row of rowsToSend) {
       try {
-        const res = await api.cbc.getComments(row.learner.id, { term: selectedTerm, academicYear: academicYear });
+        const res = await api.cbc.getComments(row.learner.id, { term: reportTerm, academicYear: reportAcademicYear });
         if (res.success) commentMap[row.learner.id] = res.data;
       } catch (_) { }
     }
@@ -2792,6 +2822,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
   const handleGenerate = async () => {
     setStatusMessage('');
     setComplianceCheckResult(null); // Reset compliance check
+    setReportData(null);
 
     if (!selectedType) {
       setStatusMessage('❌ Error: Please select a report type');
@@ -2801,9 +2832,9 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
 
     // Validation for Learner Reports
     if (selectedType === 'LEARNER_REPORT') {
-      if (!learners || learners.length === 0) {
+      if (filteredLearners.length === 0) {
         setStatusMessage('❌ Error: No learners available');
-        showError('No learners found in the system');
+        showError('No learners with results found for the selected grade, term and academic year');
         return;
       }
 
@@ -2859,6 +2890,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
     const queryParams = {
       term: normalize(stagedTerm),
       academicYear: stagedAcademicYear || setup.academicYear,
+      includeHistorical: 'true',
       includePredictions: 'true'
     };
     if (stagedGrade && stagedGrade !== 'all') queryParams.grade = normalize(stagedGrade);
@@ -2961,7 +2993,13 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
         let rankingLearners = filteredLearners || [];
         if (stagedGrade && stagedGrade !== 'all' && stagedStream && stagedStream !== 'all') {
           try {
-            const gradeRoster = await api.learners.getAll({ grade: stagedGrade, limit: 1000 });
+            const gradeRoster = await api.learners.getAll({
+              grade: stagedGrade,
+              term: stagedTerm,
+              academicYear: stagedAcademicYear || setup.academicYear,
+              includeHistorical: 'true',
+              limit: 1000,
+            });
             rankingLearners = gradeRoster.success && Array.isArray(gradeRoster.data) ? gradeRoster.data : [];
           } catch {
             rankingLearners = [];
@@ -3144,8 +3182,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
           results: allReportRows.length === 1 ? allReportRows[0].results : [],
           averageScore: allReportRows.length === 1 ? allReportRows[0].averageScore : 0,
           totalTests: allReportRows.length === 1 ? allReportRows[0].results.length : 0,
-          academicYear: setup.academicYear,
-          term: selectedTerm,
+          academicYear: stagedAcademicYear || setup.academicYear,
+          term: stagedTerm || selectedTerm,
           testGroups: selectedTestGroups.length > 0 ? selectedTestGroups : 'All Groups',
           selectedTests: selectedTestIds.length > 0 ? selectedTestIds.length : 'All Tests',
           stream: selectedStream !== 'all' ? selectedStream : 'All Streams',
@@ -3309,7 +3347,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
             rows: rankedBreakdownRows,
             assessmentColumns,
             generatedAt: new Date(),
-            meta: { grade: selectedGrade, stream: selectedStream, term: selectedTerm, totalLearners: targetLearners.length },
+            academicYear: stagedAcademicYear || setup.academicYear,
+            meta: { grade: selectedGrade, stream: selectedStream, term: stagedTerm || selectedTerm, totalLearners: targetLearners.length },
           });
           setStatusMessage(`✅ Success: Generated assessment matrix for ${targetLearners.length} learners`);
           showSuccess(`Generated assessment matrix for ${targetLearners.length} students`);
@@ -3474,10 +3513,11 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
           subjects,
           subjectSummaries,
           generatedAt: new Date(),
+          academicYear: stagedAcademicYear || setup.academicYear,
           meta: {
             grade: selectedGrade,
             stream: selectedStream,
-            term: selectedTerm,
+            term: stagedTerm || selectedTerm,
             totalLearners: targetLearners.length
           }
         });
@@ -3589,10 +3629,11 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
           subjectStats,
           gradeDist,
           generatedAt: new Date(),
+          academicYear: stagedAcademicYear || setup.academicYear,
           meta: {
             grade: selectedGrade,
             stream: selectedStream,
-            term: selectedTerm,
+            term: stagedTerm || selectedTerm,
             subjects: selectedSubjectNames
           }
         });
@@ -3637,7 +3678,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
             </span>
             <span className="text-slate-300">•</span>
             <span>
-              {academicYear}
+              {stagedAcademicYear}
             </span>
           </div>
         </div>
@@ -3924,7 +3965,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
           {/* Generate Button with Icon */}
           <button
             onClick={applyFilters}
-            disabled={loading}
+            disabled={loading || loadingLearners}
             className="h-9 px-3 rounded bg-brand-teal text-white flex items-center justify-center gap-1.5 hover:bg-brand-teal/90 disabled:opacity-50 transition text-xs font-medium whitespace-nowrap w-full md:w-auto mt-2 md:mt-0"
           >
             <FileText size={16} />
@@ -4302,7 +4343,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
                   {/* Term/Academic Year Details In Pill */}
                   <div className="flex justify-between items-center w-full mt-4">
                     <div style={{ fontSize: '12px', fontWeight: '800', color: '#1E3A8A', textTransform: 'uppercase', backgroundColor: '#eff6ff', padding: '6px 20px', borderRadius: '40px', border: '1px solid #dbeafe' }}>
-                      {setup.academicYear} | {reportData.meta?.term?.replace(/_/g, ' ')}
+                      {reportAcademicYear} | {reportTerm?.replace(/_/g, ' ')}
                     </div>
 
                     <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
@@ -4525,7 +4566,7 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
                   </h2>
 
                   <div style={{ fontSize: '12px', fontWeight: '700', color: '#1E3A8A', marginTop: '4px', textTransform: 'uppercase', backgroundColor: '#eff6ff', padding: '4px 16px', borderRadius: '40px' }}>
-                    {setup.academicYear} | {reportData.meta?.term?.replace(/_/g, ' ')}
+                    {reportAcademicYear} | {reportTerm?.replace(/_/g, ' ')}
                   </div>
                 </div>
 
@@ -4949,8 +4990,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
               results={singleDownloadData?.results || reportData?.results || reportData?.rows?.[0]?.results || []}
               pathwayPrediction={singleDownloadData?.pathwayPrediction || reportData?.pathwayPrediction || reportData?.rows?.[0]?.pathwayPrediction}
               categoryAverages={singleDownloadData?.byCategoryAverages || reportData?.byCategoryAverages || reportData?.rows?.[0]?.byCategoryAverages || []}
-              term={selectedTerm || reportData?.term}
-              academicYear={reportData?.academicYear || stagedAcademicYear || academicYear}
+              term={reportTerm}
+              academicYear={reportAcademicYear}
               termConfigs={termConfigs}
               classPosition={singleDownloadData?.classPosition || reportData?.rows?.[0]?.classPosition}
               classSize={singleDownloadData?.classSize || reportData?.rows?.[0]?.classSize}
@@ -4975,8 +5016,8 @@ const SummativeReport = ({ learners, onFetchLearners, brandingSettings, user, pa
                   results={row.results || []}
                   pathwayPrediction={row.pathwayPrediction}
                   categoryAverages={row.byCategoryAverages || []}
-                  term={selectedTerm || reportData?.term}
-                  academicYear={reportData?.academicYear || stagedAcademicYear || academicYear}
+                  term={reportTerm}
+                  academicYear={reportAcademicYear}
                   termConfigs={termConfigs}
                   classPosition={row.classPosition}
                   classSize={row.classSize}
