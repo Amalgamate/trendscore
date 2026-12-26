@@ -157,4 +157,60 @@ describe('ParentAccessService', () => {
 
     await expect(service.getAccessibleLearnerIds('parent-1')).resolves.toEqual([]);
   });
+
+  it('allows a directly linked parent to pay fees', async () => {
+    mockedPrisma.learner.findUnique.mockResolvedValue({
+      id: 'learner-1',
+      parentId: 'parent-1',
+      archived: false,
+    });
+
+    await expect(service.canPayFeesForLearner('parent-1', 'learner-1')).resolves.toBe(true);
+    expect(mockedPrisma.familyMember.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit fee-payment permission for a family-linked learner', async () => {
+    mockedPrisma.learner.findUnique.mockResolvedValue({
+      id: 'learner-1',
+      parentId: 'other-parent',
+      archived: false,
+    });
+    mockedPrisma.familyMember.findUnique.mockResolvedValue({
+      status: 'ACTIVE',
+      canLogin: true,
+      canPayFees: true,
+      familyAccount: {
+        status: 'ACTIVE',
+        archived: false,
+        learners: [{ learnerId: 'learner-1' }],
+      },
+    });
+
+    await expect(service.canPayFeesForLearner('parent-1', 'learner-1')).resolves.toBe(true);
+    expect(mockedPrisma.familyMember.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ canPayFees: true }),
+      }),
+    );
+  });
+
+  it('denies fee payment when a family member lacks fee permission', async () => {
+    mockedPrisma.learner.findUnique.mockResolvedValue({
+      id: 'learner-1',
+      parentId: 'other-parent',
+      archived: false,
+    });
+    mockedPrisma.familyMember.findUnique.mockResolvedValue({
+      status: 'ACTIVE',
+      canLogin: true,
+      canPayFees: false,
+      familyAccount: {
+        status: 'ACTIVE',
+        archived: false,
+        learners: [{ learnerId: 'learner-1' }],
+      },
+    });
+
+    await expect(service.canPayFeesForLearner('parent-1', 'learner-1')).resolves.toBe(false);
+  });
 });

@@ -6,8 +6,9 @@ import { approvalEngineService } from './approvalEngine.service';
 import messageService from './message.service';
 import { PRODUCT_DISPLAY_NAME } from '../config/productIdentity';
 import logger from '../utils/logger';
-import { ApprovalModule, ApprovalRequestType } from '@prisma/client';
+import { ApprovalModule, ApprovalRequestType, ParentFeeCreditScope } from '@prisma/client';
 import { NotificationService, NotificationType } from './notification.service';
+import { getParentFeeCreditBalance } from './parent-fee-credit.service';
 
 async function sendRefundNotice(userId: string, title: string, message: string, link = '/app/fees-refunds'): Promise<void> {
     try {
@@ -68,6 +69,9 @@ class RefundService {
 
         if (!payment) {
             throw new Error('Payment not found');
+        }
+        if (payment.paymentMethod === 'ADVANCE_CREDIT') {
+            throw new Error('Credit applications cannot be refunded as cash. Request a refund from the available advance credit balance.');
         }
 
         // Default M-Pesa refunds to Daraja B2C, but never send cash, bank, or
@@ -171,6 +175,83 @@ class RefundService {
         return { refundId: refund.id, approvalRequestId };
     }
 
+    async submitAdvanceCreditRefund(params: {
+        parentUserId: string;
+        scope: ParentFeeCreditScope;
+        learnerId?: string;
+        amount: number;
+        reason: string;
+        schoolId: string;
+    }): Promise<{ refundId: string; approvalRequestId?: string }> {
+        const { parentUserId, scope, learnerId, schoolId } = params;
+        const amount = Number(params.amount);
+        const cleanReason = String(params.reason || '').trim();
+        if (!Number.isInteger(amount) || amount <= 0) throw new Error('Enter a whole-shilling refund amount greater than zero.');
+        if (cleanReason.length < 5 || cleanReason.length > 500) {
+            throw new Error('Add a refund reason between 5 and 500 characters.');
+        }
+        if (scope !== 'LEARNER' && scope !== 'FAMILY') throw new Error('Choose a learner or family credit balance.');
+        if (scope === 'LEARNER' && (!learnerId || !(await parentAccessService.canAccessLearner(parentUserId, learnerId)))) {
+            throw new Error('This learner is not linked to your family.');
+        }
+
+        const refund = await prisma.$transaction(async (tx) => {
+            const available = await getParentFeeCreditBalance(parentUserId, scope, learnerId, tx);
+            if (amount > available + 0.001) {
+                throw new Error(`Refund amount cannot exceed the available credit of KES ${available.toLocaleString()}.`);
+            }
+            return tx.refund.create({
+                data: {
+                    advanceCreditParentId: parentUserId,
+                    advanceCreditScope: scope,
+                    learnerId: scope === 'LEARNER' ? learnerId : null,
+                    amount,
+                    reason: cleanReason,
+                    method: 'B2C',
+                    status: 'PENDING',
+                    submittedById: parentUserId,
+                    submittedAt: new Date(),
+                },
+            });
+        }, { isolationLevel: 'Serializable' });
+
+        let approvalRequestId: string | undefined;
+        try {
+            const approvalRequest = await approvalEngineService.submitRequest({
+                workflowModule: 'FEES' as ApprovalModule,
+                requestType: 'PAYMENT_REVERSAL' as ApprovalRequestType,
+                requestedById: parentUserId,
+                schoolId,
+                metadata: {
+                    refundId: refund.id,
+                    paymentType: 'ADVANCE_CREDIT',
+                    parentUserId,
+                    creditScope: scope,
+                    learnerId: scope === 'LEARNER' ? learnerId : undefined,
+                    amount,
+                    reason: cleanReason,
+                    method: 'B2C',
+                },
+                comments: cleanReason,
+            });
+            approvalRequestId = approvalRequest.id;
+            await prisma.refund.update({ where: { id: refund.id }, data: { approvalRequestId } });
+        } catch (err: any) {
+            logger.warn(`[Refund] Approval engine submission failed for advance credit refund ${refund.id}: ${err?.message}`);
+            NotificationService.notifyRoles(['ADMIN', 'HEAD_TEACHER'], {
+                title: 'Advance credit refund needs review',
+                message: `A refund request for KES ${amount.toLocaleString()} is waiting for school review.`,
+                type: NotificationType.APPROVAL,
+                link: '/app/fees-refunds',
+                metadata: { refundId: refund.id, event: 'REFUND_PENDING_REVIEW' },
+            }).catch((notifyError: any) => logger.warn(`[Refund] Could not notify approvers: ${notifyError?.message}`));
+        }
+
+        await sendRefundNotice(parentUserId, 'Refund request received', 'Your advance credit refund request has been sent to the school for review.', '/app/parent-portal-fees');
+        logger.info(`[Refund] Advance credit refund ${refund.id} submitted by ${parentUserId} for KES ${amount}`);
+        return { refundId: refund.id, approvalRequestId };
+    }
+
     /**
      * Approve a refund request.
      *
@@ -222,6 +303,9 @@ class RefundService {
         const invoice = refund.payment?.invoice;
         const amount = Number(refund.amount);
 
+        if (refund.advanceCreditParentId && refund.advanceCreditScope) {
+            return this.approveAdvanceCreditRefund(refund, approverId, comment, params.notifySubmitter);
+        }
         if (!payment || !invoice) {
             throw new Error('Linked payment or invoice not found — data integrity error');
         }
@@ -351,6 +435,82 @@ class RefundService {
         };
     }
 
+    private async approveAdvanceCreditRefund(
+        refund: any,
+        approverId: string,
+        comment?: string,
+        notifySubmitter = true,
+    ): Promise<{ success: boolean; b2cInitiated?: boolean; message: string }> {
+        const scope = refund.advanceCreditScope as ParentFeeCreditScope;
+        const parentUserId = refund.advanceCreditParentId as string;
+        const amount = Number(refund.amount);
+
+        await prisma.$transaction(async (tx) => {
+            const claimed = await tx.refund.updateMany({
+                where: { id: refund.id, status: 'PENDING' },
+                data: {
+                    status: 'APPROVED',
+                    approvedById: approverId,
+                    approvedAt: new Date(),
+                    notes: comment ? `${refund.notes || ''} | Approved: ${comment}` : refund.notes,
+                },
+            });
+            if (claimed.count !== 1) throw new Error('This refund was already actioned. Refresh the request list.');
+
+            await tx.parentFeeCreditEntry.create({
+                data: {
+                    parentUserId,
+                    learnerId: scope === 'LEARNER' ? refund.learnerId : null,
+                    refundId: refund.id,
+                    scope,
+                    entryType: 'REFUND',
+                    amount,
+                    reference: `ADV-REFUND/${refund.id}`,
+                },
+            });
+            await accountingService.postAdvanceCreditRefundToLedger({ id: refund.id, amount }, tx);
+        }, { isolationLevel: 'Serializable' });
+
+        if (refund.approvalRequestId) {
+            await prisma.approvalRequest.updateMany({
+                where: { id: refund.approvalRequestId, status: 'PENDING' },
+                data: { status: 'APPROVED' },
+            });
+            const action = await prisma.approvalAction.findFirst({ where: { requestId: refund.approvalRequestId, approverId } });
+            if (!action) await prisma.approvalAction.create({
+                data: { requestId: refund.approvalRequestId, stepNumber: 1, approverId, action: 'APPROVE', comment: comment || 'Approved through refund review.' },
+            });
+        }
+
+        if (notifySubmitter) {
+            await sendRefundNotice(refund.submittedById, 'Refund approved', 'Your advance credit refund request was approved. The school will update its payout status as processing continues.', '/app/parent-portal-fees');
+        }
+
+        if (refund.method === 'B2C') {
+            try {
+                const result = await this.initiateB2cDisbursement(refund, null);
+                if (result.initiated) {
+                    return { success: true, b2cInitiated: true, message: 'Refund approved. B2C disbursement initiated.' };
+                }
+                await prisma.refund.update({
+                    where: { id: refund.id },
+                    data: { status: 'MANUAL', b2cFailureReason: result.reason || 'B2C payout unavailable' },
+                });
+                return { success: true, b2cInitiated: false, message: `Refund approved. B2C not available: ${result.reason || 'payout unavailable'}. Process manually.` };
+            } catch (error: any) {
+                logger.error(`[Refund] Advance credit B2C disbursement failed for ${refund.id}:`, error?.message);
+                await prisma.refund.update({
+                    where: { id: refund.id },
+                    data: { status: 'MANUAL', b2cFailureReason: error?.message || 'B2C initiation failed' },
+                });
+                return { success: true, b2cInitiated: false, message: `Refund approved but B2C failed: ${error?.message}. Marked for manual processing.` };
+            }
+        }
+
+        await prisma.refund.update({ where: { id: refund.id }, data: { status: 'MANUAL' } });
+        return { success: true, message: `Refund approved. Process via ${refund.method}.` };
+    }
+
     /**
      * Reject a refund request.
      * Only the school admin or head teacher can reject.
@@ -413,6 +573,14 @@ class RefundService {
         // Get the parent's phone number from the learner
         let phoneNumber: string | undefined;
 
+        if (refund.advanceCreditParentId) {
+            const parent = await prisma.user.findUnique({
+                where: { id: refund.advanceCreditParentId },
+                select: { phone: true },
+            });
+            phoneNumber = parent?.phone || undefined;
+        }
+
         if (invoice?.learnerId) {
             const learner = await prisma.learner.findUnique({
                 where: { id: invoice.learnerId },
@@ -433,7 +601,7 @@ class RefundService {
         }
 
         // Fall back to the M-Pesa transaction phone
-        if (!phoneNumber && refund.paymentId) {
+        if (!phoneNumber && refund.paymentId && refund.payment?.referenceNumber) {
             const mpesaTx = await prisma.mpesaTransaction.findFirst({
                 where: { transactionId: refund.payment.referenceNumber },
                 select: { phoneNumber: true },
@@ -504,13 +672,41 @@ class RefundService {
      * Mark a refund as FAILED (called by B2C result callback on failure).
      */
     async markFailed(refundId: string, failureReason: string): Promise<void> {
-        const refund = await prisma.refund.update({
-            where: { id: refundId },
-            data: {
-                status: 'FAILED' as any,
-                b2cFailureReason: failureReason,
-            },
-            include: { submittedBy: { select: { role: true } } },
+        const refund = await prisma.$transaction(async (tx) => {
+            const current = await tx.refund.findUnique({ where: { id: refundId } });
+            if (!current) throw new Error('Refund not found');
+            const updated = await tx.refund.update({
+                where: { id: refundId },
+                data: {
+                    status: 'FAILED' as any,
+                    b2cFailureReason: failureReason,
+                },
+                include: { submittedBy: { select: { role: true } } },
+            });
+            if (current.advanceCreditParentId && current.advanceCreditScope) {
+                const reversal = await tx.parentFeeCreditEntry.findFirst({
+                    where: { refundId, entryType: 'REFUND_REVERSAL' },
+                    select: { id: true },
+                });
+                if (!reversal) {
+                    await tx.parentFeeCreditEntry.create({
+                        data: {
+                            parentUserId: current.advanceCreditParentId,
+                            learnerId: current.advanceCreditScope === 'LEARNER' ? current.learnerId : null,
+                            refundId,
+                            scope: current.advanceCreditScope,
+                            entryType: 'REFUND_REVERSAL',
+                            amount: current.amount,
+                            reference: `ADV-REFUND-REV/${refundId}`,
+                        },
+                    });
+                }
+                await accountingService.postAdvanceCreditRefundReversal({
+                    id: refundId,
+                    amount: Number(current.amount),
+                }, tx);
+            }
+            return updated;
         });
         const link = refund.submittedBy?.role === 'PARENT' ? '/app/parent-portal-fees' : '/app/fees-refunds';
         await sendRefundNotice(refund.submittedById, 'Refund payout needs attention', 'The M-Pesa refund payout did not complete. The school has been asked to review and follow up.', link);
@@ -525,12 +721,18 @@ class RefundService {
         page?: number;
         limit?: number;
         learnerIds?: string[];
+        parentUserId?: string;
     }) {
-        const { status, page = 1, limit = 50, learnerIds } = filters;
+        const { status, page = 1, limit = 50, learnerIds, parentUserId } = filters;
         const skip = (page - 1) * limit;
 
         const where: any = status ? { status: status as any } : {};
-        if (learnerIds) where.learnerId = { in: learnerIds };
+        if (learnerIds || parentUserId) {
+            where.OR = [
+                ...(learnerIds ? [{ learnerId: { in: learnerIds } }] : []),
+                ...(parentUserId ? [{ advanceCreditParentId: parentUserId }] : []),
+            ];
+        }
 
         const [records, total] = await Promise.all([
             prisma.refund.findMany({
@@ -538,6 +740,7 @@ class RefundService {
                 include: {
                     payment: { select: { receiptNumber: true, paymentMethod: true, paymentDate: true } },
                     invoice: { select: { invoiceNumber: true, learner: { select: { firstName: true, lastName: true, admissionNumber: true } } } },
+                    learner: { select: { firstName: true, lastName: true, admissionNumber: true } },
                 },
                 orderBy: { createdAt: 'desc' },
                 skip,
@@ -552,12 +755,21 @@ class RefundService {
     /**
      * Get a single refund by ID.
      */
-    async getRefund(refundId: string, learnerIds?: string[]) {
-        return prisma.refund.findUnique({
-            where: { id: refundId, ...(learnerIds ? { learnerId: { in: learnerIds } } : {}) },
+    async getRefund(refundId: string, learnerIds?: string[], parentUserId?: string) {
+        return prisma.refund.findFirst({
+            where: {
+                id: refundId,
+                ...((learnerIds || parentUserId) ? {
+                    OR: [
+                        ...(learnerIds ? [{ learnerId: { in: learnerIds } }] : []),
+                        ...(parentUserId ? [{ advanceCreditParentId: parentUserId }] : []),
+                    ],
+                } : {}),
+            },
             include: {
                 payment: { select: { receiptNumber: true, paymentMethod: true, paymentDate: true, amount: true } },
                 invoice: { select: { invoiceNumber: true, learner: { select: { firstName: true, lastName: true, admissionNumber: true } } } },
+                learner: { select: { firstName: true, lastName: true, admissionNumber: true } },
             },
         });
     }

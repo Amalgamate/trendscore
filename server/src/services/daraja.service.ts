@@ -1,7 +1,7 @@
 import axios from 'axios';
 import crypto from 'crypto';
 import prisma from '../config/database';
-import { MpesaStatus, MpesaTransactionType } from '@prisma/client';
+import { MpesaStatus, MpesaTransactionType, Prisma } from '@prisma/client';
 import { PRODUCT_NAME } from '../config/productIdentity';
 import logger from '../utils/logger';
 import { decrypt } from '../utils/encryption.util';
@@ -181,6 +181,7 @@ class DarajaService {
         amount: number;
         studentId?: string;
         invoiceId?: string;
+        metadata?: Prisma.InputJsonValue;
     }) {
         const config = await this.getSchoolConfig();
         const token = await this.getAccessToken(config);
@@ -243,7 +244,8 @@ class DarajaService {
                     phoneNumber: phone,
                     status: 'PENDING',
                     studentId: params.studentId,
-                    invoiceId: params.invoiceId
+                    invoiceId: params.invoiceId,
+                    metadata: params.metadata,
                 }
             });
 

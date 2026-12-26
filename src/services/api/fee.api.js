@@ -24,6 +24,11 @@ export const feeAPI = {
     return fetchWithAuth(`/fees/invoices/aggregates${query ? `?${query}` : ''}`);
   },
   getLearnerInvoices: async (learnerId) => fetchWithAuth(`/fees/invoices/learner/${learnerId}`),
+  getParentFeeCredits: async () => fetchWithAuth('/fees/parent-credits'),
+  applyParentFeeCredit: async (invoiceId, scope) => fetchWithAuth('/fees/parent-credits/apply', {
+    method: 'POST',
+    body: JSON.stringify({ invoiceId, scope }),
+  }),
   searchCashierLearners: async (search) => {
     const query = new URLSearchParams({ search }).toString();
     return fetchWithAuth(`/fees/cashier/learners?${query}`);
