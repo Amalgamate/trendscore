@@ -23,7 +23,7 @@ vi.mock('../../../hooks/useInstitutionLabels', () => ({
 
 vi.mock('../../../contexts/ModuleAccessContext', () => ({
   useModuleAccess: () => ({
-    activeSlugs: ['biometric', 'student-registry', 'staff-hr', 'planner', 'timetable'],
+    activeSlugs: ['biometric', 'student-registry', 'staff-hr', 'planner', 'timetable', 'gradebook'],
     isModuleEnabled: () => true,
   }),
 }));
@@ -79,5 +79,15 @@ describe('useNavigation biometric access', () => {
       'tutors-timetable',
       'tutors-analysis',
     ]);
+  });
+
+  it('hides the Holistic Development group from assessment navigation', () => {
+    const { result } = renderHook(() => useNavigation());
+    const assessmentSection = result.current.navSections.find(
+      (section) => section.id === 'assessment',
+    );
+
+    expect(assessmentSection).toBeDefined();
+    expect(assessmentSection.items.some((item) => item.id === 'group-holistic')).toBe(false);
   });
 });
