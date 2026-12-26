@@ -1146,6 +1146,7 @@ export const useNavigation = () => {
             // can contain groups, and permission filtering must reach every
             // leaf or the sidebar shows rows that lead nowhere.
             return items.reduce((acc, item) => {
+                if (item.id === 'group-holistic') return acc;
                 if (item.type === 'group') {
                     const visibleChildren = processItems(item.items || []);
                     if (visibleChildren.length > 0) {
