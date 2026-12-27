@@ -57,8 +57,6 @@ export const tertiaryNavSections = [
       },
       {
         id: 'students-transfers', label: 'Transfers & Exits', type: 'group', items: [
-          { id: 'students-transfers-in', label: 'Incoming Transfers', path: 'learners-transfers-in', permission: 'VIEW_ALL_LEARNERS' },
-          { id: 'students-transfer-out', label: 'Transfer Out', path: 'learners-transfer-out', permission: 'VIEW_ALL_LEARNERS' },
           { id: 'students-exited', label: 'Exited Students', path: 'learners-exited', permission: 'VIEW_ALL_LEARNERS' },
         ],
       },

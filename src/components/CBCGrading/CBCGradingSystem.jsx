@@ -203,7 +203,7 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
   const fetchLearnersFromApi = useCallback(async (params = {}) => {
     setLearnersLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: 200, ...params }).toString();
+      const qs = new URLSearchParams({ limit: 1000, ...params }).toString();
       const res = await axiosInstance.get(`/learners?${qs}`);
       const data = res.data?.data ?? [];
       setLearners(data);
@@ -242,7 +242,7 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
 
   const fetchParentsFromApi = useCallback(async (params = {}) => {
     try {
-      const qs = new URLSearchParams({ limit: 200, ...params }).toString();
+      const qs = new URLSearchParams({ limit: 1000, ...params }).toString();
       const res = await axiosInstance.get(`/users/role/PARENT?${qs}`);
       const data = res.data?.data ?? [];
       const normalizedParents = data.map((parent) => {
@@ -364,7 +364,13 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
       const res = await axiosInstance.post('/learners', data);
       if (res.data?.success) {
         await fetchLearnersFromApi(); // refresh the list
-        return { success: true, data: res.data.data };
+        // The temporary passwords exist only in this response, so pass them on.
+        return {
+          success: true,
+          data: res.data.data,
+          message: res.data.message,
+          portalAccounts: res.data.portalAccounts || null,
+        };
       }
       return { success: false, error: res.data?.message || 'Failed to create learner' };
     } catch (err) {
@@ -438,19 +444,6 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
       return { success: false, error: res.data?.message };
     } catch (err) {
       return { success: false, error: err.response?.data?.message || err.message, blockers: err.response?.data?.blockers || [] };
-    }
-  }, [fetchLearnersFromApi]);
-
-  const transferOutLearner = useCallback(async (transferData) => {
-    try {
-      const res = await axiosInstance.post('/learners/transfer-out', transferData);
-      if (res.data?.success) {
-        await fetchLearnersFromApi();
-        return { success: true };
-      }
-      return { success: false, error: res.data?.message || 'Failed to process transfer out' };
-    } catch (err) {
-      return { success: false, error: extractApiErrorMessage(err, 'Failed to process transfer out') };
     }
   }, [fetchLearnersFromApi]);
 
@@ -583,7 +576,6 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
     deleteLearner,
     bulkDeleteLearners,
     promoteLearners,
-    transferOutLearner,
     showSuccess: notify.showSuccess,
     showError:   notify.showError,
     setEditingLearner,
