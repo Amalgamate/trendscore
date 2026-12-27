@@ -205,7 +205,7 @@ export class ResourceAccessControl {
           );
         }
 
-        if (hasAnyRole(req.user, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'HEAD_OF_CURRICULUM'])) {
+        if (hasAnyRole(req.user, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'DEPUTY_HEAD_TEACHER', 'HEAD_OF_CURRICULUM'])) {
           return next();
         }
 

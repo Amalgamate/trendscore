@@ -91,6 +91,56 @@ export interface ResourceFilters {
   limit?: number;
 }
 
+// ─── Paid resource protection ────────────────────────────────────────────────
+
+/** The signed-in user asking for a resource. */
+export interface ResourceViewer {
+  userId: string;
+  role: string;
+}
+
+const PAID_ACCESS_ROLES: string[] = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'];
+
+/**
+ * IDs of the given resources that this viewer must buy before getting the file:
+ * those with a published paid listing, unless the viewer uploaded it, holds an
+ * unexpired completed purchase, or is a school leader.
+ * Checked on every request, so it must never be stored in the shared cache.
+ */
+async function findLockedResourceIds(
+  resources: Array<{ id: string; uploadedById: string }>,
+  viewer: ResourceViewer,
+): Promise<Set<string>> {
+  if (PAID_ACCESS_ROLES.includes(viewer.role)) return new Set();
+
+  const ids = resources.filter((r) => r.uploadedById !== viewer.userId).map((r) => r.id);
+  if (ids.length === 0) return new Set();
+
+  const paid = await prisma.marketplaceListing.findMany({
+    where: { resourceId: { in: ids }, status: 'PUBLISHED', archived: false, price: { gt: 0 } },
+    select: { resourceId: true },
+  });
+  const locked = new Set(paid.map((listing) => listing.resourceId));
+  if (locked.size === 0) return locked;
+
+  const bought = await prisma.marketplacePurchase.findMany({
+    where: {
+      buyerId: viewer.userId,
+      status: 'COMPLETED',
+      listing: { resourceId: { in: [...locked] } },
+      OR: [{ accessExpiresAt: null }, { accessExpiresAt: { gt: new Date() } }],
+    },
+    select: { listing: { select: { resourceId: true } } },
+  });
+  bought.forEach((purchase) => locked.delete(purchase.listing.resourceId));
+
+  return locked;
+}
+
+function withoutFileLinks(resource: LearningResource) {
+  return { ...resource, fileUrl: null, externalUrl: null, requiresPurchase: true };
+}
+
 // ─── Service ─────────────────────────────────────────────────────────────────
 
 export class LMSResourceService {
@@ -191,6 +241,7 @@ export class LMSResourceService {
   static async searchResources(
     filters: ResourceFilters,
     schoolId: string,
+    viewer: ResourceViewer,
   ): Promise<{ resources: LearningResource[]; pagination: object }> {
     const {
       query,
@@ -215,7 +266,14 @@ export class LMSResourceService {
       resources: LearningResource[];
       pagination: object;
     }>(cacheKey);
-    if (cached) return cached;
+    const forViewer = async (page: { resources: LearningResource[]; pagination: object }) => {
+      const locked = await findLockedResourceIds(page.resources, viewer);
+      return {
+        ...page,
+        resources: page.resources.map((r) => (locked.has(r.id) ? withoutFileLinks(r) : r)),
+      };
+    };
+    if (cached) return forViewer(cached);
 
     // Build WHERE clause
     const where: Prisma.LearningResourceWhereInput = {
@@ -261,7 +319,7 @@ export class LMSResourceService {
     // Populate cache
     await redisCacheService.set(cacheKey, result, RESOURCE_CACHE_TTL);
 
-    return result;
+    return forViewer(result);
   }
 
   /**
@@ -271,6 +329,7 @@ export class LMSResourceService {
   static async getResourceDetail(
     id: string,
     schoolId: string,
+    viewer: ResourceViewer,
   ): Promise<LearningResource> {
     const resource = await prisma.learningResource.findUnique({
       where: { id },
@@ -290,7 +349,8 @@ export class LMSResourceService {
         console.error('[LMSResourceService] viewCount increment error:', err?.message),
       );
 
-    return resource;
+    const locked = await findLockedResourceIds([resource], viewer);
+    return locked.has(resource.id) ? withoutFileLinks(resource) : resource;
   }
 
   /**
@@ -390,6 +450,7 @@ export class LMSResourceService {
     resourceId: string,
     learnerId: string,
     schoolId: string,
+    viewer: ResourceViewer,
   ): Promise<string> {
     const resource = await prisma.learningResource.findUnique({
       where: { id: resourceId },
@@ -397,6 +458,12 @@ export class LMSResourceService {
 
     if (!resource || resource.schoolId !== schoolId || resource.archived) {
       throw new ApiError(404, 'Resource not found').withCode('LMS_RESOURCE_NOT_FOUND');
+    }
+
+    if ((await findLockedResourceIds([resource], viewer)).has(resource.id)) {
+      throw new ApiError(402, 'Buy this resource in the Marketplace to download it').withCode(
+        'LMS_PURCHASE_REQUIRED',
+      );
     }
 
     // Derive the public ID from the stored Cloudinary URL so we can generate a

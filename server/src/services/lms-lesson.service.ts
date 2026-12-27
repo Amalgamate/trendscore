@@ -751,23 +751,30 @@ export class LMSLessonService {
   static async endSession(
     sessionId: string,
     endedAt: Date,
+    learnerId: string,
   ): Promise<LearningSession> {
     const session = await prisma.learningSession.findUnique({
       where: { id: sessionId },
-      select: { startedAt: true },
+      select: { startedAt: true, learnerId: true },
     });
 
-    if (!session) {
+    // Another learner's session is reported as missing.
+    if (!session || session.learnerId !== learnerId) {
       throw new ApiError(404, 'Session not found').withCode('LMS_SESSION_NOT_FOUND');
     }
 
+    // The client supplies endedAt, so keep it between the start time and now.
+    const requested = Number.isNaN(endedAt.getTime()) ? Date.now() : endedAt.getTime();
+    const safeEndedAt = new Date(
+      Math.max(session.startedAt.getTime(), Math.min(requested, Date.now())),
+    );
     const durationSec = Math.round(
-      (endedAt.getTime() - session.startedAt.getTime()) / 1000,
+      (safeEndedAt.getTime() - session.startedAt.getTime()) / 1000,
     );
 
     return prisma.learningSession.update({
       where: { id: sessionId },
-      data: { endedAt, durationSec },
+      data: { endedAt: safeEndedAt, durationSec },
     });
   }
 }

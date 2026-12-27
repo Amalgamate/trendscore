@@ -43,6 +43,7 @@
     "fix:summative-total-marks": "ts-node src/scripts/fix-summative-total-marks.ts",
     "audit:responses": "node scripts/audit-api-response-format.js",
     "audit:responses:strict": "node scripts/audit-api-response-format.js --fail-on-findings",
+    "audit:finance": "node scripts/audit-finance.js",
     "backup": "node tools/scripts/backup-db.js",
     "backup:auto": "node tools/scripts/backup-db.js --auto",
     "test": "jest --coverage",

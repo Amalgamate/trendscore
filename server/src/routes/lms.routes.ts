@@ -301,20 +301,11 @@ router.post(
 // MARKETPLACE  (Enterprise tier — requireApp('lms-enterprise') on all routes)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/**
- * M-Pesa STK push callback — PUBLIC, no auth, no enterprise gate.
- * Must be registered BEFORE the lms-enterprise guard block below
- * so it is not intercepted by requireApp('lms-enterprise').
- *
- * IP allowlisting / Safaricom signature verification is handled
- * inside the controller / service layer.
- */
-router.post(
-  '/marketplace/mpesa-callback',
-  lmsController.handleMpesaCallback
-);
+// Marketplace M-Pesa results arrive only on POST /api/mpesa/callback, which
+// verifies the caller and the amount before completing a purchase. Do not add an
+// LMS-specific callback route here.
 
-// All remaining marketplace routes require lms-enterprise.
+// All marketplace routes require lms-enterprise.
 // Using a sub-router avoids repeating requireApp on every route.
 const enterpriseRouter = Router();
 enterpriseRouter.use('/marketplace', requireApp('lms-enterprise'));
