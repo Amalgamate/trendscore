@@ -402,7 +402,9 @@ class RefundService {
                     b2cInitiated: b2cResult.initiated,
                     message: b2cResult.initiated
                         ? 'Refund approved. B2C disbursement initiated.'
-                        : `Refund approved. B2C not available: ${b2cResult.reason}. Process manually.`,
+                        : b2cResult.pending
+                            ? `Refund approved. ${b2cResult.reason} Do not pay it another way until verified.`
+                            : `Refund approved. B2C not available: ${b2cResult.reason}. Process manually.`,
                 };
             } catch (err: any) {
                 logger.error(`[Refund] B2C disbursement failed for refund ${refundId}:`, err?.message);
@@ -569,7 +571,7 @@ class RefundService {
     private async initiateB2cDisbursement(
         refund: any,
         invoice: any,
-    ): Promise<{ initiated: boolean; reason?: string }> {
+    ): Promise<{ initiated: boolean; reason?: string; pending?: boolean }> {
         // Get the parent's phone number from the learner
         let phoneNumber: string | undefined;
 
@@ -622,13 +624,19 @@ class RefundService {
         });
 
         if (result.success && result.conversationId) {
-            await prisma.refund.update({
-                where: { id: refund.id },
-                data: {
-                    b2cConversationId: result.conversationId,
-                    status: 'APPROVED', // stays APPROVED until B2C result callback
-                },
-            });
+            // The money is already on its way, so a failed status write must not
+            // send this refund down the manual-payment path.
+            try {
+                await prisma.refund.update({
+                    where: { id: refund.id },
+                    data: {
+                        b2cConversationId: result.conversationId,
+                        status: 'APPROVED', // stays APPROVED until B2C result callback
+                    },
+                });
+            } catch (err: any) {
+                logger.error(`[Refund] Payout sent but refund ${refund.id} was not updated: ${err?.message}`);
+            }
 
             // Notify the parent
             try {
@@ -647,7 +655,7 @@ class RefundService {
             return { initiated: true };
         }
 
-        return { initiated: false, reason: result.message || 'B2C request failed' };
+        return { initiated: false, pending: result.pending, reason: result.message || 'B2C request failed' };
     }
 
     /**

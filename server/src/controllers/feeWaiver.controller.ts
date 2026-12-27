@@ -197,39 +197,48 @@ export class FeeWaiverController {
     });
     if (!waiver) throw new ApiError(404, 'Fee waiver not found');
     if (waiver.status !== 'PENDING') throw new ApiError(400, `Cannot approve waiver with status: ${waiver.status}`);
-
-    // ── CUMULATIVE WAIVER GUARD (Task 2 — P1) ───────────────────────────────
-    // Sum all already-APPROVED waivers for this invoice to prevent multiple
-    // independently-approved waivers from together exceeding the invoice total.
-    const approvedAggregate = await prisma.feeWaiver.aggregate({
-      where: {
-        invoiceId: waiver.invoiceId,
-        status: 'APPROVED',
-        archived: false,
-        id: { not: id }          // exclude the current waiver being approved
-      },
-      _sum: { amountWaived: true }
-    });
-
-    const alreadyWaived = Number(approvedAggregate._sum.amountWaived ?? 0);
-    const thisWaiverAmount = Number(waiver.amountWaived);
-    const newWaivedTotal = alreadyWaived + thisWaiverAmount;
-    const invoiceTotal = Number(waiver.invoice.totalAmount);
-
-    if (newWaivedTotal > invoiceTotal) {
-      throw new ApiError(
-        400,
-        `Cannot approve: cumulative waivers (KES ${newWaivedTotal.toLocaleString()}) ` +
-        `would exceed invoice total of KES ${invoiceTotal.toLocaleString()}. ` +
-        `Already approved: KES ${alreadyWaived.toLocaleString()}.`
-      );
+    if (waiver.createdById === userId) {
+      throw new ApiError(403, 'You cannot approve a waiver you requested. Ask another approver.');
     }
-    // ────────────────────────────────────────────────────────────────────────
+
+    const thisWaiverAmount = Number(waiver.amountWaived);
 
     const [updatedWaiver, updatedInvoice] = await prisma.$transaction(async (tx) => {
-      const approved = await tx.feeWaiver.update({
+      // Claim first: only a waiver that is still pending can be approved.
+      const claimed = await tx.feeWaiver.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() }
+      });
+      if (claimed.count !== 1) throw new ApiError(409, 'This waiver was already actioned. Refresh and try again.');
+
+      // ── CUMULATIVE WAIVER GUARD (Task 2 — P1) ───────────────────────────────
+      // Sum all already-APPROVED waivers for this invoice to prevent multiple
+      // independently-approved waivers from together exceeding the invoice total.
+      const approvedAggregate = await tx.feeWaiver.aggregate({
+        where: {
+          invoiceId: waiver.invoiceId,
+          status: 'APPROVED',
+          archived: false,
+          id: { not: id }          // exclude the current waiver being approved
+        },
+        _sum: { amountWaived: true }
+      });
+
+      const alreadyWaived = Number(approvedAggregate._sum.amountWaived ?? 0);
+      const newWaivedTotal = alreadyWaived + thisWaiverAmount;
+      const invoiceTotal = Number(waiver.invoice.totalAmount);
+
+      if (newWaivedTotal > invoiceTotal) {
+        throw new ApiError(
+          400,
+          `Cannot approve: cumulative waivers (KES ${newWaivedTotal.toLocaleString()}) ` +
+          `would exceed invoice total of KES ${invoiceTotal.toLocaleString()}. ` +
+          `Already approved: KES ${alreadyWaived.toLocaleString()}.`
+        );
+      }
+
+      const approved = await tx.feeWaiver.findUnique({
         where: { id },
-        data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
         include: {
           invoice: { include: { learner: { include: { parent: true } } } },
           approvedBy: { select: { firstName: true, lastName: true } }
@@ -260,8 +269,8 @@ export class FeeWaiverController {
         data: { balance: newBalance, status: newStatus as any }
       });
 
-      return [approved, inv];
-    });
+      return [approved!, inv];
+    }, { isolationLevel: 'Serializable' });
 
     // Accounting entry (best-effort)
     try {
@@ -292,14 +301,19 @@ export class FeeWaiverController {
     if (!waiver) throw new ApiError(404, 'Fee waiver not found');
     if (waiver.status !== 'PENDING') throw new ApiError(400, `Cannot reject waiver with status: ${waiver.status}`);
 
-    const updatedWaiver = await prisma.feeWaiver.update({
+    const claimed = await prisma.feeWaiver.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { status: 'REJECTED', rejectionReason, approvedById: userId, approvedAt: new Date() }
+    });
+    if (claimed.count !== 1) throw new ApiError(409, 'This waiver was already actioned. Refresh and try again.');
+
+    const updatedWaiver = (await prisma.feeWaiver.findUnique({
       where: { id },
-      data: { status: 'REJECTED', rejectionReason, approvedById: userId, approvedAt: new Date() },
       include: {
         invoice: { include: { learner: { include: { parent: true } } } },
         approvedBy: { select: { firstName: true, lastName: true } }
       }
-    });
+    }))!;
 
     setImmediate(() => this.notifyWaiverRejected(updatedWaiver));
 

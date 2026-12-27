@@ -37,6 +37,7 @@ import { SchoolNotificationTriggerService } from '../services/school-notificatio
 import { assertCanViewFeeRecord } from '../services/finance-access.service';
 import { invalidateParentDashboardCache } from '../services/payment-resolver.service';
 import { listInactiveBalances } from '../services/inactiveBalance.service';
+import { assertMpesaCodeUnused } from '../services/mpesa-code.service';
 
 import logger from '../utils/logger';
 function normalizeEnumValue(value?: string): string | undefined {
@@ -1265,6 +1266,7 @@ await assertCanViewFeeRecord(req, invoice);
           if (skipReason) throw new ApiError(invoice ? 400 : 404, skipReason);
 
           const { tuitionBalance, transportBalance, amount } = this.getMarkPaidAmounts(invoice);
+          await assertMpesaCodeUnused(tx, paymentMethod, referenceNumber);
           const maxResult = await tx.feePayment.aggregate({ _max: { receiptNumber: true } });
           const receiptNumber = this.buildReceiptNumber(this.parseReceiptSequence(maxResult._max.receiptNumber as string | null) + 1);
 
@@ -1350,18 +1352,27 @@ await assertCanViewFeeRecord(req, invoice);
       throw new ApiError(404, 'Payment not found for this invoice');
     }
 
+    if (payment.recordedBy === approverId) {
+      throw new ApiError(403, 'You cannot review a payment you recorded. Ask another approver.');
+    }
+
     // Check if already reviewed
     if (payment.notes?.includes('[Reviewed by:')) {
       throw new ApiError(400, 'This payment has already been reviewed');
     }
 
     const approvalStamp = `[Reviewed by: ${approverId} (${approverRole}) at ${new Date().toISOString()}]`;
-    const updatedPayment = await prisma.feePayment.update({
-      where: { id: paymentId },
+    // Only write if nobody changed the payment since it was read above.
+    const claimed = await prisma.feePayment.updateMany({
+      where: { id: paymentId, archived: false, notes: payment.notes },
       data: {
         notes: `${payment.notes || ''} ${approvalStamp}`,
       },
     });
+    if (claimed.count !== 1) {
+      throw new ApiError(409, 'This payment was already actioned. Refresh and try again.');
+    }
+    const updatedPayment = await prisma.feePayment.findUnique({ where: { id: paymentId } });
 
     logger.info(`[FeeController] Mark-paid ${paymentId} reviewed by ${approverId} (${approverRole})`);
 
@@ -1394,6 +1405,10 @@ await assertCanViewFeeRecord(req, invoice);
         'A reference number (at least 3 characters) is required for bulk mark-paid entries.'
       );
     }
+    // One M-Pesa code is one payment, so it cannot be stamped on several invoices.
+    if (paymentMethod === 'MPESA' && uniqueInvoiceIds.length > 1) {
+      throw new ApiError(400, 'An M-Pesa code can be used on one invoice only. Mark M-Pesa invoices paid one at a time.');
+    }
 
     let result: any;
     let lastPaymentError: any;
@@ -1402,6 +1417,7 @@ await assertCanViewFeeRecord(req, invoice);
     for (let attempt = 1; attempt <= RECEIPT_NUMBER_RETRY_COUNT; attempt++) {
       try {
         result = await prisma.$transaction(async (tx) => {
+          await assertMpesaCodeUnused(tx, paymentMethod, referenceNumber);
           const invoices = await tx.feeInvoice.findMany({
             where: { id: { in: uniqueInvoiceIds } },
             include: { learner: true }
@@ -1555,6 +1571,8 @@ await assertCanViewFeeRecord(req, invoice);
             nextSeq++;
             receiptNumber = `${prefix}${String(nextSeq).padStart(6, '0')}`;
           }
+
+          await assertMpesaCodeUnused(tx, paymentMethod, referenceNumber);
 
           const isSponsorPayment = payerType === 'SPONSOR';
           if (isSponsorPayment && Number(invoice.sponsorBalance || 0) <= 0) {
