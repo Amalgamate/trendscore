@@ -108,7 +108,8 @@ describe('Students module end-to-end', () => {
     createdParentId = response.body.data.parent?.id ?? null;
 
     expect(createdLearnerId).toBeTruthy();
-    expect(createdAdmissionNumber).toMatch(/ADM[-A-Z0-9]+/i);
+    // Schools default to digits-only admission numbers (pattern '{SEQ}').
+    expect(createdAdmissionNumber).toMatch(/^[A-Z0-9][A-Z0-9-]*$/i);
     expect(feeService.generateInvoiceForLearner).toHaveBeenCalledTimes(1);
   });
 

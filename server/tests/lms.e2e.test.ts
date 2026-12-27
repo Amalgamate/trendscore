@@ -180,6 +180,8 @@ describe('LMS Courses, Enrollments & Student Portal API', () => {
         await prisma.lMSProgress.deleteMany({ where: { enrollmentId: { in: enrollmentIds } } });
       }
       await prisma.lMSEnrollment.deleteMany({ where: { learnerId: testLearnerId } });
+      // Enrolment now awards FIRST_ENROLMENT XP; learner_achievements is ON DELETE RESTRICT.
+      await prisma.learnerAchievement.deleteMany({ where: { learnerId: testLearnerId } });
     }
     // Step 2: remove all courses created by the test teacher user (and their content, progress, and enrollments)
     if (testUserId) {
