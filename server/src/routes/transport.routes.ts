@@ -32,7 +32,7 @@ router.delete('/vehicles/:id', requirePermission('MANAGE_TRANSPORT_TRIPS'), audi
  * a "pick a driver from the staff list" action that carries no other changes, and
  * keeping it separate means the tri-state logic in updateVehicle stays obvious.
  */
-router.patch('/vehicles/:id/driver', transportController.assignVehicleDriver.bind(transportController));
+router.patch('/vehicles/:id/driver', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('ASSIGN_TRANSPORT_DRIVER'), transportController.assignVehicleDriver.bind(transportController));
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 router.get('/routes', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportController.getRoutes);
@@ -43,6 +43,8 @@ router.delete('/routes/:id', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditL
 // ── Assignments ───────────────────────────────────────────────────────────────
 // Specific learner lookup must come BEFORE :routeId to avoid route param collision
 router.get('/assignments/learner/:learnerId', transportController.getLearnerAssignments);
+// Live bus position for one child; access to the learner is checked in the controller.
+router.get('/assignments/learner/:learnerId/live', transportController.getLearnerLiveLocation.bind(transportController));
 router.get('/assignments/:routeId', requirePermission('MANAGE_TRANSPORT_TRIPS'), transportController.getAssignments);
 router.post('/assignments', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('CREATE_TRANSPORT_ASSIGNMENT'), transportController.createAssignment);
 router.patch('/assignments/:id', requirePermission('MANAGE_TRANSPORT_TRIPS'), auditLog('UPDATE_TRANSPORT_ASSIGNMENT'), transportController.updateAssignment);

@@ -2469,13 +2469,15 @@ export const getBulkSummativeResults = async (req: AuthRequest, res: Response) =
       const conditions: Prisma.Sql[] = [
         Prisma.sql`sr.archived = false`,
         Prisma.sql`st.archived = false`,
-        Prisma.sql`l.grade = ${String(grade)}`,
+        ...(wantsHistorical
+          ? []
+          : [Prisma.sql`l.grade = ${String(grade)}`]),
         Prisma.sql`st.grade = ${String(grade)}`,  // FIX: match grade on test too
         Prisma.sql`st."academicYear" = ${parseInt(academicYear as string)}`,
         Prisma.sql`st.term = ${normalizedTerm}`,
       ];
 
-      if (stream) conditions.push(Prisma.sql`l.stream = ${String(stream)}`);
+      if (stream && !wantsHistorical) conditions.push(Prisma.sql`l.stream = ${String(stream)}`);
       if (testId) conditions.push(Prisma.sql`st.id = ${String(testId)}`);
       if (parsedTestDate && !Number.isNaN(parsedTestDate.getTime())) {
         conditions.push(Prisma.sql`st."testDate" = ${parsedTestDate}`);
