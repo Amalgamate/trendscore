@@ -112,11 +112,6 @@ export const feeAPI = {
     if (!response.ok) throw new Error('Failed to export invoices');
     return response.blob();
   },
-  resetInvoices: async ({ academicYear, term, confirmToken } = {}) =>
-    fetchWithAuth('/fees/invoices/reset', {
-      method: 'POST',
-      body: JSON.stringify({ academicYear, term, confirmToken })
-    }),
   sendReminder: async (id, data) =>
     fetchWithAuth(`/fees/invoices/${id}/remind`, { method: 'POST', body: JSON.stringify(data) }),
   bulkSendReminders: async (data) =>
@@ -191,9 +186,6 @@ export const feeAPI = {
 
   deleteWaiver: async (id) =>
     fetchWithAuth(`/fees/waivers/${id}`, { method: 'DELETE' }),
-
-  resetAllAccounting: async (data) =>
-    fetchWithAuth('/fees/maintenance/reset-all', { method: 'POST', body: JSON.stringify(data) }),
 
   // --- Balances & tracking (Fee Management menu) ---
 

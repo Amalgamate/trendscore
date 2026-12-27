@@ -7,7 +7,8 @@ import { useState, useEffect, useCallback } from 'react';
 import api from '../../../services/api';
 
 export const useLearners = (options = {}) => {
-  const { enabled = true } = options;
+  const { enabled = true, fetchParams = {} } = options;
+  const fetchParamsKey = JSON.stringify(fetchParams);
   const [learners, setLearners] = useState([]);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -276,30 +277,6 @@ export const useLearners = (options = {}) => {
     }
   }, [fetchLearners, pagination]);
 
-  const transferOutLearner = useCallback(async (transferData) => {
-    try {
-      setLoading(true);
-      setError(null);
-
-      const response = await api.learners.transferOut(transferData);
-
-      if (response.success) {
-        await fetchLearners({
-          page: pagination.page,
-          limit: pagination.limit
-        });
-        return { success: true };
-      }
-      return { success: false, error: response.message || 'Failed to process transfer out' };
-    } catch (err) {
-      console.error('Error in transfer out:', err);
-      setError(err.message);
-      return { success: false, error: err.message };
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchLearners, pagination]);
-
   useEffect(() => {
     if (!enabled) {
       setLearners([]);
@@ -307,8 +284,8 @@ export const useLearners = (options = {}) => {
       setLoading(false);
       return;
     }
-    fetchLearners();
-  }, [fetchLearners, enabled]);
+    fetchLearners(JSON.parse(fetchParamsKey));
+  }, [fetchLearners, enabled, fetchParamsKey]);
 
   return {
     learners,
@@ -323,6 +300,5 @@ export const useLearners = (options = {}) => {
     deleteLearner,
     bulkDeleteLearners,
     promoteLearners,
-    transferOutLearner,
   };
 };

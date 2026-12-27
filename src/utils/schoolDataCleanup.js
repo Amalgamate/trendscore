@@ -13,7 +13,8 @@ export const clearAllSchoolData = () => {
     'cbc_page_params',
     'cbc_expanded_sections',
     'cbc_last_school_id',
-    'currentSchoolId'
+    'currentSchoolId',
+    'admission-form-draft'
   ];
 
   keysToRemove.forEach(key => localStorage.removeItem(key));
