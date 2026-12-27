@@ -2,6 +2,7 @@ import { Prisma, TimetableChangeRequestStatus } from '@prisma/client';
 import prisma from '../../config/database';
 import { ApiError } from '../../utils/error.util';
 import { NotificationService } from '../../services/notification.service';
+import { findScheduleClash } from './schedule-guards';
 
 const REVIEWER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'HEAD_OF_CURRICULUM'];
 
@@ -133,13 +134,6 @@ export class TimetableChangeRequestService {
       if (area) subject = area.name;
     }
 
-    const termFilter = {
-      active: true,
-      academicYear: classItem.academicYear,
-      semester: classItem.term,
-      day: request.day
-    };
-
     const updated = await prisma.$transaction(async tx => {
       const claimed = await this.claim(tx, id, 'APPROVED', reviewerId, reviewNote);
       if (!claimed) throw new ApiError(409, 'This change request was already reviewed by someone else.');
@@ -147,13 +141,15 @@ export class TimetableChangeRequestService {
       // Re-check clashes inside the transaction (same connection as the
       // write below) rather than relying on the check done before this
       // transaction started.
-      const classClash = await tx.classSchedule.findFirst({ where: { ...termFilter, classId: request.classId } });
-      const teacherClash = request.teacherId ? await tx.classSchedule.findFirst({
-        where: { ...termFilter, teacherId: request.teacherId, classId: { not: request.classId } }
-      }) : null;
-      const clash = classClash && overlaps(classClash, request) ? classClash
-        : teacherClash && overlaps(teacherClash, request) ? teacherClash
-          : null;
+      const clash = await findScheduleClash(tx, {
+        classId: request.classId,
+        teacherId: request.teacherId,
+        day: request.day,
+        startTime: request.startTime,
+        endTime: request.endTime,
+        academicYear: classItem.academicYear,
+        semester: classItem.term
+      });
       if (clash) {
         const scope = clash.classId === request.classId ? 'the class' : 'the teacher';
         throw new ApiError(409, `Cannot approve: the requested time clashes with an existing lesson for ${scope} on ${request.day} (${clash.startTime}-${clash.endTime}).`);
@@ -198,7 +194,11 @@ export class TimetableChangeRequestService {
         mirrorWarning = 'This change has no learning area, so it could only be applied to the live schedule. It may be lost the next time the timetable is regenerated and published.';
       } else {
         const publishedVersion = await prisma.timetableVersion.findFirst({
-          where: { status: 'PUBLISHED', plan: { academicYear: classItem.academicYear, term: classItem.term } }
+          where: {
+            status: 'PUBLISHED',
+            plan: { academicYear: classItem.academicYear, term: classItem.term },
+            entries: { some: { classId: request.classId } }
+          }
         });
         if (!publishedVersion) {
           mirrorWarning = 'There is no published timetable version to mirror this change into. It may be lost the next time the timetable is regenerated and published.';

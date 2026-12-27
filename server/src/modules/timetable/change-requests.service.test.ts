@@ -46,7 +46,7 @@ jest.mock('../../config/database', () => {
   };
 
   const classSchedule = {
-    findFirst: jest.fn(async () => null), // no existing clash by default
+    findMany: jest.fn(async () => [] as any[]), // no existing lessons by default
     create: jest.fn(async ({ data }: any) => ({ id: 'schedule-1', ...data }))
   };
 
@@ -150,9 +150,11 @@ describe('TimetableChangeRequestService — approval concurrency safety', () => 
 
   it('rejects approval with a 409 when the requested time clashes with an existing lesson', async () => {
     const id = seedPendingRequest();
-    (prisma as any).classSchedule.findFirst.mockResolvedValueOnce({
-      id: 'existing-lesson', classId: 'class-1', startTime: '08:00', endTime: '08:40'
-    });
+    // The clash is the second lesson of the day: every lesson must be checked.
+    (prisma as any).classSchedule.findMany.mockResolvedValueOnce([
+      { id: 'later-lesson', classId: 'class-1', startTime: '10:00', endTime: '10:40' },
+      { id: 'existing-lesson', classId: 'class-1', startTime: '08:00', endTime: '08:40' }
+    ]);
 
     await expect(timetableChangeRequestService.approve(id, 'reviewer-a')).rejects.toThrow(/clashes with an existing lesson/i);
   });

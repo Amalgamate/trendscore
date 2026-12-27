@@ -230,12 +230,18 @@ export class TimetableController {
       if (!weekStartDate) {
         return res.status(400).json({ success: false, message: 'weekStartDate (YYYY-MM-DD) is required' });
       }
-      return ok(res, await timetableService.getEffectiveWeeklySchedule({
+      const result = await timetableService.getEffectiveWeeklySchedule({
         academicYear: academicYear ? Number(academicYear) : undefined,
         term: term ? String(term) : undefined,
         classId: classId ? String(classId) : undefined,
         weekStartDate: String(weekStartDate)
-      }));
+      });
+      if (hasPermission(req.user!.role as Role, 'ACCESS_TIMETABLE')) return ok(res, result);
+      // Students and parents get holidays and exam weeks, not other people's lessons.
+      const publicTypes = ['HOLIDAY', 'MIDTERM_BREAK', 'EXAM_WEEK', 'EXAM', 'TERM_OPENING', 'TERM_CLOSING'];
+      const dayMilestones = Object.fromEntries(Object.entries(result.dayMilestones)
+        .map(([name, events]) => [name, events.filter(event => publicTypes.includes(event.type))]));
+      return ok(res, { ...result, dayMilestones, schedules: [] });
     } catch (error) { return next(error); }
   };
 }

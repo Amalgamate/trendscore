@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Term, TimetableLessonType, TimetablePeriodType, TimetableRoomType, TimetableVersionStatus } from '@prisma/client';
-import { requirePermission } from '../../middleware/permissions.middleware';
+import { requirePermission, requireRole } from '../../middleware/permissions.middleware';
 import { validate } from '../../middleware/validation.middleware';
 import { timetableController } from './timetable.controller';
 
 const router = Router();
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const day = z.enum(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// Wiping the live timetable is for school leadership only.
+const leadershipOnly = requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']);
 
 const bellScheduleSchema = z.object({
   name: z.string().min(2).max(100),
@@ -94,7 +97,12 @@ router.patch('/rooms/:roomId', requirePermission('EDIT_TIMETABLE'), validate(z.o
   notes: z.string().max(500).optional(),
 }).refine(v => Object.keys(v).length > 0, 'At least one field is required')), timetableController.updateRoom);
 router.delete('/rooms/:roomId', requirePermission('EDIT_TIMETABLE'), timetableController.deleteRoom);
-router.put('/instructional-allocations', requirePermission('EDIT_TIMETABLE'), validate(allocationSchema), timetableController.upsertAllocation);
+const checkedAllocationSchema = allocationSchema.refine(
+  value => value.targetWeeklyPeriods >= (value.minimumWeeklyPeriods ?? 0)
+    && value.targetWeeklyPeriods <= (value.maximumWeeklyPeriods ?? Number.MAX_SAFE_INTEGER),
+  'Target periods must be between the minimum and the maximum'
+);
+router.put('/instructional-allocations', requirePermission('EDIT_TIMETABLE'), validate(checkedAllocationSchema), timetableController.upsertAllocation);
 router.delete('/instructional-allocations/:allocationId', requirePermission('EDIT_TIMETABLE'), timetableController.deleteAllocation);
 router.delete('/instructional-allocations', requirePermission('EDIT_TIMETABLE'), timetableController.clearAllocations);
 router.put('/teacher-availability', requirePermission('EDIT_TIMETABLE'), validate(availabilitySchema), timetableController.upsertAvailability);
@@ -105,12 +113,14 @@ router.get('/relief/impact', requirePermission('ACCESS_TIMETABLE'), timetableCon
 router.post('/relief/assign', requirePermission('EDIT_TIMETABLE'), validate(z.object({
   scheduleId: z.string().uuid(),
   reliefTeacherId: z.string().uuid(),
+  date: isoDate.optional(),
   reason: z.string().max(300).optional()
 })), timetableController.assignRelief);
 router.post('/relief/batch-assign', requirePermission('EDIT_TIMETABLE'), validate(z.object({
   assignments: z.array(z.object({
     scheduleId: z.string().uuid(),
     reliefTeacherId: z.string().uuid(),
+    date: isoDate.optional(),
     reason: z.string().max(300).optional()
   })).min(1)
 })), timetableController.batchAssignRelief);
@@ -127,7 +137,7 @@ const masterResetSchema = z.object({
   wipeAvailability: z.boolean().optional(),
   wipeBellSchedules: z.boolean().optional(),
 });
-router.post('/master-reset', requirePermission('EDIT_TIMETABLE'), validate(masterResetSchema), timetableController.masterReset);
+router.post('/master-reset', requirePermission('EDIT_TIMETABLE'), leadershipOnly, validate(masterResetSchema), timetableController.masterReset);
 router.get('/plans/:planId/versions', requirePermission('ACCESS_TIMETABLE'), timetableController.listVersions);
 router.get('/versions/:versionId/entries', requirePermission('ACCESS_TIMETABLE'), timetableController.entries);
 router.put('/versions/:versionId/entries', requirePermission('EDIT_TIMETABLE'), validate(z.object({ entries: z.array(entrySchema) })), timetableController.replaceEntries);
@@ -145,13 +155,14 @@ router.post('/versions/:versionId/generate', requirePermission('EDIT_TIMETABLE')
   classIds: z.array(z.string().uuid()).optional(),
   days: z.array(day).min(1).optional(),
   maxDailyLessons: z.number().int().min(1).max(20).optional(),
+  maxTeacherDailyLessons: z.number().int().min(1).max(20).optional(),
   randomSeed: z.number().int().optional()
 })), timetableController.generate);
 router.post('/versions/:versionId/reset', requirePermission('EDIT_TIMETABLE'), timetableController.resetVersion);
 router.post('/versions/:versionId/publish', requirePermission('EDIT_TIMETABLE'), timetableController.publish);
 router.get('/versions/:versionId/override-count', requirePermission('ACCESS_TIMETABLE'), timetableController.overrideCount);
 router.get('/versions/:versionId/gap-analysis', requirePermission('ACCESS_TIMETABLE'), timetableController.gapAnalysis);
-router.post('/reset-live', requirePermission('EDIT_TIMETABLE'), validate(z.object({
+router.post('/reset-live', requirePermission('EDIT_TIMETABLE'), leadershipOnly, validate(z.object({
   academicYear: z.number().int().min(2020).max(2100),
   term: z.nativeEnum(Term)
 })), timetableController.resetLive);
@@ -165,6 +176,8 @@ router.post('/change-requests/:requestId/reject', requirePermission('EDIT_TIMETA
 
 // Calendar Milestones & Planner Integration
 router.get('/calendar-milestones', requirePermission('ACCESS_TIMETABLE'), timetableController.calendarMilestones);
-router.get('/effective-schedule', requirePermission('ACCESS_TIMETABLE'), timetableController.effectiveSchedule);
+// Open to any signed-in user: the controller returns lessons to timetable roles
+// only, and calendar milestones to students and parents.
+router.get('/effective-schedule', timetableController.effectiveSchedule);
 
 export default router;

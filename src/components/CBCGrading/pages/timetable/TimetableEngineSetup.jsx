@@ -640,7 +640,7 @@ const TimetableEngineSetup = ({ open, onClose, teachers = [], learningAreas = []
   const [classList, setClassList] = useState(classes);
   const [section, setSection] = useState('overview');
   const [isFullScreen, setIsFullScreen] = useState(false);
-  const [bell, setBell] = useState({ name: 'Standard', startTime: '08:00', duration: 40, count: 9, isDefault: true });
+  const [bell, setBell] = useState({ name: 'Standard', startTime: '08:20', duration: 40, count: 8, breaks: SCHEDULE_PRESETS.find(p => p.label === 'Junior School')?.breaks, isDefault: true });
   const [room, setRoom] = useState({ name: '', code: '', type: 'CLASSROOM', capacity: 40 });
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedClassIds, setSelectedClassIds] = useState([]);
@@ -1201,7 +1201,7 @@ const TimetableEngineSetup = ({ open, onClose, teachers = [], learningAreas = []
     setGeneratingVersion(versionId);
     setGeneration(null);
     try {
-      const response = await api.timetable.generate(versionId, { maxDailyLessons: 9 });
+      const response = await api.timetable.generate(versionId);
       const result = response.data || response;
       setGeneration(result);
       if (result.stats?.hardConflicts) showError(`Generated with ${result.stats.hardConflicts} hard conflict(s)`);
@@ -1796,20 +1796,20 @@ const TimetableEngineSetup = ({ open, onClose, teachers = [], learningAreas = []
                   <div className="grid lg:grid-cols-[360px_1fr] gap-5">
                   {/* Create form */}
                   <form className="bg-white border border-gray-200 rounded-xl p-5 space-y-4"
-                    onSubmit={e => { e.preventDefault(); submit('bell', () => api.timetable.createBellSchedule({ name: bell.name, isDefault: bell.isDefault, periods: { create: buildPeriods(bell.startTime, Number(bell.duration), Number(bell.count)) } })); }}>
+                    onSubmit={e => { e.preventDefault(); submit('bell', () => api.timetable.createBellSchedule({ name: bell.name, isDefault: bell.isDefault, periods: { create: buildPeriods(bell.startTime, Number(bell.duration), Number(bell.count), bell.breaks) } })); }}>
                     <h3 className="font-semibold text-gray-900">Create bell schedule</h3>
                     
                     {/* Quick Presets */}
                     <div>
                       <label className={labelClass}>Quick Presets by School Level</label>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
                         {SCHEDULE_PRESETS.map(p => {
                           const isMatch = Number(bell.duration) === p.duration && Number(bell.count) === p.count;
                           return (
                             <button
                               key={p.label}
                               type="button"
-                              onClick={() => setBell(prev => ({ ...prev, name: p.name, duration: p.duration, count: p.count, startTime: p.startTime }))}
+                              onClick={() => setBell(prev => ({ ...prev, name: p.name, duration: p.duration, count: p.count, startTime: p.startTime, breaks: p.breaks }))}
                               className={`p-2 rounded-lg border text-left transition-all ${
                                 isMatch
                                   ? 'border-indigo-600 bg-indigo-50/80 text-indigo-900 ring-1 ring-indigo-400 font-semibold'
@@ -1828,7 +1828,7 @@ const TimetableEngineSetup = ({ open, onClose, teachers = [], learningAreas = []
                     <div className="grid grid-cols-3 gap-3">
                       <div><label className={labelClass}>Starts</label><input type="time" className={fieldClass} value={bell.startTime} onChange={e => setBell({ ...bell, startTime: e.target.value })} /></div>
                       <div><label className={labelClass}>Minutes/period</label><input type="number" min="20" className={fieldClass} value={bell.duration} onChange={e => setBell({ ...bell, duration: e.target.value })} /></div>
-                      <div><label className={labelClass}>No. of periods</label><input type="number" min="1" max="20" className={fieldClass} value={bell.count} onChange={e => setBell({ ...bell, count: e.target.value })} /></div>
+                      <div><label className={labelClass}>Lessons per day</label><input type="number" min="1" max="20" className={fieldClass} value={bell.count} onChange={e => setBell({ ...bell, count: e.target.value })} /></div>
                     </div>
                     <label className="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={bell.isDefault} onChange={e => setBell({ ...bell, isDefault: e.target.checked })} /> Make default</label>
                     <p className="text-[11px] text-gray-400">All periods are created as lessons. Click the pencil icon on any period chip below to customize duration with cascade shift or toggle it as a break.</p>
