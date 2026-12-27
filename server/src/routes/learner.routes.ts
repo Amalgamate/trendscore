@@ -11,7 +11,10 @@ import { asyncHandler } from '../utils/async.util';
 import { validate } from '../middleware/validation.middleware';
 import { rateLimit } from '../middleware/enhanced-rateLimit.middleware';
 import { getNextAdmissionNumberPreview } from '../services/admissionNumber.service';
+import prisma from '../config/database';
 import { createLearnerPayloadSchema, updateLearnerPayloadSchema } from '../contracts/learnerPayload.contract';
+import { sendLearnerCredentials } from '../services/learnerCredentials.service';
+import { getInstitutionType } from '../utils/institutionNormalizer';
 
 const router = Router();
 const learnerController = new LearnerController();
@@ -25,10 +28,19 @@ router.use(authenticate);
 router.get('/next-admission-number',
   authenticate,
   rateLimit({ windowMs: 60_000, maxRequests: 100 }),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const year = new Date().getFullYear();
-    const preview = await getNextAdmissionNumberPreview('MC', year);
-    res.json({ success: true, data: { nextAdmissionNumber: preview || '1000' } });
+    const requestedStream = typeof req.query.stream === 'string' ? req.query.stream.trim() : '';
+    let branchCode = requestedStream;
+    if (!branchCode) {
+      const defaultStream = await prisma.stream.findFirst({
+        where: { active: true, archived: false, isDefault: true },
+        select: { name: true },
+      });
+      branchCode = defaultStream?.name || 'A';
+    }
+    const preview = await getNextAdmissionNumberPreview(branchCode, year);
+    res.json({ success: true, data: { nextAdmissionNumber: preview || '' } });
   })
 );
 
@@ -92,6 +104,7 @@ router.get('/graduates',
 
 router.post('/:id/restore',
   requirePermission('EDIT_LEARNER'),
+  ResourceAccessControl.canAccessLearner(),
   rateLimit({ windowMs: 60_000, maxRequests: 20 }),
   auditLog('RESTORE_LEARNER'),
   asyncHandler(learnerController.restoreArchivedLearner.bind(learnerController))
@@ -99,6 +112,7 @@ router.post('/:id/restore',
 
 router.post('/:id/reinstate',
   requirePermission('EDIT_LEARNER'),
+  ResourceAccessControl.canAccessLearner(),
   rateLimit({ windowMs: 60_000, maxRequests: 20 }),
   auditLog('REINSTATE_LEARNER'),
   asyncHandler(learnerController.reinstateDeclinedApplication.bind(learnerController))
@@ -136,6 +150,21 @@ router.patch('/:id/parent-update',
   express.json({ limit: '10mb' }),
   auditLog('PARENT_UPDATE_LEARNER_PROFILE'),
   asyncHandler(learnerController.parentUpdateLearner.bind(learnerController))
+);
+
+router.post('/send-credentials',
+  requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']),
+  rateLimit({ windowMs: 60_000, maxRequests: 30 }),
+  auditLog('SEND_LEARNER_CREDENTIALS'),
+  asyncHandler(async (req, res) => {
+    const learnerIds = Array.isArray(req.body?.learnerIds) ? req.body.learnerIds.map(String) : [];
+    if (!learnerIds.length || learnerIds.length > 25) {
+      res.status(400).json({ success: false, message: 'Send between 1 and 25 learners at a time.' });
+      return;
+    }
+    const data = await sendLearnerCredentials(learnerIds, getInstitutionType(req));
+    res.json({ success: true, data });
+  })
 );
 
 router.post('/bulk-delete',

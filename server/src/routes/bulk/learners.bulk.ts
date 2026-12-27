@@ -17,6 +17,7 @@ import { ensureStudentAccountForLearner } from '../../services/studentAccount.se
 import { generateAdmissionNumber, generateAdmissionNumberFrom, getNextAdmissionNumberPreview } from '../../services/admissionNumber.service';
 import { parentService } from '../../services/parent.service';
 import { buildLearnerNameParts } from '../../utils/learnerName.util';
+import { getInstitutionType, CanonicalInstitutionType } from '../../utils/institutionNormalizer';
 
 const router = Router();
 
@@ -250,14 +251,9 @@ async function generateBulkAdmissionNumber(stream: string, academicYear: number,
     return await generateAdmissionNumber(stream || 'A', academicYear);
   } catch (error: any) {
     // Bulk imports must still work when school settings are in manual mode.
-    // Use a deterministic fallback and check uniqueness before returning.
-    let seq = startFrom ? startFrom - 1 : await prisma.learner.count();
-    while (true) {
-      seq += 1;
-      const candidate = `ADM-${academicYear}-${String(seq).padStart(4, '0')}`;
-      const exists = await prisma.learner.findUnique({ where: { admissionNumber: candidate } });
-      if (!exists) return candidate;
-    }
+    // generateAdmissionNumberFrom ignores the mode but keeps the configured
+    // format (digits only unless the school has set something else).
+    return generateAdmissionNumberFrom(startFrom || 1, stream || 'A', academicYear);
   }
 }
 
@@ -266,39 +262,38 @@ async function generateBulkAdmissionNumber(stream: string, academicYear: number,
  * Handles variants like "Play Group", "PLAY GROUP", "Playgroup", "PLAYGROUP",
  * "Grade 1", "GRADE 1", "GRADE_1", "1", "PP1", "PP2", etc.
  */
-function resolveGrade(raw: string): string {
-  // Strip all spaces and underscores, uppercase — gives a canonical token
-  const normalised = raw.toUpperCase().replace(/[\s_]+/g, '');
+export function resolveGrade(raw: string): string {
+  // Strip spaces, underscores, and hyphens, uppercase — gives a canonical token
+  const normalised = String(raw || '').toUpperCase().replace(/[\s_-]+/g, '');
 
   const gradeMap: { [key: string]: string } = {
-    // Playgroup — all spacing variants collapse to PLAYGROUP
+    // Playgroup
     'PLAYGROUP': 'PLAYGROUP',
     'PLAYGRP':   'PLAYGROUP',
     'PG':        'PLAYGROUP',
     // Pre-primary
     'PP1': 'PP1',
     'PP2': 'PP2',
-    // Grade 1–9 (with or without the word GRADE)
+    // Primary & Junior Secondary (Grade 1–9)
     'GRADE1': 'GRADE_1', 'GRADE2': 'GRADE_2', 'GRADE3': 'GRADE_3',
     'GRADE4': 'GRADE_4', 'GRADE5': 'GRADE_5', 'GRADE6': 'GRADE_6',
     'GRADE7': 'GRADE_7', 'GRADE8': 'GRADE_8', 'GRADE9': 'GRADE_9',
-    'GRADE_1': 'GRADE_1', 'GRADE_2': 'GRADE_2', 'GRADE_3': 'GRADE_3',
-    'GRADE_4': 'GRADE_4', 'GRADE_5': 'GRADE_5', 'GRADE_6': 'GRADE_6',
-    'GRADE_7': 'GRADE_7', 'GRADE_8': 'GRADE_8', 'GRADE_9': 'GRADE_9',
     'G1': 'GRADE_1', 'G2': 'GRADE_2', 'G3': 'GRADE_3',
     'G4': 'GRADE_4', 'G5': 'GRADE_5', 'G6': 'GRADE_6',
     'G7': 'GRADE_7', 'G8': 'GRADE_8', 'G9': 'GRADE_9',
     'JSS1': 'GRADE_7', 'JSS2': 'GRADE_8', 'JSS3': 'GRADE_9',
-    '1': 'GRADE_1', '2': 'GRADE_2', '3': 'GRADE_3', '4': 'GRADE_4',
-    '5': 'GRADE_5', '6': 'GRADE_6', '7': 'GRADE_7', '8': 'GRADE_8',
-    '9': 'GRADE_9',
+    '1': 'GRADE_1', '2': 'GRADE_2', '3': 'GRADE_3',
+    '4': 'GRADE_4', '5': 'GRADE_5', '6': 'GRADE_6',
+    '7': 'GRADE_7', '8': 'GRADE_8', '9': 'GRADE_9',
+    // Senior Secondary (Grade 10–12 & Form 1–4)
+    'GRADE10': 'GRADE_10', 'GRADE11': 'GRADE_11', 'GRADE12': 'GRADE_12',
+    'G10': 'GRADE_10', 'G11': 'GRADE_11', 'G12': 'GRADE_12',
+    '10': 'GRADE_10', '11': 'GRADE_11', '12': 'GRADE_12',
+    'FORM1': 'FORM_1', 'FORM2': 'FORM_2', 'FORM3': 'FORM_3', 'FORM4': 'FORM_4',
+    'F1': 'FORM_1', 'F2': 'FORM_2', 'F3': 'FORM_3', 'F4': 'FORM_4',
   };
 
   if (gradeMap[normalised]) return gradeMap[normalised];
-
-  // Fuzzy fallback: find first key contained in the normalised string
-  const match = Object.keys(gradeMap).find(k => normalised.includes(k));
-  if (match) return gradeMap[match];
 
   throw new ApiError(422, `Class "${raw}" is not recognised. Use a configured grade from the import template.`);
 }
@@ -317,6 +312,31 @@ async function enrollLearnerInClass(learnerId: string, classId: string) {
 
 function normalizeIdentityPart(value: any): string {
   return normalizeCellValue(value).toUpperCase().replace(/\s+/g, ' ');
+}
+
+// Blank means "not provided" (never a made-up default); unreadable is an error.
+function resolveUploadGender(value: any): 'MALE' | 'FEMALE' | 'OTHER' | undefined {
+  const raw = normalizeCellValue(value).toUpperCase();
+  if (!raw) return undefined;
+  if (raw.startsWith('F')) return 'FEMALE';
+  if (raw.startsWith('M')) return 'MALE';
+  if (raw.startsWith('O')) return 'OTHER';
+  throw new ApiError(422, `Gender "${value}" is not recognised. Use Male, Female or Other.`);
+}
+
+function resolveUploadDob(value: any): Date | undefined {
+  if (!normalizeCellValue(value)) return undefined;
+  const parsed = parseUploadDate(value, new Date(Number.NaN));
+  if (Number.isNaN(parsed.getTime()) || parsed > new Date()) {
+    throw new ApiError(422, `Date of Birth "${value}" is not a valid date. Use DD/MM/YYYY.`);
+  }
+  return parsed;
+}
+
+/** Used only when there is no date of birth: 1 January of the implied year. */
+function estimateDobFromAge(value: any): Date | undefined {
+  const age = Number.parseInt(normalizeCellValue(value), 10);
+  return age > 0 && age < 40 ? new Date(new Date().getFullYear() - age, 0, 1) : undefined;
 }
 
 function sameLearnerName(
@@ -348,7 +368,8 @@ type LearnerImportValidationResult = {
  * dry-run /preview endpoint so the two can never drift apart.
  */
 async function runLearnerImportValidation(
-  uploadedFiles: Express.Multer.File[]
+  uploadedFiles: Express.Multer.File[],
+  institutionType: CanonicalInstitutionType = 'PRIMARY_CBC'
 ): Promise<LearnerImportValidationResult> {
   const results: any[] = [];
   const errors: any[] = [];
@@ -388,7 +409,7 @@ async function runLearnerImportValidation(
   const defaultStream = schoolStreams.find((stream) => stream.isDefault)?.name;
   const streamByName = new Map(schoolStreams.map((stream) => [stream.name.trim().toUpperCase(), stream.name]));
   const configuredClasses = await prisma.class.findMany({
-    where: { active: true, archived: false },
+    where: { active: true, archived: false, institutionType },
     select: { id: true, grade: true, stream: true, academicYear: true },
   });
   const classByGradeStreamYear = new Map(
@@ -492,6 +513,15 @@ async function runLearnerImportValidation(
         throw new ApiError(422, 'A learner with the same name and grade already exists. Add Admission Number or ULI to confirm the intended record.');
       }
 
+      const gender = resolveUploadGender(validated['Gender']);
+      const dob = resolveUploadDob(validated['Date of Birth']) || estimateDobFromAge(validated['Age']);
+      if (!existingMatch && !gender) {
+        throw new ApiError(422, 'Gender is required for a new learner.');
+      }
+      if (!existingMatch && !dob) {
+        throw new ApiError(422, 'Date of Birth (or Age) is required for a new learner.');
+      }
+
       if (identityKey) seenImportIdentities.set(identityKey, row.line);
       seenImportNames.set(nameKey, row.line);
       if (!providedAdmNo) missingAdmissionNumbers += 1;
@@ -518,6 +548,13 @@ async function runLearnerImportValidation(
   return { blocked: null, importRows, skippedRows, results, errors, missingAdmissionNumbers, sampleAcademicYear };
 }
 
+const requireBulkImportAdmin = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (!hasAnyRole(req.user as any, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'])) {
+    return res.status(403).json({ error: 'Only school administrators can import learners.' });
+  }
+  return next();
+};
+
 /**
  * POST /api/bulk/learners/preview
  * Dry-run: parses and validates the file(s) exactly like /upload, but writes
@@ -526,9 +563,10 @@ async function runLearnerImportValidation(
  */
 router.post(
   '/preview',
-  upload.fields([{ name: 'files', maxCount: 20 }, { name: 'file', maxCount: 1 }]),
   authenticate,
+  requireBulkImportAdmin,
   rateLimit({ windowMs: 60_000, maxRequests: 20 }),
+  upload.fields([{ name: 'files', maxCount: 20 }, { name: 'file', maxCount: 1 }]),
   async (req: AuthRequest, res: Response) => {
     try {
       if (!hasAnyRole(req.user as any, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'])) {
@@ -539,7 +577,8 @@ router.post(
         return res.status(400).json({ error: 'No file uploaded' });
       }
 
-      const validation = await runLearnerImportValidation(uploadedFiles);
+      const institutionType = getInstitutionType(req);
+      const validation = await runLearnerImportValidation(uploadedFiles, institutionType);
       if (validation.blocked) {
         return res.status(validation.blocked.status).json(validation.blocked.body);
       }
@@ -578,9 +617,10 @@ router.post(
  */
 router.post(
   '/upload',
-  upload.fields([{ name: 'files', maxCount: 20 }, { name: 'file', maxCount: 1 }]),
   authenticate,
+  requireBulkImportAdmin,
   rateLimit({ windowMs: 60_000, maxRequests: 10 }),
+  upload.fields([{ name: 'files', maxCount: 20 }, { name: 'file', maxCount: 1 }]),
   auditLog('BULK_UPLOAD_LEARNERS'),
   async (req: AuthRequest, res: Response) => {
   try {
@@ -592,7 +632,8 @@ router.post(
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const validation = await runLearnerImportValidation(uploadedFiles);
+    const institutionType = getInstitutionType(req);
+    const validation = await runLearnerImportValidation(uploadedFiles, institutionType);
     if (validation.blocked) {
       return res.status(validation.blocked.status).json(validation.blocked.body);
     }
@@ -636,21 +677,16 @@ router.post(
         const { rawName, firstName, middleName, lastName } = buildLearnerNameParts(csvData);
         const birthEntryNumber = normalizeCellValue(csvData['Birth Entry Number'] || csvData['ULI']);
 
-        // Date of birth: compute from Age if exact DOB is absent.
-        let dob = parseUploadDate(csvData['DOB'] || csvData['Date of Birth'], new Date(2015, 0, 1));
-        const rawAge = normalizeCellValue(csvData['Age']);
-        if ((!csvData['DOB'] && !csvData['Date of Birth']) && rawAge) {
-          const ageNum = Number.parseInt(rawAge, 10);
-          if (!Number.isNaN(ageNum) && ageNum > 0 && ageNum < 40) {
-            dob = new Date(new Date().getFullYear() - ageNum, 0, 1);
-          }
-        }
+        // Date of birth: estimate from Age only if no date of birth is given.
+        const exactDob = resolveUploadDob(csvData['Date of Birth']);
+        const estimatedDob = exactDob ? undefined : estimateDobFromAge(csvData['Age']);
 
         let parentId: string | undefined;
         const fatherName = normalizeCellValue(csvData['Father Name']);
         const motherName = normalizeCellValue(csvData['Mother Name']);
         const guardianName = normalizeCellValue(csvData['Guardian Name']);
-        const parentName = guardianName || fatherName || motherName || csvData['Parent/Guardian'] || csvData['Parent Name'] || (lastName ? `${lastName} Family` : 'Parent');
+        const explicitGuardianName = guardianName || normalizeCellValue(csvData['Parent/Guardian']) || normalizeCellValue(csvData['Parent Name']);
+        const parentName = explicitGuardianName || fatherName || motherName || (lastName ? `${lastName} Family` : 'Parent');
         let parentPhone = csvData['Guardian Phone'] || csvData['Father Phone'] || csvData['Mother Phone'] || csvData['Phone 1'] || csvData['Parent Phone'] ? String(csvData['Guardian Phone'] || csvData['Father Phone'] || csvData['Mother Phone'] || csvData['Phone 1'] || csvData['Parent Phone']).trim() : null;
         if (parentPhone) {
           const digitsOnly = parentPhone.replace(/\D/g, '');
@@ -670,19 +706,16 @@ router.post(
 
         const admissionDate = parseUploadDate(csvData['Reg Date'], new Date());
 
-        let gender: any = 'MALE';
-        const rawGender = (csvData['Gender'] || '').toUpperCase().trim();
-        if (rawGender.startsWith('F')) gender = 'FEMALE';
-        else if (rawGender.startsWith('M')) gender = 'MALE';
-        else if (rawGender.startsWith('O')) gender = 'OTHER';
+        const gender = resolveUploadGender(csvData['Gender']);
+        const transport = normalizeCellValue(csvData['Transport Student']);
 
-        // Check if learner already exists by admission number OR UPI/ULI
+        // Check if learner already exists by admission number OR UPI/ULI (never silently update archived learners)
         let existing = providedAdmNo
-          ? await prisma.learner.findUnique({ where: { admissionNumber: providedAdmNo } })
+          ? await prisma.learner.findFirst({ where: { admissionNumber: providedAdmNo, archived: false } })
           : null;
 
         if (!existing && birthEntryNumber) {
-          existing = await prisma.learner.findUnique({ where: { upiNumber: birthEntryNumber } });
+          existing = await prisma.learner.findFirst({ where: { upiNumber: birthEntryNumber, archived: false } });
         }
 
         const admNo = providedAdmNo || existing?.admissionNumber || await generateBulkAdmissionNumber(streamCode || 'A', academicYear, admissionNumberStart);
@@ -701,30 +734,32 @@ router.post(
               middleName,
               lastName,
               grade,
+              institutionType: existing.institutionType || institutionType,
               stream: streamCode || existing.stream,
               gender: gender,
-              dateOfBirth: dob,
+              // An age-based estimate never replaces a date already on file.
+              dateOfBirth: exactDob,
               upiNumber: birthEntryNumber || existing.upiNumber || undefined,
               nationality: normalizeCellValue(csvData['Nationality']) || existing.nationality || undefined,
               religion: normalizeCellValue(csvData['Religion']) || existing.religion || undefined,
-              isTransportStudent: /^(Y|YES|TRUE|1)$/i.test(normalizeCellValue(csvData['Transport Student'])),
+              isTransportStudent: transport ? /^(Y|YES|TRUE|1)$/i.test(transport) : undefined,
               fatherName: fatherName || existing.fatherName || undefined,
               fatherPhone: normalizeCellValue(csvData['Father Phone']) || existing.fatherPhone || undefined,
               motherName: motherName || existing.motherName || undefined,
               motherPhone: normalizeCellValue(csvData['Mother Phone']) || existing.motherPhone || undefined,
               parentId: parentId || existing.parentId,
-              guardianName: guardianName || parentName || existing.guardianName,
+              guardianName: explicitGuardianName || existing.guardianName || undefined,
               guardianPhone: parentPhone || existing.guardianPhone,
               guardianRelation: normalizeCellValue(csvData['Guardian Relationship'] || csvData['Relationship']) || existing.guardianRelation || undefined,
             }
           });
 
-          if (parentPhone && parentName) {
+          if (parentPhone && (explicitGuardianName || existing.guardianName)) {
             await parentService.syncPrimaryParentForLearner({
               learnerId: updatedLearner.id,
               admissionNumber: updatedLearner.admissionNumber,
               phone: parentPhone,
-              name: parentName,
+              name: explicitGuardianName || existing.guardianName!,
               relationship: csvData['Relationship'] || 'Guardian',
             });
           }
@@ -742,6 +777,8 @@ router.post(
           if (studentAccount.created) studentAccountsCreated += 1;
           updated.push({ line: item.line, sourceFile: item.sourceFile, id: existing.id, admNo: updatedLearner.admissionNumber, name: rawName });
         } else {
+          const dob = exactDob || estimatedDob;
+          if (!dob || !gender) throw new Error('Date of Birth and Gender are required for a new learner.');
           const learner = await prisma.learner.create({
             data: {
               admissionNumber: admNo,
@@ -751,6 +788,7 @@ router.post(
               dateOfBirth: dob,
               gender: gender,
               grade,
+              institutionType,
               stream: streamCode,
               status: 'ACTIVE',
               admissionDate,
@@ -929,17 +967,28 @@ router.get(
   auditLog('BULK_EXPORT_LEARNERS'),
   async (req: AuthRequest, res: Response) => {
   try {
+    if (!hasAnyRole(req.user as any, ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'])) {
+      return res.status(403).json({ error: 'Only school administrators can export learners.' });
+    }
     const { grade, status } = req.query;
 
-    const where: any = {};
+    const where: any = { archived: false };
     if (grade) where.grade = grade;
     if (status) where.status = status;
 
     const learners = await prisma.learner.findMany({
       where,
+      include: {
+        enrollments: {
+          where: { active: true, archived: false },
+          select: { class: { select: { academicYear: true } } },
+          take: 1,
+        },
+      },
       orderBy: [{ grade: 'asc' }, { admissionNumber: 'asc' }]
     });
 
+    const fallbackYear = new Date().getFullYear();
     const csvData = learners.map((learner, index) => ({
       'S/No': index + 1,
       'Admission Number': learner.admissionNumber,
@@ -948,6 +997,7 @@ router.get(
       'Last Name': learner.lastName,
       'Grade': learner.grade.replace('_', ' '),
       'Stream': learner.stream || '',
+      'Academic Year': learner.enrollments?.[0]?.class?.academicYear || fallbackYear,
       'Gender': learner.gender,
       'Date of Birth': learner.dateOfBirth ? new Date(learner.dateOfBirth).toLocaleDateString('en-GB') : '',
       'Age': '',

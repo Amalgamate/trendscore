@@ -8,6 +8,7 @@ import { ApiError } from '../utils/error.util';
 import { AuthRequest } from '../middleware/permissions.middleware';
 import { LearnerStatus, Gender } from '@prisma/client';
 import { getInstitutionType } from '../utils/institutionNormalizer';
+import { hasAnyRole } from '../utils/roleNormalizer';
 import { generateAdmissionNumber } from '../services/admissionNumber.service';
 import { feeService } from '../services/fee.service';
 import { SmsService } from '../services/sms.service';
@@ -17,8 +18,9 @@ import { PARENT_CREDENTIALS } from '../services/parent.service';
 import type { ParentAccountCredentials, ParentWithCredentials } from '../services/parent.service';
 import { parentAccessService } from '../services/parent-access.service';
 import { assertLearnerRecordAccess, assertTeacherClassAccess, getStudentLearnerIds, getTeacherLearnerScope } from '../services/learner-record-access.service';
-import { ensureStudentAccountForLearner } from '../services/studentAccount.service';
+import { ensureStudentAccountForLearner, disableStudentAccountsForLearners } from '../services/studentAccount.service';
 import { retireInactiveLearnerInvoices } from '../services/inactiveBalance.service';
+import { ensureLearnerClassEnrollment, learnerLifecycleService } from '../services/learnerLifecycle.service';
 import { auditService } from '../services/audit.service';
 import { buildPromotionReadiness } from '../services/promotionReadiness.service';
 import { v2 as cloudinary } from 'cloudinary';
@@ -27,6 +29,14 @@ import { PRODUCT_STORAGE_PREFIX } from '../config/productIdentity';
 import logger from '../utils/logger';
 const SKIP_PARENT_PORTAL_NOTIFICATIONS = process.env.SKIP_PARENT_PORTAL_NOTIFICATIONS === 'true' || process.env.NODE_ENV === 'test';
 const SECONDARY_GRADE_CODES = ['GRADE10', 'GRADE11', 'GRADE12', 'GRADE_10', 'GRADE_11', 'GRADE_12', 'FORM_1', 'FORM_2', 'FORM_3'] as const;
+const SCHOLARSHIP_AUTHORITY_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'ACCOUNTANT'] as const;
+const GUARDIAN_CONTACT_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'DEPUTY_HEAD_TEACHER', 'HEAD_OF_CURRICULUM', 'RECEPTIONIST'] as const;
+
+const canManageScholarships = (user: any): boolean =>
+  hasAnyRole(user, [...SCHOLARSHIP_AUTHORITY_ROLES]);
+
+const canViewGuardianContact = (user: any): boolean =>
+  hasAnyRole(user, [...GUARDIAN_CONTACT_ROLES]);
 
 const learnerSummarySelect = {
   id: true,
@@ -90,54 +100,6 @@ type PortalCredentialsPayload = {
   loginId: string | null;
   tempPassword: string;
   delivery: { delivered: boolean; channel: 'SMS' | 'EMAIL' | null; destination: string | null } | null;
-};
-
-const ensureLearnerClassEnrollment = async (learner: {
-  id: string;
-  grade: string;
-  stream?: string | null;
-  institutionType: 'PRIMARY_CBC' | 'SECONDARY' | 'TERTIARY';
-}) => {
-  const classCandidates = await prisma.class.findMany({
-    where: {
-      grade: learner.grade,
-      institutionType: learner.institutionType,
-      active: true,
-      archived: false,
-    },
-    select: { id: true, stream: true },
-    orderBy: [{ academicYear: 'desc' }, { updatedAt: 'desc' }],
-  });
-  const targetClass = classCandidates.find((item) => item.stream === learner.stream);
-  if (!targetClass) {
-    logger.warn('[learner enrollment] No active class matches learner grade', {
-      learnerId: learner.id,
-      grade: learner.grade,
-      stream: learner.stream,
-    });
-    return;
-  }
-
-  await prisma.$transaction([
-    prisma.classEnrollment.updateMany({
-      where: {
-        learnerId: learner.id,
-        active: true,
-        classId: { not: targetClass.id },
-      },
-      data: { active: false },
-    }),
-    prisma.classEnrollment.upsert({
-      where: {
-        classId_learnerId: {
-          classId: targetClass.id,
-          learnerId: learner.id,
-        },
-      },
-      update: { active: true, archived: false, archivedAt: null, archivedBy: null },
-      create: { classId: targetClass.id, learnerId: learner.id, active: true },
-    }),
-  ]);
 };
 
 /**
@@ -379,6 +341,9 @@ export class LearnerController {
     const skip = (Number(page) - 1) * Number(limit);
 
     const whereClause: any = { archived: true, institutionType };
+    if (req.user!.role === 'TEACHER') {
+      whereClause.AND = [await getTeacherLearnerScope(req.user!.userId)];
+    }
     if (search) {
       whereClause.OR = [
         { firstName:       { contains: search as string, mode: 'insensitive' } },
@@ -388,6 +353,7 @@ export class LearnerController {
       ];
     }
 
+    const includeGuardianContact = canViewGuardianContact(req.user);
     const [learners, total] = await Promise.all([
       prisma.learner.findMany({
         where: whereClause,
@@ -397,8 +363,10 @@ export class LearnerController {
           photoUrl: true, gender: true, admissionDate: true,
           exitDate: true, exitReason: true,
           archivedAt: true, archivedBy: true, createdAt: true,
-          guardianName: true, guardianPhone: true,
-          primaryContactName: true, primaryContactPhone: true,
+          ...(includeGuardianContact ? {
+            guardianName: true, guardianPhone: true,
+            primaryContactName: true, primaryContactPhone: true,
+          } : {}),
         },
         orderBy: [{ archivedAt: 'desc' }, { lastName: 'asc' }],
         skip, take: Number(limit),
@@ -435,6 +403,9 @@ export class LearnerController {
       status: 'GRADUATED',
       institutionType,
     };
+    if (req.user!.role === 'TEACHER') {
+      whereClause.AND = [await getTeacherLearnerScope(req.user!.userId)];
+    }
 
     if (search) {
       whereClause.OR = [
@@ -445,6 +416,7 @@ export class LearnerController {
       ];
     }
 
+    const includeGuardianContact = canViewGuardianContact(req.user);
     // Fetch the whole graduated population once — it is small (one cohort per
     // year) and we need it in full to build the cohort rail and the counts.
     const allGraduates = await prisma.learner.findMany({
@@ -454,8 +426,10 @@ export class LearnerController {
         admissionNumber: true, grade: true, stream: true, status: true,
         photoUrl: true, gender: true, admissionDate: true, dateOfBirth: true,
         exitDate: true, exitReason: true, graduationYear: true,
-        guardianName: true, guardianPhone: true, guardianEmail: true,
-        primaryContactName: true, primaryContactPhone: true,
+        ...(includeGuardianContact ? {
+          guardianName: true, guardianPhone: true, guardianEmail: true,
+          primaryContactName: true, primaryContactPhone: true,
+        } : {}),
         createdAt: true,
       },
       orderBy: [{ graduationYear: 'desc' }, { lastName: 'asc' }, { firstName: 'asc' }],
@@ -510,11 +484,15 @@ export class LearnerController {
       institutionType,
       enrollments: { none: { active: true, archived: false } },
     };
+    if (req.user!.role === 'TEACHER') {
+      whereClause.AND = [...(whereClause.AND || []), await getTeacherLearnerScope(req.user!.userId)];
+    }
     if (grade && String(grade).toLowerCase() !== 'all') {
       whereClause.grade = { equals: String(grade).trim(), mode: 'insensitive' };
     }
     if (search) {
       whereClause.AND = [
+        ...(whereClause.AND || []),
         {
           OR: [
             { firstName:       { contains: search as string, mode: 'insensitive' } },
@@ -526,6 +504,7 @@ export class LearnerController {
       ];
     }
 
+    const includeGuardianContact = canViewGuardianContact(req.user);
     const [learners, total] = await Promise.all([
       prisma.learner.findMany({
         where: whereClause,
@@ -533,8 +512,10 @@ export class LearnerController {
           id: true, firstName: true, lastName: true, middleName: true,
           admissionNumber: true, grade: true, stream: true, status: true,
           photoUrl: true, gender: true, admissionDate: true,
-          guardianName: true, guardianPhone: true,
-          primaryContactName: true, primaryContactPhone: true,
+          ...(includeGuardianContact ? {
+            guardianName: true, guardianPhone: true,
+            primaryContactName: true, primaryContactPhone: true,
+          } : {}),
         },
         orderBy: [{ grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
         skip, take: Number(limit),
@@ -569,8 +550,12 @@ export class LearnerController {
       status: { in: ['SUSPENDED', 'DROPPED_OUT'] },
       NOT: { exitReason: null },
     };
+    if (req.user!.role === 'TEACHER') {
+      whereClause.AND = [...(whereClause.AND || []), await getTeacherLearnerScope(req.user!.userId)];
+    }
     if (search) {
       whereClause.AND = [
+        ...(whereClause.AND || []),
         {
           OR: [
             { firstName:       { contains: search as string, mode: 'insensitive' } },
@@ -583,6 +568,7 @@ export class LearnerController {
       ];
     }
 
+    const includeGuardianContact = canViewGuardianContact(req.user);
     const [learners, total] = await Promise.all([
       prisma.learner.findMany({
         where: whereClause,
@@ -591,8 +577,10 @@ export class LearnerController {
           admissionNumber: true, grade: true, stream: true, status: true,
           photoUrl: true, gender: true, admissionDate: true,
           exitDate: true, exitReason: true,
-          guardianName: true, guardianPhone: true,
-          primaryContactName: true, primaryContactPhone: true,
+          ...(includeGuardianContact ? {
+            guardianName: true, guardianPhone: true,
+            primaryContactName: true, primaryContactPhone: true,
+          } : {}),
           createdAt: true,
         },
         orderBy: [{ updatedAt: 'desc' }],
@@ -614,35 +602,11 @@ export class LearnerController {
   async restoreArchivedLearner(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const institutionType = getInstitutionType(req);
-
-    const learner = await prisma.learner.findFirst({ where: { id, institutionType } });
-    if (!learner) throw new ApiError(404, 'Learner not found');
-    if (!learner.archived) throw new ApiError(400, 'Learner is not archived');
-
-    const restored = await prisma.learner.update({
-      where: { id },
-      data: {
-        archived: false,
-        archivedAt: null,
-        archivedBy: null,
-        status: 'ACTIVE',
-        exitDate: null,
-        exitReason: null,
-        updatedBy: req.user!.userId,
-      },
+    const restored = await learnerLifecycleService.restoreLearner({
+      learnerId: id,
+      institutionType,
+      actorId: req.user!.userId,
     });
-
-    await auditService.logChange({
-      userId: req.user!.userId,
-      action: 'UPDATE',
-      entityType: 'Learner',
-      entityId: id,
-      field: 'archived',
-      oldValue: 'true',
-      newValue: 'false',
-      reason: 'Restored from archive',
-    }).catch(() => undefined);
-
     res.json({ success: true, message: 'Learner restored to the active register', data: restored });
   }
 
@@ -657,35 +621,11 @@ export class LearnerController {
   async reinstateDeclinedApplication(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const institutionType = getInstitutionType(req);
-
-    const learner = await prisma.learner.findFirst({ where: { id, institutionType } });
-    if (!learner) throw new ApiError(404, 'Learner not found');
-    if (learner.archived) throw new ApiError(400, 'Archived learners must be restored before they can be reinstated');
-    if (!['SUSPENDED', 'DROPPED_OUT'].includes(learner.status)) {
-      throw new ApiError(400, 'Only declined or on-hold applications can be reinstated');
-    }
-
-    const reinstated = await prisma.learner.update({
-      where: { id },
-      data: {
-        status: 'ACTIVE',
-        exitDate: null,
-        exitReason: null,
-        updatedBy: req.user!.userId,
-      },
+    const reinstated = await learnerLifecycleService.reinstateApplication({
+      learnerId: id,
+      institutionType,
+      actorId: req.user!.userId,
     });
-
-    await auditService.logChange({
-      userId: req.user!.userId,
-      action: 'UPDATE',
-      entityType: 'Learner',
-      entityId: id,
-      field: 'status',
-      oldValue: learner.status,
-      newValue: 'ACTIVE',
-      reason: 'Declined application reinstated',
-    }).catch(() => undefined);
-
     res.json({ success: true, message: 'Application reinstated on the active register', data: reinstated });
   }
 
@@ -735,8 +675,18 @@ export class LearnerController {
       religion, nationality, specialNeeds, isTransportStudent, photo, fatherName, fatherPhone, fatherEmail, fatherDeceased,
       motherName, motherPhone, motherEmail, motherDeceased, guardianRelation,
       primaryContactType, primaryContactName, primaryContactPhone, primaryContactEmail,
-      generateInvoice, isScholarshipStudent, scholarshipType, scholarshipAmount,
+      generateInvoice, isScholarshipStudent, scholarshipType, scholarshipAmount, upiNumber,
     } = req.body;
+    const birthEntryNumber = String(upiNumber || '').trim() || undefined;
+
+    const scholarshipSelected = isScholarshipStudent === true || isScholarshipStudent === 'true';
+    const hasScholarshipInput =
+      scholarshipSelected ||
+      (scholarshipType !== undefined && scholarshipType !== null && String(scholarshipType).trim() !== '') ||
+      (scholarshipAmount !== undefined && scholarshipAmount !== null && String(scholarshipAmount).trim() !== '');
+    if (hasScholarshipInput && !canManageScholarships(req.user)) {
+      throw new ApiError(403, 'Only school administrators or accountants can set scholarship fields').withCode('ROLE_FORBIDDEN');
+    }
 
     const defaultStream = await prisma.stream.findFirst({
       where: { active: true, archived: false, isDefault: true },
@@ -784,6 +734,13 @@ export class LearnerController {
       );
     }
 
+    if (birthEntryNumber) {
+      const sameBirthEntry = await prisma.learner.findUnique({ where: { upiNumber: birthEntryNumber } });
+      if (sameBirthEntry) {
+        throw new ApiError(409, `Birth Entry Number ${birthEntryNumber} already belongs to admission number ${sameBirthEntry.admissionNumber}.`);
+      }
+    }
+
     try {
       // ── Automatic Parent Account Registration ────────────────────────────────
       // Credentials for a newly created parent account are captured here and
@@ -822,7 +779,6 @@ export class LearnerController {
         }
       }
 
-      const scholarshipSelected = isScholarshipStudent === true || isScholarshipStudent === 'true';
       const normalizedScholarshipType = scholarshipSelected
         ? (scholarshipType === 'PARTIAL' ? 'PARTIAL' : 'FULL')
         : null;
@@ -832,6 +788,7 @@ export class LearnerController {
 
       const buildLearnerCreateData = (admNo: string, includeScholarshipFields: boolean) => ({
         admissionNumber: admNo, firstName, lastName, middleName,
+        upiNumber: birthEntryNumber,
         dateOfBirth: new Date(dateOfBirth), gender: gender as Gender, grade: String(grade) as any,
         institutionType,
         stream: resolvedStream, guardianName, guardianPhone, guardianEmail,
@@ -899,6 +856,19 @@ export class LearnerController {
         } else {
           throw createErr;
         }
+      }
+
+      if (req.body.ageOverrideReason) {
+        await auditService.logChange({
+          userId: currentUserId,
+          action: 'UPDATE',
+          entityType: 'Learner',
+          entityId: learner.id,
+          field: 'ageRequirement',
+          oldValue: 'minimum age not met',
+          newValue: 'overridden',
+          reason: String(req.body.ageOverrideReason),
+        }).catch((auditError) => logger.error('Failed to record age override:', auditError));
       }
 
       if (primaryContactType && primaryContactPhone && primaryContactName) {
@@ -1033,6 +1003,30 @@ export class LearnerController {
       }
 
       // ── Non-parent update flow continues below ──
+      if (!canManageScholarships(req.user)) {
+        const nextScholarshipSelected = req.body.isScholarshipStudent !== undefined
+          ? (req.body.isScholarshipStudent === true || req.body.isScholarshipStudent === 'true')
+          : undefined;
+        const nextScholarshipType = req.body.scholarshipType !== undefined
+          ? (req.body.scholarshipType === '' || req.body.scholarshipType === null ? null : String(req.body.scholarshipType))
+          : undefined;
+        const nextScholarshipAmount = req.body.scholarshipAmount !== undefined
+          ? (req.body.scholarshipAmount === '' || req.body.scholarshipAmount === null ? null : Number(req.body.scholarshipAmount))
+          : undefined;
+
+        const prevSelected = Boolean((learner as any).isScholarshipStudent);
+        const prevType = (learner as any).scholarshipType ?? null;
+        const prevAmount = (learner as any).scholarshipAmount != null ? Number((learner as any).scholarshipAmount) : null;
+
+        const scholarshipChanged =
+          (nextScholarshipSelected !== undefined && nextScholarshipSelected !== prevSelected) ||
+          (nextScholarshipType !== undefined && nextScholarshipType !== prevType) ||
+          (nextScholarshipAmount !== undefined && nextScholarshipAmount !== prevAmount);
+
+        if (scholarshipChanged) {
+          throw new ApiError(403, 'Only school administrators or accountants can modify scholarship fields').withCode('ROLE_FORBIDDEN');
+        }
+      }
 
       const allowedFields = [
         'firstName', 'lastName', 'middleName',
@@ -1206,31 +1200,35 @@ export class LearnerController {
         );
       }
 
-      // Keep student portal account in sync (and backfill if missing).
+      // Keep student portal account in sync (or disable if learner is no longer ACTIVE).
       try {
-        await ensureStudentAccountForLearner({
-          learnerId: updated.id,
-          admissionNumber: updated.admissionNumber,
-          firstName: updated.firstName,
-          lastName: updated.lastName,
-          middleName: updated.middleName || null,
-          phone: null,
-          deliveryChannels: {
-            parentPhone: updated.parent?.phone ?? updated.primaryContactPhone ?? null,
-            guardianPhone:
-              updated.guardianPhone ??
-              updated.fatherPhone ??
-              updated.motherPhone ??
-              null,
-            parentEmail:
-              updated.parent?.email ??
-              updated.primaryContactEmail ??
-              updated.guardianEmail ??
-              updated.fatherEmail ??
-              updated.motherEmail ??
-              null,
-          },
-        });
+        if (updated.archived || updated.status !== 'ACTIVE') {
+          await disableStudentAccountsForLearners([updated.id]);
+        } else {
+          await ensureStudentAccountForLearner({
+            learnerId: updated.id,
+            admissionNumber: updated.admissionNumber,
+            firstName: updated.firstName,
+            lastName: updated.lastName,
+            middleName: updated.middleName || null,
+            phone: null,
+            deliveryChannels: {
+              parentPhone: updated.parent?.phone ?? updated.primaryContactPhone ?? null,
+              guardianPhone:
+                updated.guardianPhone ??
+                updated.fatherPhone ??
+                updated.motherPhone ??
+                null,
+              parentEmail:
+                updated.parent?.email ??
+                updated.primaryContactEmail ??
+                updated.guardianEmail ??
+                updated.fatherEmail ??
+                updated.motherEmail ??
+                null,
+            },
+          });
+        }
       } catch (userError) {
         logger.error('Failed to sync student system user:', userError);
       }
@@ -1248,6 +1246,7 @@ export class LearnerController {
   async deleteLearner(req: AuthRequest, res: Response) {
     const { id } = req.params;
     const { permanent = false } = req.query;
+    await disableStudentAccountsForLearners([id]);
     if (permanent === 'true' && req.user!.role === 'SUPER_ADMIN') {
       await prisma.learner.delete({ where: { id } });
       return res.json({ success: true, message: 'Permanently deleted' });
@@ -1264,6 +1263,7 @@ export class LearnerController {
     if (!Array.isArray(ids) || ids.length === 0) {
       throw new ApiError(400, 'Array of learner IDs is required');
     }
+    await disableStudentAccountsForLearners(ids);
     const isSuperAdmin = req.user!.role === 'SUPER_ADMIN';
     if (permanent && isSuperAdmin) {
       const result = await prisma.learner.deleteMany({ where: { id: { in: ids } } });
@@ -1629,6 +1629,10 @@ export class LearnerController {
       return;
     }
 
+    if (result.preview.destination.grade === 'GRADUATED') {
+      await disableStudentAccountsForLearners(result.preview.placements.map((placement: any) => placement.id));
+    }
+
     res.json({
       success: true,
       message: result.preview.destination.grade === 'GRADUATED'
@@ -1654,56 +1658,24 @@ export class LearnerController {
    */
   async bulkMoveStream(req: AuthRequest, res: Response) {
     const { learnerIds, targetStream } = req.body;
-    if (!Array.isArray(learnerIds) || learnerIds.length === 0) {
-      throw new ApiError(400, 'Array of learner IDs is required');
-    }
-    const stream = String(targetStream || '').trim();
-    if (!stream) {
-      throw new ApiError(400, 'Target stream is required');
-    }
-
-    const configuredStream = await prisma.stream.findFirst({
-      where: { name: stream, active: true, archived: false },
-      select: { id: true },
+    const isTeacher = req.user!.role === 'TEACHER';
+    const teacherScope = isTeacher ? await getTeacherLearnerScope(req.user!.userId) : undefined;
+    const result = await learnerLifecycleService.moveStream({
+      learnerIds,
+      targetStream,
+      actorId: req.user!.userId,
+      isTeacher,
+      teacherScope,
     });
-    if (!configuredStream) {
-      throw new ApiError(400, `Stream "${stream}" is not an active configured stream.`);
-    }
-
-    const learners = await prisma.learner.findMany({
-      where: { id: { in: learnerIds } },
-      select: { id: true, firstName: true, lastName: true, grade: true, stream: true, institutionType: true },
-    });
-
-    const moved: string[] = [];
-    const alreadyInStream: string[] = [];
-    const noMatchingClass: Array<{ id: string; name: string; grade: string }> = [];
-
-    for (const learner of learners) {
-      if (String(learner.stream || '').trim() === stream) {
-        alreadyInStream.push(learner.id);
-        continue;
-      }
-      const targetClass = await prisma.class.findFirst({
-        where: { grade: learner.grade, stream, institutionType: learner.institutionType, active: true, archived: false },
-        select: { id: true },
-      });
-      if (!targetClass) {
-        noMatchingClass.push({ id: learner.id, name: `${learner.firstName} ${learner.lastName}`, grade: learner.grade });
-        continue;
-      }
-      const updated = await prisma.learner.update({
-        where: { id: learner.id },
-        data: { stream, updatedBy: req.user!.userId },
-      });
-      await ensureLearnerClassEnrollment(updated);
-      moved.push(learner.id);
-    }
 
     res.json({
       success: true,
-      message: `Moved ${moved.length} of ${learners.length} learner(s) to Stream ${stream}.`,
-      data: { moved: moved.length, alreadyInStream: alreadyInStream.length, noMatchingClass },
+      message: `Moved ${result.moved} of ${result.total} learner(s) to Stream ${String(targetStream || '').trim()}.`,
+      data: {
+        moved: result.moved,
+        alreadyInStream: result.alreadyInStream,
+        noMatchingClass: result.noMatchingClass,
+      },
     });
   }
 
