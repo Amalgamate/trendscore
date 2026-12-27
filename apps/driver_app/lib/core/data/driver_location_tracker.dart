@@ -41,7 +41,9 @@ class DriverLocationTracker {
     _tripId = tripId;
     final settings = AndroidSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 20,
+      // Zero so a bus waiting in traffic or at a stop keeps reporting;
+      // intervalDuration already limits how often fixes arrive.
+      distanceFilter: 0,
       intervalDuration: const Duration(seconds: 10),
       foregroundNotificationConfig: const ForegroundNotificationConfig(
         notificationTitle: 'Driver trip in progress',
