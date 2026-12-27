@@ -38,8 +38,9 @@ Note: plain `vitest run` (no `include`) also sweeps `server/**/*.test.ts` and
    (`20261223120000_digits_only_admission_numbers` is already idempotent.)
 2. **`apps/admin_app/.gradle-cache` is not gitignored** (9,317 files). Add it to
    `apps/admin_app/.gitignore` (and root ignore if desired) before adding `apps/admin_app`.
-3. **Stray file** `server/tests/routes/fees.bulk.balances.test.ts.removed` — a copy
-   of the deleted test. Delete it or gitignore; do not commit as-is.
+3. ~~**Stray file** `server/tests/routes/fees.bulk.balances.test.ts.removed`~~ — resolved:
+   the test was deleted outright (commit `65c39f05`) and swept into the #291 squash;
+   no `.removed` copy remains in the tree.
 4. **Nav regression** — remove the trailing comma after `} */,` in
    `src/components/CBCGrading/hooks/useNavigation.js` (or replace with a proper
    comment block that leaves no `undefined` entry).
@@ -113,7 +114,7 @@ Should be split into its own PR, not bundled with finance fixes.
 1. Fix `useNavigation.js` trailing comma → run the two nav tests (expect pass).
 2. Add `IF NOT EXISTS` to `add_relief_covers` migration; run `check-migration-drift.sh`
    against a scratch DB (needs `DATABASE_URL`/`DIRECT_URL`).
-3. Delete `fees.bulk.balances.test.ts.removed` (or gitignore it).
+3. ~~Delete `fees.bulk.balances.test.ts.removed`~~ → deleted with the obsolete test (`65c39f05`).
 4. Add `.gradle-cache/` to `apps/admin_app/.gitignore`.
 5. Run backend jest with official config (`NODE_OPTIONS=--max-old-space-size=4096`)
    and `npx tsc --noEmit`, `npm run lint`; run frontend tests for the changed files.
