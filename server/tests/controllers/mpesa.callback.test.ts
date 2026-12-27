@@ -23,6 +23,7 @@ jest.mock('../../src/services/finance-access.service', () => ({ assertCanAccessI
 jest.mock('../../src/utils/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 
 import { handleCallback, handleC2bConfirmation } from '../../src/controllers/mpesa.controller';
+import { mpesaService } from '../../src/services/mpesa.service';
 import { accountingService } from '../../src/services/accounting.service';
 import messageService from '../../src/services/message.service';
 import { admissionMatchService } from '../../src/services/admission-match.service';
@@ -79,7 +80,24 @@ describe('Daraja STK callback validation', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true });
   });
 
+  it('posts nothing when Safaricom does not confirm the callback', async () => {
+    (mpesaService.queryStatus as any).mockResolvedValue({ state: 'PENDING' });
+    const res = response();
+    await handleCallback({ body: { Body: { stkCallback: {
+      CheckoutRequestID: 'checkout-5',
+      ResultCode: 0,
+      CallbackMetadata: { Item: [
+        { Name: 'Amount', Value: 500 },
+        { Name: 'MpesaReceiptNumber', Value: 'FORGED1' },
+      ] },
+    } } } } as any, res as any);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(mockPrisma.feePayment.create).not.toHaveBeenCalled();
+  });
+
   it('retries ledger posting for a duplicate receipt without sending a second SMS receipt', async () => {
+    (mpesaService.queryStatus as any).mockResolvedValue({ state: 'COMPLETE' });
     (mockPrisma.feePayment.create as any).mockRejectedValue({ code: 'P2002' });
     (mockPrisma.feePayment.findUnique as any).mockResolvedValue({
       id: 'payment-1', amount: 500, receiptNumber: 'MPESA-ABC123', paymentDate: new Date(),

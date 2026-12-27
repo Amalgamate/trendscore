@@ -43,21 +43,22 @@ class MpesaService {
         reason?: string;
         refundId?: string;
         commandId?: string;
-    }): Promise<{ success: boolean; message?: string; conversationId?: string }> {
-        // Payroll payouts are reserved BEFORE Daraja is called. The reservation is a
-        // PENDING MpesaTransaction for the payroll record, so a replayed request, a
-        // double click or a crash between the Daraja call and the database write can
-        // never send the same salary twice.
+    }): Promise<{ success: boolean; message?: string; conversationId?: string; pending?: boolean }> {
+        // Salary and refund payouts are reserved BEFORE Daraja is called. The reservation
+        // is a PENDING MpesaTransaction, so a replayed request, a double click or a crash
+        // between the Daraja call and the database write can never send the same money
+        // twice. `pending: true` means money may already have moved: verify first.
         let reservationId: string | null = null;
-        if (params.payrollRecordId) {
-            const reservation = await this.reservePayrollPayout({
+        if (params.payrollRecordId || params.refundId) {
+            const reservation = await this.reservePayout({
                 payrollRecordId: params.payrollRecordId,
+                refundId: params.refundId,
                 amount: params.amount,
                 phoneNumber: params.phoneNumber,
                 staffId: params.staffId,
                 reason: params.reason,
             });
-            if (!reservation.ok) return { success: false, message: reservation.message };
+            if (!reservation.ok) return { success: false, pending: true, message: reservation.message };
             reservationId = reservation.id;
         }
 
@@ -94,7 +95,12 @@ class MpesaService {
                     // No answer from Daraja. The request may still have been accepted, so
                     // leave the reservation PENDING to block a blind retry. Finance staff
                     // must verify with Safaricom before paying again.
-                    logger.warn(`[MpesaPayout] No response from Daraja for payroll ${params.payrollRecordId}; reservation ${reservationId} left PENDING for manual verification`);
+                    logger.warn(`[MpesaPayout] No response from Daraja for ${params.payrollRecordId ? 'payroll ' + params.payrollRecordId : 'refund ' + params.refundId}; reservation ${reservationId} left PENDING for manual verification`);
+                    return {
+                        success: false,
+                        pending: true,
+                        message: 'M-Pesa did not confirm the payout. Verify with Safaricom before paying again.',
+                    };
                 }
             } catch (err: any) {
                 logger.error('[MpesaPayout] Failed to update payout reservation:', err?.message);
@@ -126,11 +132,12 @@ class MpesaService {
     }
 
     /**
-     * Reserve a payroll payout. Fails when the record already has a payout that is
-     * pending, completed or timed out; only a FAILED or CANCELLED payout can be retried.
+     * Reserve a salary or refund payout. Fails when it already has a payout that is
+     * pending or completed; only a FAILED or CANCELLED payout can be retried.
      */
-    private async reservePayrollPayout(params: {
-        payrollRecordId: string;
+    private async reservePayout(params: {
+        payrollRecordId?: string;
+        refundId?: string;
         amount: number;
         phoneNumber: string;
         staffId?: string;
@@ -141,8 +148,10 @@ class MpesaService {
                 const existing = await tx.mpesaTransaction.findFirst({
                     where: {
                         type: MpesaTransactionType.PAYOUT,
-                        payrollRecordId: params.payrollRecordId,
                         status: { notIn: ['FAILED', 'CANCELLED'] },
+                        ...(params.payrollRecordId
+                            ? { payrollRecordId: params.payrollRecordId }
+                            : { metadata: { path: ['refundId'], equals: params.refundId } }),
                     },
                     select: { id: true, status: true },
                 });
@@ -150,8 +159,8 @@ class MpesaService {
                     return {
                         ok: false as const,
                         message: existing.status === 'SUCCESS'
-                            ? 'This payroll record has already been paid through M-Pesa.'
-                            : 'A payout for this payroll record is already in progress or needs verification before it is retried.',
+                            ? 'This payout has already been paid through M-Pesa.'
+                            : 'A payout is already in progress or needs verification before it is retried.',
                     };
                 }
                 const created = await tx.mpesaTransaction.create({
@@ -162,7 +171,7 @@ class MpesaService {
                         status: 'PENDING',
                         staffId: params.staffId,
                         payrollRecordId: params.payrollRecordId,
-                        metadata: { reason: params.reason, reserved: true },
+                        metadata: { reason: params.reason, refundId: params.refundId, reserved: true },
                     },
                     select: { id: true },
                 });
@@ -171,7 +180,7 @@ class MpesaService {
         } catch (err: any) {
             // Serialization failure: a concurrent request is reserving the same record.
             if (err?.code === 'P2034') {
-                return { ok: false, message: 'A payout for this payroll record is already in progress.' };
+                return { ok: false, message: 'This payout is already in progress.' };
             }
             throw err;
         }
