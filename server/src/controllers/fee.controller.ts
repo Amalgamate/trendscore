@@ -38,6 +38,7 @@ import { assertCanViewFeeRecord } from '../services/finance-access.service';
 import { invalidateParentDashboardCache } from '../services/payment-resolver.service';
 import { listInactiveBalances } from '../services/inactiveBalance.service';
 import { assertMpesaCodeUnused } from '../services/mpesa-code.service';
+import { isOpeningBalancePlaceholder } from '../routes/bulk/fees.bulk';
 
 import logger from '../utils/logger';
 function normalizeEnumValue(value?: string): string | undefined {
@@ -493,7 +494,12 @@ export class FeeController {
 
   async getAllInvoices(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId, startDate, endDate, paymentMethod } = req.query;
-    const where: any = {};
+    // Active fee roll only — archived invoices (inactive-student balances and
+    // the balance importer's source-period history rows) are not part of the
+    // live fee list. Callers may opt in with includeArchived=true.
+    const where: any = {
+      archived: String(req.query.includeArchived || 'false').toLowerCase() === 'true' ? undefined : false,
+    };
 
 
 
@@ -697,7 +703,9 @@ export class FeeController {
    */
   async getInvoiceAggregates(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId, startDate, endDate, paymentMethod } = req.query;
-    const where: any = {};
+    // Same active fee roll as getAllInvoices: archived rows (inactive balances,
+    // opening-balance source history) are excluded from the totals row.
+    const where: any = { archived: false };
 
     if (status && status !== 'undefined' && status !== 'all' && status !== 'ALL') {
       where.status = status;
@@ -899,7 +907,9 @@ await assertCanViewFeeRecord(req, invoice);
 
     // A CANCELLED invoice must not block re-invoicing — the accountant explicitly
     // cancelled it so a fresh one should be allowed for the same period.
-    const existing = await prisma.feeInvoice.findFirst({
+    // An opening-balance placeholder (imported B/F only) is also not a billed
+    // invoice: it is converted in place into the real term invoice below.
+    const existingInvoices = await prisma.feeInvoice.findMany({
       where: {
         learnerId,
         feeStructureId,
@@ -907,9 +917,11 @@ await assertCanViewFeeRecord(req, invoice);
         academicYear: normalizedYear,
         archived: false,
         status: { not: 'CANCELLED' as PaymentStatus }
-      }
+      },
+      select: { id: true, invoiceNumber: true, totalAmount: true, carryForwardAmount: true, paidAmount: true, sponsorAmount: true }
     });
-    if (existing) throw new ApiError(400, 'An invoice for this period already exists for the student');
+    const blockingInvoice = existingInvoices.find((inv: any) => !isOpeningBalancePlaceholder(inv));
+    if (blockingInvoice) throw new ApiError(400, 'An invoice for this period already exists for the student');
 
     let invoice: any;
     let invoiceCreationError: any;
@@ -918,7 +930,7 @@ await assertCanViewFeeRecord(req, invoice);
       try {
         invoice = await prisma.$transaction(async (tx: any) => {
           await acquireInvoiceGenerationLock(tx, normalizedYear);
-          const activeInvoice = await tx.feeInvoice.findFirst({
+          const activeInvoices = await tx.feeInvoice.findMany({
             where: {
               learnerId,
               feeStructureId,
@@ -927,9 +939,61 @@ await assertCanViewFeeRecord(req, invoice);
               archived: false,
               status: { not: 'CANCELLED' as PaymentStatus },
             },
-            select: { id: true },
+            select: {
+              id: true,
+              invoiceNumber: true,
+              totalAmount: true,
+              carryForwardAmount: true,
+              paidAmount: true,
+              sponsorAmount: true,
+            },
           });
-          if (activeInvoice) throw new ApiError(400, 'An invoice for this period already exists for the student');
+          const placeholder = activeInvoices.find((inv: any) => isOpeningBalancePlaceholder(inv));
+          if (activeInvoices.some((inv: any) => !isOpeningBalancePlaceholder(inv))) {
+            throw new ApiError(400, 'An invoice for this period already exists for the student');
+          }
+
+          if (placeholder) {
+            // Convert the imported B/F placeholder in place into the real
+            // term invoice (term fee + the carried B/F it already holds).
+            const invoiceInclude = {
+              learner: true,
+              feeStructure: { include: { feeItems: { include: { feeType: true } } } } as any
+            };
+            const placeholderCarry = Math.max(0, Number(placeholder.carryForwardAmount || 0));
+            const conversionCalculation = placeholderCarry === carryForwardAmount
+              ? calculation
+              : await calculateLearnerInvoice({
+                  learner,
+                  feeStructure,
+                  term: normalizedTerm,
+                  academicYear: normalizedYear,
+                  includeTransport: shouldIncludeTransport,
+                  carryForwardAmount: placeholderCarry,
+                });
+            const updated = await tx.feeInvoice.update({
+              where: { id: placeholder.id },
+              data: {
+                totalAmount: conversionCalculation.totalAmount,
+                balance: conversionCalculation.totalAmount,
+                transportBilled: conversionCalculation.transportAmount,
+                transportBalance: conversionCalculation.transportAmount,
+                grossAmount: conversionCalculation.grossAmount,
+                adjustmentAmount: conversionCalculation.adjustmentAmount,
+                sponsorAmount: conversionCalculation.sponsorAmount,
+                sponsorBalance: conversionCalculation.sponsorAmount,
+                studentAmount: conversionCalculation.studentAmount,
+                carryForwardAmount: conversionCalculation.carryForwardAmount,
+                calculationSnapshot: conversionCalculation.calculationSnapshot,
+                feeConfigurationId: conversionCalculation.feeConfigurationId,
+                dueDate: new Date(dueDate),
+                status: conversionCalculation.totalAmount === 0 && conversionCalculation.sponsorAmount === 0 ? 'PAID' : 'PENDING',
+              },
+              include: invoiceInclude,
+            });
+            await accountingService.postFeeInvoiceToLedger(updated, tx);
+            return updated;
+          }
 
           const createdInvoice = await createInvoiceWithSafeNumber(
             tx,
@@ -2949,8 +3013,20 @@ await assertCanViewFeeRecord(req, invoice);
       if (!feeStructure) throw new ApiError(404, 'Fee structure not found');
     }
 
-    // Pre-fetch already-invoiced learners in one query
+    // Pre-fetch already-invoiced learners in one query. An opening-balance
+    // placeholder (imported B/F only — no term fee yet) does NOT count as
+    // invoiced: bulk invoicing converts that same row into the full term
+    // invoice instead of skipping the learner.
     const learnerIds = learners.map(l => l.id);
+    const periodInvoiceSelect = {
+      id: true,
+      learnerId: true,
+      invoiceNumber: true,
+      totalAmount: true,
+      carryForwardAmount: true,
+      paidAmount: true,
+      sponsorAmount: true,
+    };
     const alreadyInvoiced = await prisma.feeInvoice.findMany({
       where: {
         learnerId: { in: learnerIds },
@@ -2960,9 +3036,17 @@ await assertCanViewFeeRecord(req, invoice);
         status: { not: 'CANCELLED' as PaymentStatus },
         ...(normalizedScope === 'WHOLE_SCHOOL' ? {} : { feeStructureId })
       },
-      select: { learnerId: true }
+      select: periodInvoiceSelect
     });
-    const alreadyInvoicedSet = new Set(alreadyInvoiced.map(i => i.learnerId));
+    const placeholderByLearner = new Map<string, any>();
+    const alreadyInvoicedSet = new Set<string>();
+    for (const inv of alreadyInvoiced as any[]) {
+      if (isOpeningBalancePlaceholder(inv)) {
+        placeholderByLearner.set(inv.learnerId, inv);
+      } else {
+        alreadyInvoicedSet.add(inv.learnerId);
+      }
+    }
     const learnersToInvoice = learners.filter(l => !alreadyInvoicedSet.has(l.id));
 
     if (learnersToInvoice.length === 0) {
@@ -2993,6 +3077,11 @@ await assertCanViewFeeRecord(req, invoice);
         carryForwardByLearner.set(inv.learnerId, current + Number(inv.balance || 0));
       }
     }
+    // A learner already holding an imported B/F placeholder carries exactly the
+    // B/F that placeholder recorded — never a second sum of prior-term invoices.
+    for (const [learnerId, placeholder] of placeholderByLearner.entries()) {
+      carryForwardByLearner.set(learnerId, Math.max(0, Number(placeholder.carryForwardAmount || 0)));
+    }
 
     // Resolve amounts per learner so structure/transport are accurate for each record.
     const invoiceDrafts = await mapWithConcurrency(
@@ -3020,9 +3109,11 @@ await assertCanViewFeeRecord(req, invoice);
           carryForwardAmount,
         });
 
+        const placeholder = placeholderByLearner.get(learner.id);
         return {
           learner,
           feeStructureId: resolvedStructure.id,
+          placeholderId: placeholder?.id ?? null,
           calculation,
         };
       }
@@ -3050,17 +3141,73 @@ await assertCanViewFeeRecord(req, invoice);
               status: { not: 'CANCELLED' as PaymentStatus },
               ...(normalizedScope === 'WHOLE_SCHOOL' ? {} : { feeStructureId }),
             },
-            select: { learnerId: true },
+            select: {
+              id: true,
+              learnerId: true,
+              invoiceNumber: true,
+              totalAmount: true,
+              carryForwardAmount: true,
+              paidAmount: true,
+              sponsorAmount: true,
+            },
           });
-          const currentLearnerIds = new Set(currentInvoices.map((invoice: any) => invoice.learnerId));
-          const draftsToCreate = validDrafts.filter((draft) => !currentLearnerIds.has(draft.learner.id));
-          if (draftsToCreate.length === 0) return [];
+
+          // One active invoice per learner; prefer a genuine invoice over a
+          // placeholder when both exist.
+          const currentByLearner = new Map<string, any>();
+          for (const invoice of currentInvoices as any[]) {
+            if (!invoice?.learnerId) continue;
+            const existing = currentByLearner.get(invoice.learnerId);
+            if (!existing) {
+              currentByLearner.set(invoice.learnerId, invoice);
+            } else if (!isOpeningBalancePlaceholder(existing) && isOpeningBalancePlaceholder(invoice)) {
+              currentByLearner.set(invoice.learnerId, invoice);
+            }
+          }
+
+          const toCreate: any[] = [];
+          const toConvert: any[] = [];
+          for (const draft of validDrafts) {
+            const existing = currentByLearner.get(draft.learner.id);
+            if (!existing) {
+              toCreate.push(draft);
+            } else if (isOpeningBalancePlaceholder(existing)) {
+              // Convert the placeholder in place: term fee + its carried B/F.
+              toConvert.push({ draft, placeholder: existing });
+            }
+            // A genuine invoice keeps the learner skipped.
+          }
+          if (toCreate.length === 0 && toConvert.length === 0) return [];
 
           const invoices: any[] = [];
-          let nextSequence = await getMaxStandardInvoiceSequence(tx, normalizedYear) + 1;
+          let nextSequence = await getMaxStandardInvoiceSequence(tx, normalizedYear) + (toCreate.length > 0 ? 1 : 0);
 
-          for (let idx = 0; idx < draftsToCreate.length; idx++) {
-            const draft = draftsToCreate[idx];
+          for (const { draft, placeholder } of toConvert) {
+            const calculation = draft.calculation;
+            const status = calculation.totalAmount === 0 && calculation.sponsorAmount === 0 ? 'PAID' : 'PENDING';
+            const updated = await tx.feeInvoice.update({
+              where: { id: placeholder.id },
+              data: {
+                totalAmount: calculation.totalAmount,
+                balance: calculation.totalAmount,
+                transportBilled: calculation.transportAmount,
+                transportBalance: calculation.transportAmount,
+                grossAmount: calculation.grossAmount,
+                adjustmentAmount: calculation.adjustmentAmount,
+                sponsorAmount: calculation.sponsorAmount,
+                sponsorBalance: calculation.sponsorAmount,
+                studentAmount: calculation.studentAmount,
+                carryForwardAmount: calculation.carryForwardAmount,
+                calculationSnapshot: calculation.calculationSnapshot,
+                feeConfigurationId: calculation.feeConfigurationId,
+                status,
+              },
+            });
+            await accountingService.postFeeInvoiceToLedger(updated, tx);
+            invoices.push(updated);
+          }
+
+          for (const draft of toCreate) {
             const learner = draft.learner;
             const invoiceNumber = `INV-${normalizedYear}-${String(nextSequence).padStart(6, '0')}`;
             nextSequence++;
@@ -3268,7 +3415,9 @@ await assertCanViewFeeRecord(req, invoice);
 
   async exportInvoices(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId } = req.query;
-    const where: any = {};
+    // Same active fee roll as the reports it exports (Fee Reports → Export CSV):
+    // archived rows (inactive balances, opening-balance source history) are out.
+    const where: any = { archived: false };
 
     if (status)      where.status = status;
     if (term)        where.term = term;
