@@ -76,6 +76,60 @@ function TodayBoardingEvents({ learnerId }) {
 
 // ─── Child transport card ───────────────────────────────────────────────────
 
+function LiveBusMap({ learnerId }) {
+  const [run, setRun] = useState(null);
+  const [state, setState] = useState('loading');
+
+  useEffect(() => {
+    if (!learnerId) return undefined;
+    let active = true;
+    const poll = () => api.transport.getLearnerLiveLocation(learnerId)
+      .then(res => {
+        if (!active) return;
+        setRun(res?.data ?? null);
+        setState('ready');
+      })
+      // Don't leave an old position on screen as if it were current.
+      .catch(() => { if (active) setState('failed'); });
+    poll();
+    const timer = window.setInterval(poll, 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [learnerId]);
+
+  if (state === 'loading') return null;
+  if (state === 'failed') return <p className="text-[11px] text-gray-500 text-center">Live location is unavailable right now.</p>;
+  if (!run) return <p className="text-[11px] text-gray-500 text-center">The bus is not on a trip right now.</p>;
+
+  const { location } = run;
+  let mapSrc = null;
+  let status = 'Waiting for GPS';
+  if (location) {
+    const lat = Number(location.latitude);
+    const lon = Number(location.longitude);
+    const padLon = 0.008 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    const bbox = [lon - padLon, lat - 0.008, lon + padLon, lat + 0.008].join(',');
+    mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat},${lon}`;
+    const age = location.ageSeconds < 60 ? `${location.ageSeconds}s` : `${Math.floor(location.ageSeconds / 60)} min`;
+    status = location.status === 'LIVE' ? 'Live' : `Last seen ${age} ago`;
+  }
+
+  return (
+    <div className="border border-gray-200 rounded-xl overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <p className="text-xs font-bold text-gray-900">
+          {run.direction === 'OUTBOUND' ? 'Morning trip' : 'Afternoon trip'} in progress
+        </p>
+        <p className={`text-[11px] font-semibold ${location?.status === 'LIVE' ? 'text-emerald-700' : 'text-amber-700'}`}>
+          {status}
+        </p>
+      </div>
+      {mapSrc && (
+        <iframe title="Bus location" src={mapSrc} className="h-56 w-full border-0" referrerPolicy="no-referrer" />
+      )}
+    </div>
+  );
+}
+
 function ChildTransportCard({ child }) {
   const assignment = child.transport;
   const route = assignment?.route;
@@ -170,6 +224,8 @@ function ChildTransportCard({ child }) {
                 )}
               </div>
             )}
+
+            <LiveBusMap learnerId={child.id} />
 
             {/* Today's bus journey from Presence Platform */}
             <TodayBoardingEvents learnerId={child.id} />

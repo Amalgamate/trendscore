@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import api from '../../../../services/api';
 import { useNotifications } from '../../hooks/useNotifications';
+import useAcademicPeriod from '../../hooks/useAcademicPeriod';
+import { getDynamicAcademicYears } from '../../utils/academicYear';
 import { KpiCard } from '../../../../design-system/components';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -83,11 +85,14 @@ const TransportReports = () => {
     const [sortDir, setSortDir] = useState('asc');
     const { showError }         = useNotifications();
     const rosterRef             = useRef(null);
+    // Same period as the Transport Fee Manager, so the totals agree.
+    const { term, academicYear, setTerm, setAcademicYear } = useAcademicPeriod();
+    const years = getDynamicAcademicYears({ minPast: 4, minFuture: 6, extraYears: [academicYear], order: 'desc' });
 
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await api.transport.getReports();
+            const res = await api.transport.getReports({ term, academicYear });
             if (res.success) setData(res.data);
             else showError('Failed to load transport reports');
         } catch {
@@ -95,7 +100,7 @@ const TransportReports = () => {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [term, academicYear]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -106,7 +111,7 @@ const TransportReports = () => {
         !q ||
         r.name.toLowerCase().includes(q) ||
         r.admissionNumber.toLowerCase().includes(q) ||
-        r.routeName.toLowerCase().includes(q) ||
+        (r.routeName || 'Unassigned').toLowerCase().includes(q) ||
         (r.grade || '').toLowerCase().includes(q)
     );
 
@@ -117,7 +122,7 @@ const TransportReports = () => {
 
     const sorted = [...filtered].sort((a, b) => {
         const v = sortBy === 'name'  ? a.name.localeCompare(b.name)
-                : sortBy === 'route' ? a.routeName.localeCompare(b.routeName)
+                : sortBy === 'route' ? (a.routeName || 'Unassigned').localeCompare(b.routeName || 'Unassigned')
                 : a.grade.localeCompare(b.grade) || a.name.localeCompare(b.name);
         return sortDir === 'asc' ? v : -v;
     });
@@ -158,13 +163,33 @@ const TransportReports = () => {
                         Fleet utilisation, route capacity and billing overview
                     </p>
                 </div>
-                <button
-                    onClick={load}
-                    className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50 transition"
-                >
-                    <RefreshCw size={15} />
-                    Refresh
-                </button>
+                <div className="flex items-center gap-2">
+                    <select
+                        aria-label="Term"
+                        value={term}
+                        onChange={e => setTerm(e.target.value)}
+                        className="px-3 py-2 text-sm font-medium text-gray-700 border border-gray-200 rounded-xl"
+                    >
+                        <option value="TERM_1">Term 1</option>
+                        <option value="TERM_2">Term 2</option>
+                        <option value="TERM_3">Term 3</option>
+                    </select>
+                    <select
+                        aria-label="Academic year"
+                        value={academicYear}
+                        onChange={e => setAcademicYear(Number(e.target.value))}
+                        className="px-3 py-2 text-sm font-medium text-gray-700 border border-gray-200 rounded-xl"
+                    >
+                        {years.map(year => <option key={year} value={year}>{year}</option>)}
+                    </select>
+                    <button
+                        onClick={load}
+                        className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50 transition"
+                    >
+                        <RefreshCw size={15} />
+                        Refresh
+                    </button>
+                </div>
             </div>
 
             {/* KPIs */}
@@ -388,7 +413,7 @@ const TransportReports = () => {
                                         </td>
                                         <td className="px-5 py-3">
                                             <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg">
-                                                {s.routeName}
+                                                {s.routeName || 'Unassigned'}
                                             </span>
                                         </td>
                                         <td className="px-5 py-3">

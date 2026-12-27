@@ -1,5 +1,5 @@
 import React from 'react';
-import { ASSESSMENT_STATUS_CODES, CBE_GRADE_LEGEND } from '../../../utils/cbeGrading';
+import { CBE_GRADE_LEGEND } from '../../../utils/cbeGrading';
 import PathwayPredictionPage from './PathwayPredictionPage';
 import { PRODUCT_DISPLAY_NAME } from '../../../config/productIdentity';
 
@@ -79,7 +79,8 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                     </div>
                 </div>
 
-                {/* 3. PERFORMANCE TABLE */}
+                {/* I will come back to that later.
+                3. PERFORMANCE TABLE
                 <div className="mb-6 flex-grow flex flex-col border border-gray-900 rounded-sm overflow-hidden shadow-md bg-white">
                     <table className="w-full text-left border-collapse">
                         <thead>
@@ -150,7 +151,7 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                     </div>
                 </div>
 
-                {/* 4. PERFORMANCE SUMMARY & KEY */}
+                4. PERFORMANCE SUMMARY & KEY
                 <div className="grid grid-cols-2 gap-6 mb-6">
                     <div className="bg-gray-50 border border-gray-200 rounded p-4">
                         <h4 className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-3 border-b pb-1">Teacher's General Remarks</h4>
@@ -168,8 +169,9 @@ const TermlyReportTemplate = ({ reportData, id = "termly-report-content" }) => {
                         </div>
                     </div>
                 </div>
+            */}
 
-                {/* 5. CORPORATE FOOTER */}
+            {/* 5. CORPORATE FOOTER */}
                 <div className="mt-auto border-t-2 pt-6" style={{ borderColor: brandColor }}>
                     <div className="grid grid-cols-3 gap-10 mb-4">
                         <div className="text-center">

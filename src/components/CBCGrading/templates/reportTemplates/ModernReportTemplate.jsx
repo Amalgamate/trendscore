@@ -97,7 +97,8 @@ const ModernReportTemplate = ({ reportData, id = 'termly-report-content' }) => {
                         </span>
                     </div>
 
-                    {/* PERFORMANCE CARDS TABLE */}
+                    {/* I will come back to that later.
+                    PERFORMANCE CARDS TABLE
                     <div className="rounded-xl border border-gray-200 overflow-hidden shadow-sm mb-4">
                         <table className="w-full text-left border-collapse">
                             <thead>
@@ -194,6 +195,7 @@ const ModernReportTemplate = ({ reportData, id = 'termly-report-content' }) => {
                 </div>
             </div>
 
+                    */}
             {/* PAGE 2: QUALITATIVE ASSESSMENT */}
             <div className="pdf-report-page bg-white text-gray-900 font-sans p-10 mx-auto shadow-sm print:shadow-none mb-4 print:mb-0 flex flex-col" style={pageStyle}>
                 <h3 className="text-lg font-bold uppercase tracking-tight mb-6 pb-2 border-b-2" style={{ color: brandColor, borderColor: brandColor }}>
