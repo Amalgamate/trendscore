@@ -217,6 +217,31 @@ function buildOpeningInvoiceNumber(admNo: string, term: Term, academicYear: numb
   return `OB-${academicYear}-${term.replace('TERM_', 'T')}-${safeAdm}`;
 }
 
+/** Only B/F-only placeholders are safe to collapse; anything with a term fee stays. */
+export function isOpeningBalancePlaceholder(invoice: {
+  invoiceNumber?: string | null;
+  totalAmount?: unknown;
+  carryForwardAmount?: unknown;
+  paidAmount?: unknown;
+  studentAmount?: unknown;
+  grossAmount?: unknown;
+  sponsorAmount?: unknown;
+  transportBilled?: unknown;
+}): boolean {
+  const number = String(invoice?.invoiceNumber || '');
+  const paid = Number(invoice?.paidAmount || 0);
+  if (paid !== 0) return false;
+  if (number.startsWith('OB-')) return true;
+  // A genuine invoice always carries amount data. Rows selected without amounts
+  // (partial selects, mocks) are treated as real invoices, never as placeholders.
+  const hasAmountData = invoice?.totalAmount !== undefined && invoice?.carryForwardAmount !== undefined;
+  if (!hasAmountData) return false;
+  const total = Number(invoice?.totalAmount || 0);
+  const carried = Number(invoice?.carryForwardAmount || 0);
+  // Inactive-balance carry-forward invoices: billed == carried-forward only.
+  return carried > 0 && Math.abs(total - carried) < 0.01 && Number(invoice?.sponsorAmount || 0) === 0;
+}
+
 // ─── Endpoints ──────────────────────────────────────────────────────────────
 
 /**
@@ -286,7 +311,7 @@ router.post(
 
 /**
  * POST /api/bulk/fees/upload-balances
- * Import Opening Balances (Cumulative Billed/Paid/Balance)
+ * Import Opening Balances (Cumulative Billed/Paid/Balance).
  *
  * Body:
  *   academicYear, term      — the TARGET period (e.g. 2027 / TERM_1)
@@ -295,15 +320,21 @@ router.post(
  *   writeSourcePeriod       — "false" to skip writing the source-period history
  *   dryRun                  — "true" reports what would happen, writes nothing
  *
- * Why the source period matters: a school migrating off another system hands us
- * the closing balances from its last period (Term 3 2026) but is opening Term 1
- * 2027. Writing those figures straight into a 2027 TERM_1 invoice would either
- * collide with the real 2027 fee structure total or, if no structure exists yet,
- * fail every row. So the importer:
- *   1. writes the reported figures as the SOURCE-period invoice (history), and
- *   2. writes the TARGET-period invoice with the source balance carried forward
- *      as `carryForwardAmount`, which is exactly what the live invoice generator
- *      does when it opens a new term.
+ * The importer writes:
+ *   1. the reported figures as the SOURCE-period invoice (history), and
+ *   2. a TARGET-period OPENING-BALANCE PLACEHOLDER carrying only the closing
+ *      balance: totalAmount = balance = carryForwardAmount = carried balance.
+ *      The term's own fees are NOT billed here.
+ *
+ * Bulk invoicing (POST /api/fees/invoices/bulk) later finds this placeholder,
+ * prices the term fee through calculateLearnerInvoice and converts the same
+ * invoice row into term fee + carry-forward. Until then the placeholder shows
+ * as B/F only — which is exactly what the school expects while import runs
+ * ahead of the term's billing run.
+ *
+ * The source period must predate the target. A source inside the target year
+ * would write the same balance twice (once as source balance, once as
+ * carry-forward) — production once double-counted 110 learners, 568,050 KES.
  */
 router.post(
   '/upload-balances',
@@ -460,9 +491,6 @@ router.post(
       const loadStructures = async (t: Term, y: number) => {
         const found = await prisma.feeStructure.findMany({
           where: { grade: { in: distinctGrades as any }, term: t, academicYear: y, archived: false },
-          // feeItems are required: the target-period invoice is now built through
-          // calculateLearnerInvoice, which sums the structure's line items. Without
-          // them every invoice would compute a term fee of zero.
           include: { feeItems: { include: { feeType: true } } },
         });
         return new Map<string, { id: string; grade: any; name: string; feeItems: any[] }>(
@@ -642,55 +670,60 @@ router.post(
             }
           }
 
-          // 2. Target-period invoice: the term's own fees PLUS the opening
-          //    carry-forward.
+          // 2. Target-period OPENING-BALANCE PLACEHOLDER — B/F only.
           //
-          //    The reported "Billed" figure is the OLD system's cumulative
-          //    total, so writing it here would double-bill. What we write is the
-          //    balance the learner actually owes: this term's fee structure
-          //    total (resolved through the same calculateLearnerInvoice path the
-          //    live generator uses, so scholarships and adjustments apply) plus
-          //    the carried-forward balance.
+          //    This is deliberately not priced: totalAmount == balance ==
+          //    carryForwardAmount == the reported balance. The placeholder is
+          //    what the school sees as "Balance B/F" until its term billing
+          //    run (bulk invoicing) converts it into a real invoice at term
+          //    fee + carry-forward.
           //
-          //    Previously this wrote totalAmount = carriedBalance alone, on the
-          //    assumption that a separate invoice would bill the term fee later.
-          //    That invoice could never be created: fee.controller.createInvoice
-          //    rejects any learner who already holds a non-cancelled invoice for
-          //    the same learner+structure+term+year. Result: every imported
-          //    learner was billed only their B/F and never the term fee.
+          //    Writing term fee + B/F here (the earlier behaviour) auto-billed
+          //    every imported student the moment the import ran — even when the
+          //    school had not yet decided to bill that term.
           const carriedBalance = data.balance;
+          // Negative carried balances are stored so the next invoice reduces by
+          // the credit, but a placeholder only represents debt: clamp at 0.
+          const openingBalance = Math.max(0, Number(carriedBalance || 0));
           const existingTarget = targetInvoiceMap.get(learner.id);
 
-          const calculation = await calculateLearnerInvoice({
-            learner,
-            feeStructure: targetStructure,
-            term: targetTerm,
-            academicYear: yearInt,
-            includeTransport: Boolean((learner as any).isTransportStudent),
-            carryForwardAmount: carriedBalance,
-          });
-
-          const targetTotal = Number(calculation.totalAmount || 0);
-          const targetPaid = 0;
           const targetPayload = {
-            carryForwardAmount: carriedBalance,
-            grossAmount: calculation.grossAmount,
-            adjustmentAmount: calculation.adjustmentAmount,
-            sponsorAmount: calculation.sponsorAmount,
+            carryForwardAmount: openingBalance,
+            studentAmount: openingBalance,
+            grossAmount: openingBalance,
+            adjustmentAmount: 0,
+            sponsorAmount: 0,
             sponsorPaidAmount: 0,
-            sponsorBalance: calculation.sponsorAmount,
-            studentAmount: calculation.studentAmount,
-            transportBilled: calculation.transportAmount,
+            sponsorBalance: 0,
+            transportBilled: 0,
             transportPaid: 0,
-            transportBalance: calculation.transportAmount,
-            calculationSnapshot: calculation.calculationSnapshot,
-            feeConfigurationId: calculation.feeConfigurationId,
-            totalAmount: targetTotal,
-            balance: targetTotal,
-            status: invoiceStatusFor(targetTotal, targetPaid),
+            transportBalance: 0,
+            totalAmount: openingBalance,
+            balance: openingBalance,
+            // A B/F-only invoice with a balance is outstanding money, so it is
+            // PENDING — never PAID. Only a zero-balance row closes.
+            status: invoiceStatusFor(openingBalance, 0),
           };
 
           if (existingTarget) {
+            // Never overwrite a converted invoice (one that already carries a
+            // term fee) with a zero-amount placeholder. A genuine re-import
+            // only refreshes invoices that are still pure placeholders.
+            const existingRow = await prisma.feeInvoice.findUnique({
+              where: { id: existingTarget.id },
+              select: { id: true, invoiceNumber: true, totalAmount: true, paidAmount: true, carryForwardAmount: true },
+            });
+            if (existingRow && !isOpeningBalancePlaceholder(existingRow)) {
+              results.skipped++;
+              results.errors.push({
+                row: rowNumber,
+                admNo: data.admNo,
+                studentName: currentStudentName,
+                error: `Skipped: ${existingRow.invoiceNumber} already carries a term fee; the imported B/F was not applied over it`,
+              });
+              progress();
+              continue;
+            }
             await prisma.feeInvoice.update({ where: { id: existingTarget.id }, data: targetPayload });
             results.updated++;
           } else {

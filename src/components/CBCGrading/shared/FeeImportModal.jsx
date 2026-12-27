@@ -68,6 +68,7 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
   const resetResults = () => {
     setResults(null);
     setPreview(null);
+    setError('');
   };
 
   const handleCancelImport = () => {
@@ -377,8 +378,9 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                     The spreadsheet's Billed / Paid / Balance are recorded as{' '}
                     <span className="font-semibold">{TERM_LABELS[sourcePeriod.term]} {sourcePeriod.academicYear}</span> history,
                     and each learner's closing balance is carried into{' '}
-                    <span className="font-semibold">{TERM_LABELS[term]} {academicYear}</span> as an opening balance.
-                    {TERM_LABELS[term]} {academicYear} fees are then invoiced from the {academicYear} fee structure.
+                    <span className="font-semibold">{TERM_LABELS[term]} {academicYear}</span> as an opening balance (B/F only).
+                    Nothing is billed for {TERM_LABELS[term]} {academicYear} yet — the term fee is added when you run
+                    <span className="font-semibold"> Bulk Invoice</span>.
                   </p>
                 </div>
               )}
