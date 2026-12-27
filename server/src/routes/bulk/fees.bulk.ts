@@ -217,6 +217,20 @@ function buildOpeningInvoiceNumber(admNo: string, term: Term, academicYear: numb
   return `OB-${academicYear}-${term.replace('TERM_', 'T')}-${safeAdm}`;
 }
 
+/**
+ * `archivedReason` stamped on the SOURCE-period "history" invoice the balance
+ * importer writes alongside the target-period B/F placeholder.
+ *
+ * Those history rows carry the balance as REPORTED by the old system, while
+ * the target placeholder carries the same balance again as carry-forward.
+ * They must therefore never sit on the active fee roll: when they did, every
+ * report that sums active invoices (fee stats, invoices list, defaulters)
+ * counted each learner's B/F twice (Zawadi: 103 learners → 206 invoices,
+ * 551,050 KES → 1,102,100 outstanding). They are kept only as history, out of
+ * every active fee report — the same way inactive-student balances are.
+ */
+export const OPENING_BALANCE_SOURCE_REASON = 'OPENING_BALANCE_SOURCE';
+
 /** Only B/F-only placeholders are safe to collapse; anything with a term fee stays. */
 export function isOpeningBalancePlaceholder(invoice: {
   invoiceNumber?: string | null;
@@ -321,10 +335,16 @@ router.post(
  *   dryRun                  — "true" reports what would happen, writes nothing
  *
  * The importer writes:
- *   1. the reported figures as the SOURCE-period invoice (history), and
+ *   1. the reported figures as the SOURCE-period invoice (history), stamped
+ *      archived with archivedReason = OPENING_BALANCE_SOURCE so it never sits
+ *      on the active fee roll, and
  *   2. a TARGET-period OPENING-BALANCE PLACEHOLDER carrying only the closing
  *      balance: totalAmount = balance = carryForwardAmount = carried balance.
  *      The term's own fees are NOT billed here.
+ *
+ * The target placeholder is the single point of truth for the imported B/F:
+ * the source row holds the same balance as it was reported, so leaving it
+ * active would count every learner's debt twice in fee reports.
  *
  * Bulk invoicing (POST /api/fees/invoices/bulk) later finds this placeholder,
  * prices the term fee through calculateLearnerInvoice and converts the same
@@ -521,13 +541,13 @@ router.post(
       // ── Pre-flight 4: existing invoices for both periods ──────────────────
       const learnerIds = learners.map((l) => l.id);
 
-      const loadInvoices = async (t: Term, y: number) => {
+      const loadInvoices = async (t: Term, y: number, includeArchived = false) => {
         const rows = await prisma.feeInvoice.findMany({
           where: {
             learnerId: { in: learnerIds },
             term: t,
             academicYear: y,
-            archived: false,
+            ...(includeArchived ? {} : { archived: false }),
             status: { not: 'CANCELLED' as any },
           },
           select: { id: true, learnerId: true, invoiceNumber: true },
@@ -536,8 +556,11 @@ router.post(
       };
 
       const targetInvoiceMap = await loadInvoices(targetTerm, yearInt);
+      // The source history rows are archived, so they must be looked up with
+      // archived rows included — otherwise a re-import would create a second
+      // archived copy next to the first one.
       const sourceInvoiceMap = writeSourcePeriod
-        ? await loadInvoices(resolvedSource.term, resolvedSource.academicYear)
+        ? await loadInvoices(resolvedSource.term, resolvedSource.academicYear, true)
         : new Map<string, { id: string; learnerId: string; invoiceNumber: string }>();
 
       // ── Pre-flight 5: accounting cache ────────────────────────────────────
@@ -641,6 +664,13 @@ router.post(
               transportPaid: data.transportPaid,
               transportBalance: data.transportBalance,
               status: invoiceStatusFor(data.balance, data.paid),
+              // History only: the target placeholder is the single point of
+              // truth for the imported B/F. Leaving this row active counted
+              // the same balance twice in fee reports.
+              archived: true,
+              archivedAt: new Date(),
+              archivedBy: userId,
+              archivedReason: OPENING_BALANCE_SOURCE_REASON,
             };
 
             if (existingSource) {

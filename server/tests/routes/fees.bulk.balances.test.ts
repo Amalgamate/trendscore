@@ -170,6 +170,17 @@ describe('POST /bulk/fees/upload-balances', () => {
     expect(Number(sourceAmina.paidAmount)).toBe(7000);
     expect(Number(sourceAmina.balance)).toBe(1800);
     expect(sourceAmina.status).toBe('PARTIAL');
+    // Source-period history is NOT part of the active fee roll: it repeats the
+    // reported balance that the target placeholder already carries as B/F.
+    // Active history rows doubled every report (206 invoices / 1,102,100 KES).
+    for (const row of source) {
+      expect(row.archived).toBe(true);
+      expect(row.archivedReason).toBe('OPENING_BALANCE_SOURCE');
+    }
+    // The target placeholder is the single point of truth and stays active.
+    for (const row of target) {
+      expect(row.archived).toBeUndefined();
+    }
 
     const targetAmina = target.find((d: any) => d.learnerId === 'l-1');
     // The target invoice is a B/F-only placeholder: totalAmount == balance ==
@@ -370,6 +381,53 @@ describe('POST /bulk/fees/upload-balances', () => {
     expect(Number(updateData.totalAmount)).toBe(1800);
     expect(Number(updateData.balance)).toBe(1800);
     expect(updateData.status).toBe('PENDING');
+  });
+
+  it('archives the source-period history row and re-imports update it instead of duplicating it', async () => {
+    ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+      ['Adm No', 'Billed', 'Paid', 'Balance'],
+      ['1291', 8800, 7000, 1800],
+    ]));
+    (mockPrisma.feeStructure.findMany as any).mockImplementation(async ({ where }: any) =>
+      structuresFor(where.term, where.academicYear));
+    // The learner already has the archived 2026 (source) history row from an
+    // earlier import — the lookup for the source period must include archived
+    // rows so it is found and refreshed in place.
+    (mockPrisma.feeInvoice.findMany as any).mockImplementation(async ({ where }: any) =>
+      where.term === 'TERM_3' && where.academicYear === 2026 && where.archived === undefined
+        ? [{ id: 'existing-src', learnerId: 'l-1', invoiceNumber: 'OB-2026-T3-1291' }]
+        : []);
+
+    const handler = getHandler('/upload-balances');
+    const res = makeRes();
+    await handler({
+      file: makeXlsxFile([]),
+      body: { academicYear: '2027', term: 'TERM_1' },
+      user: { userId: 'acct-1' },
+      on: jest.fn(),
+    }, res);
+
+    const complete = res.lastEvent('complete');
+    expect(complete.summary.failed).toBe(0);
+    // Source looked up with archived rows included; target looked up active-only.
+    const findManyCalls = (mockPrisma.feeInvoice.findMany as any).mock.calls.map((c: any) => c[0].where);
+    const sourceLookup = findManyCalls.find((w: any) => w.term === 'TERM_3');
+    const targetLookup = findManyCalls.find((w: any) => w.term === 'TERM_1');
+    expect(sourceLookup.archived).toBeUndefined();
+    expect(targetLookup.archived).toBe(false);
+
+    // Source history updated in place (and re-stamped archived); only the
+    // target placeholder is created.
+    const sourceUpdate = (mockPrisma.feeInvoice.update as any).mock.calls
+      .map((c: any) => c[0])
+      .find((c: any) => c.where?.id === 'existing-src');
+    expect(sourceUpdate).toBeDefined();
+    expect(sourceUpdate.data.archived).toBe(true);
+    expect(sourceUpdate.data.archivedReason).toBe('OPENING_BALANCE_SOURCE');
+    expect(mockPrisma.feeInvoice.create).toHaveBeenCalledTimes(1);
+    const createdTarget = (mockPrisma.feeInvoice.create as any).mock.calls[0][0].data;
+    expect(createdTarget.academicYear).toBe(2027);
+    expect(createdTarget.archived).toBeUndefined();
   });
 
   it('never overwrites a converted invoice that already carries a term fee', async () => {
