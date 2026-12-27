@@ -493,7 +493,12 @@ export class FeeController {
 
   async getAllInvoices(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId, startDate, endDate, paymentMethod } = req.query;
-    const where: any = {};
+    // Active fee roll only — archived invoices (inactive-student balances and
+    // the balance importer's source-period history rows) are not part of the
+    // live fee list. Callers may opt in with includeArchived=true.
+    const where: any = {
+      archived: String(req.query.includeArchived || 'false').toLowerCase() === 'true' ? undefined : false,
+    };
 
 
 
@@ -697,7 +702,9 @@ export class FeeController {
    */
   async getInvoiceAggregates(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId, startDate, endDate, paymentMethod } = req.query;
-    const where: any = {};
+    // Same active fee roll as getAllInvoices: archived rows (inactive balances,
+    // opening-balance source history) are excluded from the totals row.
+    const where: any = { archived: false };
 
     if (status && status !== 'undefined' && status !== 'all' && status !== 'ALL') {
       where.status = status;
@@ -3390,7 +3397,9 @@ await assertCanViewFeeRecord(req, invoice);
 
   async exportInvoices(req: AuthRequest, res: Response) {
     const { status, term, academicYear, grade, learnerId } = req.query;
-    const where: any = {};
+    // Same active fee roll as the reports it exports (Fee Reports → Export CSV):
+    // archived rows (inactive balances, opening-balance source history) are out.
+    const where: any = { archived: false };
 
     if (status)      where.status = status;
     if (term)        where.term = term;
