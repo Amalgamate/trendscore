@@ -7,6 +7,7 @@ import prisma from '../../config/database';
 import multer from 'multer';
 import { accountingService } from '../../services/accounting.service';
 import { buildLearnerMapFromAdmNos } from '../../services/admissionNumber.service';
+import { INACTIVE_LEARNER_STATUSES } from '../../services/inactiveBalance.service';
 import { overpaymentCreditService } from '../../services/overpayment-credit.service';
 import { calculateLearnerInvoice } from '../../services/learnerFeeConfiguration.service';
 
@@ -282,6 +283,17 @@ router.post(
       const learnerMap = admNos.length > 0 ? await buildLearnerMapFromAdmNos(admNos, prisma) : new Map();
       const unmatched = admNos.filter((adm) => !learnerMap.has(adm));
 
+      // Rows belonging to learners who already left the active roll. They are
+      // reported here so the operator knows before writing that these rows
+      // will be skipped (they belong in Inactive Balances, not the active roll).
+      const inactiveAdmNos = admNos.filter((adm) => {
+        const learner = learnerMap.get(adm);
+        return (
+          !!learner &&
+          (INACTIVE_LEARNER_STATUSES as readonly string[]).includes(String(learner.status))
+        );
+      });
+
       const totals = normalized.reduce(
         (acc, r) => ({
           billed: acc.billed + r.billed,
@@ -305,6 +317,10 @@ router.post(
           matchedLearnerCount: admNos.length - unmatched.length,
           unmatchedCount: unmatched.length,
           unmatchedSample: unmatched.slice(0, 10),
+          // Learners already off the active roll: these rows will be skipped
+          // by the import (a departed learner is not billed for the new period).
+          inactiveLearnerCount: inactiveAdmNos.length,
+          inactiveLearnerSample: inactiveAdmNos.slice(0, 10),
           detectedColumns: {
             admNo: resolveColumn(sampleRow, ADM_COLUMN_CANDIDATES).key,
             billed: resolveColumn(sampleRow, BILLED_COLUMN_CANDIDATES).key,
@@ -625,6 +641,29 @@ router.post(
             continue;
           }
           currentStudentName = `${learner.firstName} ${learner.lastName}`.trim();
+
+          // A learner who has left the active roll (graduated, dropped out,
+          // transferred out) must NOT get a new ACTIVE B/F placeholder: every
+          // active fee report is scoped to learner.status = ACTIVE, so the row
+          // would be counted nowhere yet sit as an open invoice against a
+          // departed learner (Zawadi: 7 learners, 17,000 KES, graduated on
+          // 2026-12-12, placeholders minted by the 2026-12-27 import). The
+          // balance they still owe belongs in the Inactive Balances report
+          // instead — leave the row out and tell the operator.
+          if ((INACTIVE_LEARNER_STATUSES as readonly string[]).includes(String(learner.status))) {
+            results.skipped++;
+            results.errors.push({
+              row: rowNumber,
+              admNo: data.admNo,
+              studentName: currentStudentName,
+              error:
+                `Skipped: ${currentStudentName} is ${learner.status} (not on the active roll). ` +
+                'A departed learner is not billed for the new period — their opening balance belongs ' +
+                'in the Inactive Balances report, not on the active fee roll.',
+            });
+            progress();
+            continue;
+          }
           const mappedGrade = gradeFor(learner.grade);
 
           const targetStructure = targetStructures.get(String(mappedGrade));

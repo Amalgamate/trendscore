@@ -1236,6 +1236,23 @@ export class LearnerController {
       }
       await ensureLearnerClassEnrollment(updated);
 
+      // Generic edit → a learner can be moved off the active roll from here too
+      // (status = GRADUATED / DROPPED_OUT). Their open invoices must stop
+      // counting as active fee debt the same way delete / bulk-delete /
+      // graduation promotion do — otherwise they linger as active invoices on
+      // a departed learner's account (the same gap that let 7 Zawadi learners
+      // keep 17,000 KES after graduation).
+      if (updateData.status === 'GRADUATED' || updateData.status === 'DROPPED_OUT' || updateData.status === 'TRANSFERRED_OUT') {
+        try {
+          await retireInactiveLearnerInvoices([updated.id], {
+            userId: req.user!.userId,
+            reasonNote: `Learner status changed to ${updateData.status} via profile update; open invoices retired to inactive balances.`,
+          });
+        } catch (retireError: any) {
+          logger.error('[updateLearner] retireInactiveLearnerInvoices failed:', retireError?.message || retireError);
+        }
+      }
+
       res.json({ success: true, data: updated });
     } catch (error: any) {
       logger.error('[updateLearner] error:', error?.message || error);

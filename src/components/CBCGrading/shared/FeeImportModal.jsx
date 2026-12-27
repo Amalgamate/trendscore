@@ -459,6 +459,18 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                       </span>
                     </div>
                   )}
+                  {preview.inactiveLearnerCount > 0 && (
+                    <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+                      <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                      <span>
+                        {preview.inactiveLearnerCount} learner(s) are no longer on the active roll (graduated,
+                        dropped out or transferred out) and will be skipped — their opening balance belongs in
+                        the Inactive Balances report, not the active fee roll:{' '}
+                        <span className="font-medium">{preview.inactiveLearnerSample?.join(', ')}</span>
+                        {preview.inactiveLearnerCount > preview.inactiveLearnerSample?.length ? ' …' : ''}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 

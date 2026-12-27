@@ -287,7 +287,7 @@ export async function resolveAdmissionNumber(
 export async function buildLearnerMapFromAdmNos(
   rawAdmNos: string[],
   db: any = prisma
-): Promise<Map<string, { id: string; admissionNumber: string; grade: string; firstName: string; lastName: string }>> {
+): Promise<Map<string, { id: string; admissionNumber: string; grade: string; firstName: string; lastName: string; status: string }>> {
   const unique = Array.from(new Set(rawAdmNos.map(a => String(a || '').trim()).filter(Boolean)));
   if (!unique.length) return new Map();
 
@@ -316,7 +316,7 @@ export async function buildLearnerMapFromAdmNos(
   // Single bulk fetch
   const hits = await db.learner.findMany({
     where: { admissionNumber: { in: Array.from(exactCandidates) } },
-    select: { id: true, admissionNumber: true, grade: true, firstName: true, lastName: true }
+    select: { id: true, admissionNumber: true, grade: true, firstName: true, lastName: true, status: true }
   });
 
   // Build reverse index: admissionNumber → learner
@@ -345,7 +345,7 @@ export async function buildLearnerMapFromAdmNos(
       // endsWith fallback — individual query only for unresolved
       const suffix = await db.learner.findMany({
         where: { admissionNumber: { endsWith: `-${padded}` } },
-        select: { id: true, admissionNumber: true, grade: true, firstName: true, lastName: true },
+        select: { id: true, admissionNumber: true, grade: true, firstName: true, lastName: true, status: true },
         take: 1
       });
       if (suffix.length > 0) result.set(raw, suffix[0]);

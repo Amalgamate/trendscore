@@ -135,6 +135,103 @@ describe('POST /bulk/fees/upload-balances', () => {
     (mockPrisma.feeInvoice.findUnique as any).mockResolvedValue(null);
   });
 
+  it('skips a learner who has already left the active roll instead of minting a new B/F placeholder', async () => {
+    // Zawadi production: graduation ran 2026-12-12, the balance import ran
+    // 2026-12-27. The import wrote an ACTIVE OB-2027-T1 placeholder for each
+    // departed learner anyway — every active report is scoped to
+    // learner.status = ACTIVE, so the row was counted nowhere yet sat open as
+    // an invoice against a graduated learner (7 learners, 17,000 KES).
+    ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+      ['Adm No', 'Billed', 'Paid', 'Balance'],
+      ['1291', 8800, 7000, 1800],
+      ['1064', 9000, 0, 9000],
+    ]));
+    (buildLearnerMapFromAdmNos as any).mockImplementation(async () => {
+      const map = new Map<string, any>();
+      map.set('1291', { ...learners[0], status: 'ACTIVE' });
+      map.set('1064', { ...learners[1], status: 'GRADUATED' });
+      return map;
+    });
+    (mockPrisma.feeStructure.findMany as any).mockImplementation(async ({ where }: any) =>
+      structuresFor(where.term, where.academicYear));
+
+    const handler = getHandler('/upload-balances');
+    const res = makeRes();
+    await handler({
+      file: makeXlsxFile([]),
+      body: { academicYear: '2027', term: 'TERM_1' },
+      user: { userId: 'acct-1' },
+      on: jest.fn(),
+    }, res);
+
+    // Only the active learner's invoices are written — two rows (source + target).
+    expect(mockPrisma.feeInvoice.create).toHaveBeenCalledTimes(2);
+    const written = (mockPrisma.feeInvoice.create as any).mock.calls.map((c: any) => c[0]?.data);
+    expect(written.every((d: any) => d.learnerId === 'l-1')).toBe(true);
+
+    const complete = res.lastEvent('complete');
+    expect(complete.summary.created).toBe(1);
+    expect(complete.summary.failed).toBe(0);
+    expect(complete.summary.skipped).toBe(1);
+    expect(complete.errors.some((e: any) => /is GRADUATED/i.test(e.error))).toBe(true);
+  });
+
+  it('skips dropped-out learners too, not just graduates', async () => {
+    ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+      ['Adm No', 'Billed', 'Paid', 'Balance'],
+      ['1064', 9000, 0, 9000],
+    ]));
+    (buildLearnerMapFromAdmNos as any).mockImplementation(async () => {
+      const map = new Map<string, any>();
+      map.set('1064', { ...learners[1], status: 'DROPPED_OUT' });
+      return map;
+    });
+    (mockPrisma.feeStructure.findMany as any).mockImplementation(async ({ where }: any) =>
+      structuresFor(where.term, where.academicYear));
+
+    const handler = getHandler('/upload-balances');
+    const res = makeRes();
+    await handler({
+      file: makeXlsxFile([]),
+      body: { academicYear: '2027', term: 'TERM_1' },
+      user: { userId: 'acct-1' },
+      on: jest.fn(),
+    }, res);
+
+    expect(mockPrisma.feeInvoice.create).not.toHaveBeenCalled();
+    const complete = res.lastEvent('complete');
+    expect(complete.summary.skipped).toBe(1);
+    expect(complete.errors.some((e: any) => /is DROPPED_OUT/i.test(e.error))).toBe(true);
+  });
+
+  it('previews the inactive-learner rows before writing anything', async () => {
+    ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+      ['Adm No', 'Billed', 'Paid', 'Balance'],
+      ['1291', 8800, 7000, 1800],
+      ['1064', 9000, 0, 9000],
+    ]));
+    (buildLearnerMapFromAdmNos as any).mockImplementation(async () => {
+      const map = new Map<string, any>();
+      map.set('1291', { ...learners[0], status: 'ACTIVE' });
+      map.set('1064', { ...learners[1], status: 'GRADUATED' });
+      return map;
+    });
+
+    const handler = getHandler('/preview-balances');
+    const res = makeRes();
+    await handler({
+      file: makeXlsxFile([]),
+      body: { academicYear: '2027', term: 'TERM_1' },
+      user: { userId: 'acct-1' },
+      on: jest.fn(),
+    }, res);
+
+    expect(res.jsonBody.success).toBe(true);
+    expect(res.jsonBody.data.inactiveLearnerCount).toBe(1);
+    expect(res.jsonBody.data.inactiveLearnerSample).toEqual(['1064']);
+    expect(mockPrisma.feeInvoice.create).not.toHaveBeenCalled();
+  });
+
   it('records Term 3 2026 history and carries the balance into Term 1 2027', async () => {
     ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
       ['Adm No', 'Billed', 'Paid', 'Balance'],
