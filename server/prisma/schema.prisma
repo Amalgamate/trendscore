@@ -196,10 +196,10 @@ model School {
   admissionFormatType                    AdmissionFormatType        @default(BRANCH_PREFIX_START)
   branchSeparator                        String                     @default("-")
   admissionNumberMode                    AdmissionNumberingMode     @default(AUTO)
-  admissionPattern                       String                     @default("ADM-{YEAR}-{SEQ}")
+  admissionPattern                       String                     @default("{SEQ}")
   admissionSequenceWidth                 Int                        @default(4)
   admissionStartNumber                   Int                        @default(1000)
-  admissionResetRule                     AdmissionSequenceResetRule @default(YEARLY)
+  admissionResetRule                     AdmissionSequenceResetRule @default(NEVER)
   admissionNumberingLocked               Boolean                    @default(true)
   active                                 Boolean                    @default(true)
   status                                 String                     @default("ACTIVE")
@@ -448,6 +448,21 @@ model ClassSchedule {
   @@index([subject])
   @@index([isOverride])
   @@map("class_schedules")
+}
+
+/// Dated substitute cover for one lesson. Leaves the master timetable unchanged.
+model ReliefCover {
+  id              String   @id @default(uuid())
+  scheduleId      String
+  date            DateTime @db.Date
+  reliefTeacherId String
+  reason          String?
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  @@unique([scheduleId, date])
+  @@index([reliefTeacherId, date])
+  @@map("relief_covers")
 }
 
 // ── Timetable Engine Foundation ──────────────────────────────────────────────
