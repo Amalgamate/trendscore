@@ -74,7 +74,6 @@ const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage'));
 const FeeApprovalsPage = lazy(() => import('../pages/ApprovalsPage/FeeApprovalsPage'));
 const InvoiceDetailPage = lazy(() => import('../pages/InvoiceDetailPage'));
 const RecordPaymentPage = lazy(() => import('../pages/RecordPaymentPage'));
-const CashierPaymentPage = lazy(() => import('../pages/CashierPaymentPage'));
 const FeeRefundsPage = lazy(() => import('../pages/FeeRefundsPage'));
 const TeacherFeeInfoPage = lazy(() => import('../pages/TeacherFeeInfoPage'));
 const FeeTypesPage = lazy(() => import('../pages/FeeTypesPage'));
@@ -456,6 +455,11 @@ const PageRouter = ({
   );
 
   const normalizedPage = currentPage?.split('?')[0] || 'dashboard';
+  // Legacy cashier route: the take-a-payment desk is now the normal fee
+  // overview flow. Keep old bookmarks / notifications landing on it working
+  // by treating them as fees-overview (which renders the cashier flow on
+  // mobile and the invoice list on desktop).
+  const resolvedPage = normalizedPage === 'fees-cashier' ? 'fees-overview' : normalizedPage;
   const redirectFromParentPortal = isParentPortalPage(normalizedPage) && !parentPortal;
   const admissionLearnerId = pageParams?.learnerId || pageParams?.learner?.id || editingLearner?.id;
   const admissionLearner = editingLearner
@@ -499,7 +503,7 @@ const PageRouter = ({
 
   if (redirectFromParentPortal) return null;
 
-  if (!hasPageAccess(user, normalizedPage)) {
+  if (!hasPageAccess(user, resolvedPage)) {
     return (
       <EmptyState
         title="Module Disabled"
@@ -511,7 +515,7 @@ const PageRouter = ({
   return (
     <Suspense fallback={<LoadingOverlay />}>
       {(() => {
-        switch (normalizedPage) {
+        switch (resolvedPage) {
           case 'dashboard':
             if (effectiveRole === 'STUDENT') return <StudentWorkspacePage user={user} onNavigate={handleNavigate} />;
             if (parentPortal) return <ParentDashboard user={user} onNavigate={handleNavigate} brandingSettings={brandingSettings} onLogout={handlers?.onLogout} />;
@@ -791,7 +795,7 @@ const PageRouter = ({
               ACADEMIC_INTELLIGENCE_PAGE_COPY['academic-ai-insights']
             );
           case 'academic-stream-analysis':
-            return renderAcademicIntelligencePlaceholder(normalizedPage);
+            return renderAcademicIntelligencePlaceholder(resolvedPage);
           case 'academic-subject-intelligence':
           case 'assess-subject-analysis':
             return renderAcademicIntelligencePage(
@@ -985,7 +989,6 @@ const PageRouter = ({
           case 'fees-followup': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="followup" />;
           case 'fees-insights': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="insights" />;
           case 'fees-invoice-detail': return <InvoiceDetailPage invoice={pageParams.invoice} />;
-          case 'fees-cashier': return <CashierPaymentPage />;
           case 'fees-approvals': return <FeeApprovalsPage />;
           case 'fees-refunds': return <FeeRefundsPage />;
           case 'fees-assigned': return <TeacherFeeInfoPage />;

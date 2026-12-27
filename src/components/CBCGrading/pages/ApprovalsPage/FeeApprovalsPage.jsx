@@ -7,6 +7,11 @@
  * FEES module so only fee-related requests (waivers, adjustments, refunds /
  * payment reversals) are listed here. Other modules keep their own entry
  * points elsewhere.
+ *
+ * The FinanceApprovalQueue panel above it collects the four finance queues
+ * that live outside the Approval Engine (scholarships / fee configurations,
+ * fee waivers, refunds and mark-paid reviews) so a finance approver has one
+ * place to see everything waiting on a decision.
  */
 
 import React from 'react';
@@ -14,6 +19,7 @@ import { useAuth } from '../../../../hooks/useAuth';
 import { useUIStore } from '../../../../store/useUIStore';
 import { ApprovalDashboard } from './ApprovalDashboard';
 import { ApprovalRequestDetail } from './ApprovalRequestDetail';
+import { FinanceApprovalQueue } from './FinanceApprovalQueue';
 
 function getRoles(user) {
   if (!user) return [];
@@ -48,7 +54,12 @@ export function FeeApprovalsPage() {
   }
 
   return (
-    <div className="p-4 md:p-6">
+    <div className="p-4 md:p-6 space-y-6">
+      {/* Everything waiting on a finance decision, including the queues that
+          live outside the Approval Engine (scholarships, waivers, refunds,
+          mark-paid reviews). */}
+      <FinanceApprovalQueue />
+
       <ApprovalDashboard
         currentUserId={currentUserId}
         currentUserRoles={currentUserRoles}

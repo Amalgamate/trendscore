@@ -73,6 +73,40 @@ export const approvalAPI = {
     fetchWithAuth(`/approvals/${id}/cancel`, { method: 'POST' }),
 
   /**
+   * Unified finance approval queue — scholarships / fee configurations,
+   * fee waivers, refunds / payment reversals and mark-paid reviews in one
+   * normalized list.
+   *
+   * GET /approvals/finance?kind=&search=
+   */
+  financeQueue: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== undefined && v !== null)
+    ).toString();
+    return fetchWithAuth(`/approvals/finance${query ? `?${query}` : ''}`);
+  },
+
+  /**
+   * Approve a finance approval queue item.
+   * POST /approvals/finance/{kind}/{id}/approve
+   */
+  approveFinance: async (kind, id, payload = {}) =>
+    fetchWithAuth(`/approvals/finance/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  /**
+   * Reject (or decline the review of) a finance approval queue item.
+   * POST /approvals/finance/{kind}/{id}/reject
+   */
+  rejectFinance: async (kind, id, payload = {}) =>
+    fetchWithAuth(`/approvals/finance/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  /**
    * Get the full approval history (audit log view) with optional filters.
    * GET /approvals/history?{params}
    */

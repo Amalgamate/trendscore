@@ -38,6 +38,11 @@ import {
   getDashboard,
   getHistory,
 } from '../controllers/approval.controller';
+import {
+  getFinanceQueue,
+  approveFinanceItem,
+  rejectFinanceItem,
+} from '../controllers/financeApprovals.controller';
 
 const router = Router();
 
@@ -89,6 +94,23 @@ router.get('/my-requests', getMyRequests);
  * R8.2, R8.3 — restricted to ADMIN, SUPER_ADMIN, HEAD_TEACHER per R9.1.
  */
 router.get('/history', ADMIN_ROLES, getHistory);
+
+/**
+ * Unified FINANCE approval queue.
+ *
+ * Scholarships (LearnerFeeConfiguration), fee waivers, refunds/payment
+ * reversals and mark-paid reviews do not create ApprovalRequest rows — they
+ * live in their own tables with their own status columns. These routes
+ * aggregate them into one list so the Approvals page shows *every* finance
+ * item awaiting a decision, and delegate approve/reject to the owning
+ * controller so every guard and side-effect (ledger, SMS, invoice revision,
+ * maker-checker) still runs.
+ *
+ * Registered before /:id so "finance" is never matched as a request id.
+ */
+router.get('/finance', ADMIN_ROLES, getFinanceQueue);
+router.post('/finance/:kind/:id/approve', ADMIN_ROLES, approveFinanceItem);
+router.post('/finance/:kind/:id/reject', ADMIN_ROLES, rejectFinanceItem);
 
 // ── Parameterised routes — registered after static paths ─────────────────────
 

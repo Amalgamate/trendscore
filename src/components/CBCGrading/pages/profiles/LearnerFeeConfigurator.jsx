@@ -201,7 +201,7 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
   const [preview,        setPreview]        = useState(null);
   const [openGroup,      setOpenGroup]      = useState(null);
 
-  const canApprove = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role);
+  const canApprove = ['ADMIN', 'SUPER_ADMIN', 'HEAD_TEACHER'].includes(user?.role);
   const canEdit    = ['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN'].includes(user?.role);
   const scholarshipLock = form.scholarshipType === 'FULL' || form.scholarshipType === 'HALF';
 
@@ -872,9 +872,12 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
                 const cfgBadge    = SCHOLARSHIP_BADGE[cfg.scholarshipType || 'NONE'] || SCHOLARSHIP_BADGE.NONE;
                 const isDeletable = ['DRAFT', 'PENDING_APPROVAL'].includes(cfg.status);
                 const isRevokable = cfg.status === 'APPROVED';
+                const isRejected  = cfg.status === 'REJECTED';
+                const isFinal     = ['APPROVED', 'REVOKED', 'REJECTED'].includes(cfg.status);
                 return (
                   <div key={cfg.id} className={`rounded-xl border p-3 ${
                     cfg.status === 'APPROVED'  ? 'border-emerald-200 bg-emerald-50/30'
+                    : isRejected               ? 'border-rose-200 bg-rose-50/40'
                     : cfg.status === 'REVOKED' ? 'border-slate-200 bg-slate-50/50 opacity-60'
                     : 'border-amber-200 bg-amber-50/30'
                   }`}>
@@ -898,6 +901,7 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
                       </div>
                       <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-black ${
                         cfg.status === 'APPROVED'  ? 'bg-emerald-100 text-emerald-700'
+                        : isRejected               ? 'bg-rose-100 text-rose-700'
                         : cfg.status === 'REVOKED' ? 'bg-slate-100 text-slate-500'
                         : 'bg-amber-100 text-amber-700'
                       }`}>
@@ -906,13 +910,13 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
                     </div>
 
                     <div className="mt-2 flex items-center justify-end gap-1">
-                      {cfg.status !== 'REVOKED' && canEdit && (
+                      {cfg.status !== 'REVOKED' && !isRejected && canEdit && (
                         <button title="Edit" onClick={() => edit(cfg)}
                           className="rounded p-1.5 text-indigo-600 hover:bg-indigo-50">
                           <Edit3 size={14} />
                         </button>
                       )}
-                      {!['APPROVED', 'REVOKED'].includes(cfg.status) && canApprove && (
+                      {!isFinal && canApprove && (
                         <button title="Approve" onClick={() => approve(cfg.id)}
                           className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50">
                           <ShieldCheck size={15} />
@@ -931,6 +935,7 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
                         </button>
                       )}
                       {cfg.status === 'APPROVED' && <CheckCircle size={15} className="text-emerald-600" />}
+                      {isRejected && <XCircle size={15} className="text-rose-500" />}
                     </div>
                   </div>
                 );

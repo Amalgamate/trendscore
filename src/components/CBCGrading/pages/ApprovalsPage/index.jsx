@@ -21,6 +21,7 @@ import { useUIStore } from '../../../../store/useUIStore';
 import ModuleTabNav from '../../shared/ModuleTabNav';
 import { ApprovalDashboard }      from './ApprovalDashboard';
 import { ApprovalRequestDetail }  from './ApprovalRequestDetail';
+import { FinanceApprovalQueue }    from './FinanceApprovalQueue';
 
 // WorkflowsManager and ApprovalHistoryPage are created in tasks 12 and 13.
 // Stub files exist so these imports always resolve; when the real components
@@ -106,11 +107,18 @@ export function ApprovalsPage() {
       {/* Tab content */}
       <div className="p-4 md:p-6">
         {activeTab === 'dashboard' && (
-          <ApprovalDashboard
-            currentUserId={currentUserId}
-            currentUserRoles={currentUserRoles}
-            onViewDetail={handleViewDetail}
-          />
+          <div className="space-y-6">
+            {/* Finance approvers see the four finance queues that live outside
+                the Approval Engine in one list on the central Approvals page. */}
+            {currentUserRoles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(r)) && (
+              <FinanceApprovalQueue />
+            )}
+            <ApprovalDashboard
+              currentUserId={currentUserId}
+              currentUserRoles={currentUserRoles}
+              onViewDetail={handleViewDetail}
+            />
+          </div>
         )}
 
         {activeTab === 'workflows' && isAdmin && (
