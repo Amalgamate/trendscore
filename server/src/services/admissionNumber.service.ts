@@ -141,10 +141,10 @@ async function getAdmissionSettings(db: any): Promise<AdmissionSettings> {
 
   return {
     mode: school?.admissionNumberMode || 'AUTO',
-    pattern: school?.admissionPattern || 'ADM-{YEAR}-{SEQ}',
+    pattern: school?.admissionPattern || '{SEQ}',
     width: Math.max(1, Number(school?.admissionSequenceWidth || 4)),
     startNumber: Math.max(1, Number(school?.admissionStartNumber || 1000)),
-    resetRule: school?.admissionResetRule || 'YEARLY'
+    resetRule: school?.admissionResetRule || 'NEVER'
   };
 }
 
@@ -162,6 +162,14 @@ function formatAdmissionNumber(
     .replace(/\{BRANCH\}/g, String(branchCode || '').toUpperCase());
 }
 
+async function highestIssuedSequence(db: any): Promise<number> {
+  const learners = await db.learner.findMany({ select: { admissionNumber: true } });
+  return learners.reduce((highest: number, learner: { admissionNumber: string }) => {
+    const match = String(learner.admissionNumber).match(/(?:^|[-/.])(\d{1,9})$/);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+}
+
 async function findNextAvailableAdmissionNumber(
   db: any,
   settings: AdmissionSettings,
@@ -175,6 +183,12 @@ async function findNextAvailableAdmissionNumber(
   });
 
   let nextValue = sequence.currentValue > 0 ? sequence.currentValue + 1 : settings.startNumber;
+  // First digits-only number: carry on after the highest number already issued
+  // (including older ADM-2026-1005 style ones), so a new "1005" can never be
+  // mistaken for an existing learner's "ADM-2026-1005".
+  if (settings.pattern.trim() === '{SEQ}' && sequence.currentValue === 0) {
+    nextValue = Math.max(nextValue, (await highestIssuedSequence(db)) + 1);
+  }
   // A caller-supplied floor (e.g. "start this import batch at 1500") always wins,
   // but never lets the sequence go backwards once it has moved past that point —
   // so passing the same minValue on every row of a batch is safe and idempotent.
