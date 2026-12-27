@@ -2,7 +2,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
 const mockPrisma = {
   feeStructure: { findMany: jest.fn() },
-  feeInvoice: { findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+  feeInvoice: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
 };
 
 jest.mock('../../src/config/database', () => ({ __esModule: true, default: mockPrisma }));
@@ -17,31 +17,15 @@ jest.mock('../../src/services/accounting.service', () => ({
 }));
 jest.mock('../../src/services/overpayment-credit.service', () => ({ overpaymentCreditService: {} }));
 /**
- * The importer now resolves the target-period invoice through
- * calculateLearnerInvoice (the same path the live generator uses) so the term's
- * own fee is billed alongside the carry-forward. These tests exercise the import
- * wiring, not the fee arithmetic, so the calculation is stubbed: total = the
- * structure's line items + carry-forward.
+ * The balance importer must NOT price the target period: the imported balance is
+ * written as an opening-balance placeholder (B/F only). The term fee is added
+ * later, when the school runs Bulk Invoice (which converts the placeholder in
+ * place). These tests exercise the import wiring, so calculateLearnerInvoice is
+ * stubbed only to prove it is never called by the import.
  */
 jest.mock('../../src/services/learnerFeeConfiguration.service', () => ({
-  calculateLearnerInvoice: jest.fn(async ({ feeStructure, carryForwardAmount }: any) => {
-    const termFee = (feeStructure?.feeItems || []).reduce(
-      (sum: number, item: any) => sum + Number(item.amount || 0),
-      0,
-    );
-    const carried = Number(carryForwardAmount || 0);
-    const totalAmount = termFee + carried;
-    return {
-      grossAmount: termFee,
-      adjustmentAmount: 0,
-      sponsorAmount: 0,
-      studentAmount: termFee,
-      carryForwardAmount: carried,
-      totalAmount,
-      transportAmount: 0,
-      feeConfigurationId: null,
-      calculationSnapshot: { version: 1, totals: { totalAmount } },
-    };
+  calculateLearnerInvoice: jest.fn(async () => {
+    throw new Error('calculateLearnerInvoice must not be called by the balance importer');
   }),
 }));
 jest.mock('../../src/services/admissionNumber.service', () => ({
@@ -116,8 +100,9 @@ const learners = [
 ];
 
 /**
- * Grade 1 structures carry a 9,000 tuition line. The importer sums feeItems to
- * derive the term fee that is billed on top of the carry-forward.
+ * Grade 1 structures carry a 9,000 tuition line. The importer reads the fee
+ * structure only to attach the placeholder to it — the term fee is NOT billed
+ * at import time (that happens when bulk invoicing converts the placeholder).
  */
 const TERM_FEE = 9000;
 const structuresFor = (term: string, academicYear: number) => [
@@ -147,6 +132,7 @@ describe('POST /bulk/fees/upload-balances', () => {
       ...data,
     }));
     (mockPrisma.feeInvoice.update as any).mockResolvedValue({});
+    (mockPrisma.feeInvoice.findUnique as any).mockResolvedValue(null);
   });
 
   it('records Term 3 2026 history and carries the balance into Term 1 2027', async () => {
@@ -186,20 +172,30 @@ describe('POST /bulk/fees/upload-balances', () => {
     expect(sourceAmina.status).toBe('PARTIAL');
 
     const targetAmina = target.find((d: any) => d.learnerId === 'l-1');
-    // The target invoice bills the 2027 term fee PLUS the opening balance. The
-    // reported Billed figure (8,800) must never be copied here — that would
-    // double-bill against the 2027 fee structure.
+    // The target invoice is a B/F-only placeholder: totalAmount == balance ==
+    // carryForwardAmount == the reported balance. The term fee (9,000) must NOT
+    // be on it — it is added when bulk invoicing converts the placeholder.
     expect(Number(targetAmina.carryForwardAmount)).toBe(1800);
-    expect(Number(targetAmina.totalAmount)).toBe(TERM_FEE + 1800);
-    expect(Number(targetAmina.balance)).toBe(TERM_FEE + 1800);
+    expect(Number(targetAmina.totalAmount)).toBe(1800);
+    expect(Number(targetAmina.balance)).toBe(1800);
+    expect(Number(targetAmina.studentAmount)).toBe(1800);
+    expect(Number(targetAmina.grossAmount)).toBe(1800);
+    expect(Number(targetAmina.sponsorAmount)).toBe(0);
+    expect(Number(targetAmina.transportBilled)).toBe(0);
     expect(Number(targetAmina.paidAmount)).toBe(0);
+    expect(targetAmina.status).toBe('PENDING');
+    expect(String(targetAmina.invoiceNumber)).toMatch(/^OB-/);
+    // The reported Billed figure (8,800) must never be copied here — that would
+    // double-bill against the 2027 fee structure.
+    expect(Number(targetAmina.totalAmount)).not.toBe(8800);
+    expect(Number(targetAmina.totalAmount)).not.toBe(TERM_FEE + 1800);
 
     const targetBrian = target.find((d: any) => d.learnerId === 'l-2');
+    // Nothing carried and nothing billed at import: a zero placeholder closes.
     expect(Number(targetBrian.carryForwardAmount)).toBe(0);
-    // No carry-forward, but the term fee is still owed — so this is PENDING,
-    // not PAID. Brian cleared last term; he has not paid this one.
-    expect(Number(targetBrian.totalAmount)).toBe(TERM_FEE);
-    expect(targetBrian.status).toBe('PENDING');
+    expect(Number(targetBrian.totalAmount)).toBe(0);
+    expect(Number(targetBrian.balance)).toBe(0);
+    expect(targetBrian.status).toBe('PAID');
 
     const complete = res.lastEvent('complete');
     expect(complete.summary.created).toBe(2);
@@ -340,6 +336,14 @@ describe('POST /bulk/fees/upload-balances', () => {
       where.term === 'TERM_1' && where.academicYear === 2027
         ? [{ id: 'existing-t1', learnerId: 'l-1', invoiceNumber: 'OB-2027-T1-1291' }]
         : []);
+    // The existing target row is still a pure B/F-only placeholder.
+    (mockPrisma.feeInvoice.findUnique as any).mockResolvedValue({
+      id: 'existing-t1',
+      invoiceNumber: 'OB-2027-T1-1291',
+      totalAmount: 1500,
+      carryForwardAmount: 1500,
+      paidAmount: 0,
+    });
 
     const handler = getHandler('/upload-balances');
     const res = makeRes();
@@ -352,19 +356,60 @@ describe('POST /bulk/fees/upload-balances', () => {
 
     const complete = res.lastEvent('complete');
     expect(complete.summary.updated).toBe(1);
+    expect(complete.summary.skipped).toBe(0);
     // Only the 2026 source invoice is created.
     expect(mockPrisma.feeInvoice.create).toHaveBeenCalledTimes(1);
     expect(mockPrisma.feeInvoice.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'existing-t1' } }),
     );
 
-    // Re-importing must refresh the total to term fee + carry-forward, so a
-    // learner whose opening balance was imported before the term fee was added
-    // gets corrected on the next run rather than staying under-billed.
+    // Re-importing a placeholder refreshes it to the newly reported balance —
+    // still B/F only, never term fee + carry-forward.
     const updateData = (mockPrisma.feeInvoice.update as any).mock.calls[0][0].data;
     expect(Number(updateData.carryForwardAmount)).toBe(1800);
-    expect(Number(updateData.totalAmount)).toBe(TERM_FEE + 1800);
-    expect(Number(updateData.balance)).toBe(TERM_FEE + 1800);
+    expect(Number(updateData.totalAmount)).toBe(1800);
+    expect(Number(updateData.balance)).toBe(1800);
+    expect(updateData.status).toBe('PENDING');
+  });
+
+  it('never overwrites a converted invoice that already carries a term fee', async () => {
+    ExcelJS.Workbook = jest.fn(() => buildFakeWorkbook([
+      ['Adm No', 'Billed', 'Paid', 'Balance'],
+      ['1291', 8800, 7000, 1800],
+    ]));
+    (mockPrisma.feeStructure.findMany as any).mockImplementation(async ({ where }: any) =>
+      structuresFor(where.term, where.academicYear));
+    (mockPrisma.feeInvoice.findMany as any).mockImplementation(async ({ where }: any) =>
+      where.term === 'TERM_1' && where.academicYear === 2027
+        ? [{ id: 'converted-t1', learnerId: 'l-1', invoiceNumber: 'INV-2027-000042' }]
+        : []);
+    // This target invoice has been converted by bulk invoicing: it carries the
+    // term fee on top of the brought-forward balance.
+    (mockPrisma.feeInvoice.findUnique as any).mockResolvedValue({
+      id: 'converted-t1',
+      invoiceNumber: 'INV-2027-000042',
+      totalAmount: TERM_FEE + 1800,
+      carryForwardAmount: 1800,
+      paidAmount: 0,
+    });
+
+    const handler = getHandler('/upload-balances');
+    const res = makeRes();
+    await handler({
+      file: makeXlsxFile([]),
+      body: { academicYear: '2027', term: 'TERM_1' },
+      user: { userId: 'acct-1' },
+      on: jest.fn(),
+    }, res);
+
+    const complete = res.lastEvent('complete');
+    expect(complete.summary.updated).toBe(0);
+    expect(complete.summary.skipped).toBe(1);
+    expect(complete.errors[0].error).toMatch(/already carries a term fee/i);
+    // The converted invoice was not touched; only the 2026 source history was written.
+    expect((mockPrisma.feeInvoice.update as any).mock.calls
+      .filter((c: any) => c[0]?.where?.id === 'converted-t1')).toHaveLength(0);
+    expect(mockPrisma.feeInvoice.create).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing when dryRun is set', async () => {

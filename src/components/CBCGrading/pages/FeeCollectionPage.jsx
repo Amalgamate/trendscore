@@ -274,19 +274,26 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
   ), [getInvoiceCashPaid, getApprovedWaiverAmount]);
 
   const isBalanceOnlyInvoice = React.useCallback((invoice) => (
-    Number(invoice?.totalAmount || 0) === 0 &&
-    Number(invoice?.paidAmount || 0) === 0 &&
-    Number(invoice?.balance || 0) > 0
+    String(invoice?.invoiceNumber || '').startsWith('OB-') ||
+    (
+      Number(invoice?.totalAmount || 0) > 0 &&
+      Number(invoice?.paidAmount || 0) === 0 &&
+      Number(invoice?.balance || 0) > 0 &&
+      Math.abs(Number(invoice?.totalAmount || 0) - Number(invoice?.carryForwardAmount || 0)) < 0.01 &&
+      Number(invoice?.carryForwardAmount || 0) > 0 &&
+      Number(invoice?.sponsorAmount || 0) === 0
+    )
   ), []);
 
   const getInvoiceNetBalance = React.useCallback((invoice) => {
-    if (isBalanceOnlyInvoice(invoice)) {
-      return Number(invoice?.balance || 0);
-    }
-
     const billed = Number(invoice?.totalAmount || 0);
     const settled = getInvoiceSettledAmount(invoice);
-    return billed - settled;
+    const computed = billed - settled;
+    if (isBalanceOnlyInvoice(invoice)) {
+      const placeholderBalance = Math.max(0, Number(invoice?.balance || 0));
+      return placeholderBalance || computed;
+    }
+    return computed;
   }, [getInvoiceSettledAmount, isBalanceOnlyInvoice]);
 
   const getInvoiceCurrentDue = React.useCallback((invoice) => (
@@ -1361,7 +1368,10 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
     // For later terms, B/F is previous-term closing balance carry-forward.
     const bfFromCarryRaw = src.reduce((sum, i) => sum + Number(getInvoiceCarryFwd(i) || 0), 0);
     const bfFromBilledDeltaRaw = Math.max(0, totalBilledRaw - structureThisTermFeeRaw);
-    const bfAmountRaw = termFilter === 'TERM_1' ? bfFromBilledDeltaRaw : bfFromCarryRaw;
+    // Opening-balance placeholders carry B/F only: the whole billed amount is
+    // Balance B/F until bulk invoicing converts the row into a term invoice.
+    const bfFromPlaceholdersRaw = src.reduce((sum, i) => sum + (isBalanceOnlyInvoice(i) ? Number(i.carryForwardAmount || i.balance || 0) : 0), 0);
+    const bfAmountRaw = Math.max(termFilter === 'TERM_1' ? bfFromBilledDeltaRaw : bfFromCarryRaw, bfFromPlaceholdersRaw);
     const thisTermFeeRaw = Math.max(0, totalBilledRaw - bfAmountRaw);
     const waivedTotalRaw = src.reduce((s, i) => s + getApprovedWaiverAmount(i), 0);
     const actualCollectedRaw = src.reduce((s, i) => s + getInvoiceCashPaid(i), 0);
@@ -2892,6 +2902,8 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
             onComplete={() => {
               setShowImportModal(false);
               fetchInvoices();
+              fetchStatsInvoices();
+              fetchGrandTotals();
             }}
           />
 
