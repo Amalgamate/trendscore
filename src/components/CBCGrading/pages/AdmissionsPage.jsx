@@ -80,23 +80,26 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
   const { showSuccess, showError } = useNotifications();
   const { user } = useAuth();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
-  const [resolvedLearner, setResolvedLearner] = useState(learner);
-  const activeLearner = resolvedLearner || learner;
-  const isEdit = !!(activeLearner || learnerId);
-  const [isLoadingLearner, setIsLoadingLearner] = useState(false);
+  // List rows carry only a few fields, so an edit always works from the full
+  // record fetched by id. Never initialise the form from the `learner` prop.
+  const editLearnerId = learnerId || learner?.id || null;
+  const [resolvedLearner, setResolvedLearner] = useState(null);
+  const activeLearner = resolvedLearner;
+  const isEdit = !!(learner || learnerId);
+  const [, setIsLoadingLearner] = useState(false);
   const [learnerLoadFailed, setLearnerLoadFailed] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [availableStreams, setAvailableStreams] = useState([]);
   const [availableGrades, setAvailableGrades] = useState([]);
   const [availableRoutes, setAvailableRoutes] = useState([]);
   const [existingTransportAssignment, setExistingTransportAssignment] = useState(null); // for edit mode
-  const [isDraft, setIsDraft] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [changeReason, setChangeReason] = useState('');
-  const [lastSaved, setLastSaved] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [stepErrors, setStepErrors] = useState({});
   const [showFeesPrompt, setShowFeesPrompt] = useState(false);
+  const [admittedLearner, setAdmittedLearner] = useState(null);
+  const canOverrideAge = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(user?.role);
   // One-time portal credentials for a newly admitted learner. Set from the
   // create response and cleared when the registrar dismisses the card.
   const [portalAccounts, setPortalAccounts] = useState(null);
@@ -179,7 +182,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     const iso = now.toISOString().split('T')[0];
     return {
       firstName: '', middleName: '', lastName: '', gender: '', dateOfBirth: '',
-      nationality: 'Kenya', religion: 'Islam', admissionNumber: '', upiNumber: '', grade: '', stream: '',
+      nationality: '', religion: '', admissionNumber: '', upiNumber: '', grade: '', stream: '',
       dateOfAdmission: iso, previousSchool: '', previousClass: '',
       address: '', county: '',
       // Parent/Guardian Information (New Hierarchical System)
@@ -195,7 +198,8 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
       transportRouteId: '',
       isScholarshipStudent: false,
       scholarshipType: '',
-      scholarshipAmount: ''
+      scholarshipAmount: '',
+      ageOverrideReason: ''
     };
   }, []);
 
@@ -203,14 +207,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
 
   useEffect(() => {
     let isMounted = true;
-    if (learner) {
-      setResolvedLearner(learner);
-      setLearnerLoadFailed(false);
-      return () => {
-        isMounted = false;
-      };
-    }
-    if (!learnerId) {
+    if (!editLearnerId) {
       setResolvedLearner(null);
       setLearnerLoadFailed(false);
       return () => {
@@ -222,8 +219,9 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
       setIsLoadingLearner(true);
       setLearnerLoadFailed(false);
       try {
-        const response = await learnerAPI.getById(learnerId);
+        const response = await learnerAPI.getById(editLearnerId);
         const fetchedLearner = response?.data || null;
+        if (!fetchedLearner) throw new Error('Learner record not returned');
         if (isMounted) setResolvedLearner(fetchedLearner);
       } catch (error) {
         console.error('Failed to load learner for edit:', error);
@@ -240,7 +238,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     return () => {
       isMounted = false;
     };
-  }, [learner, learnerId, showError]);
+  }, [editLearnerId, showError]);
 
   const normalizeField = (value) => (value ?? '').toString().trim();
   const toDateOnly = (value) => {
@@ -278,13 +276,15 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
         Object.entries(activeLearner).map(([key, value]) => [key, value === null ? '' : value])
       );
 
-      setFormData({
+      setFormData(prev => ({
         ...initialFormData,
         ...sanitizedLearner,
         id: activeLearner.id,          // always carry the real DB id for edit detection
         dateOfBirth: toInputDate(activeLearner.dateOfBirth),
         dateOfAdmission: toInputDate(activeLearner.admissionDate) || initialFormData.dateOfAdmission,
-      });
+        // Comes from the transport assignment, not the learner record.
+        transportRouteId: prev.id === activeLearner.id ? prev.transportRouteId : '',
+      }));
       setEditBaseline(buildSubmissionPayload({
         ...initialFormData,
         ...sanitizedLearner,
@@ -298,19 +298,6 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
         setPhotoPreview(activeLearner.photoUrl);
       }
       setChangeReason('');
-    } else {
-      const savedDraft = localStorage.getItem('admission-form-draft');
-      if (savedDraft) {
-        try {
-          const parsedDraft = JSON.parse(savedDraft);
-          setFormData(parsedDraft);
-          setIsDraft(true);
-          setLastSaved(new Date());
-          showSuccess('Restored unsaved admission progress');
-        } catch (error) {
-          console.error('Failed to parse admission draft:', error);
-        }
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeLearner, buildSubmissionPayload, initialFormData]);
@@ -346,35 +333,11 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     fetchAdmPreview();
   }, [isEdit]);
 
-  const toDraftPayload = React.useCallback((data) => {
-    // Do not persist base64 photo blobs in draft storage.
-    const { photo, ...rest } = data || {};
-    return { ...rest, photo: null };
-  }, []);
-
-  // Debounced auto-save to localStorage (new admissions only — never save edit state)
+  // Admission drafts are no longer kept: they held parents' phone numbers in the
+  // browser. This removes any draft saved by an earlier version.
   useEffect(() => {
-    // Never persist draft state when editing an existing learner: the `id` field
-    // would be written to localStorage and get picked up on the next *new* admission,
-    // silently turning a create into an update.
-    if (isEdit) return;
-    // Keep review/upload step stable: avoid background draft writes while user is finalizing.
-    if (currentStep === 3) return;
-    const draftPayload = toDraftPayload(formData);
-    const initialDraftPayload = toDraftPayload(initialFormData);
-    // Check if the form has been interacted with (not initial state)
-    const isInitial = JSON.stringify(draftPayload) === JSON.stringify(initialDraftPayload);
-    if (isInitial) return;
-
-    const timeoutId = setTimeout(() => {
-      localStorage.setItem('admission-form-draft', JSON.stringify(draftPayload));
-      setIsDraft(true);
-      setLastSaved(new Date());
-      console.log('Admission draft saved.');
-    }, 2000);
-
-    return () => clearTimeout(timeoutId);
-  }, [formData, initialFormData, isEdit, currentStep, toDraftPayload]);
+    localStorage.removeItem('admission-form-draft');
+  }, []);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -459,7 +422,9 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
       'GRADE_4': 9,
       'GRADE_5': 10,
       'GRADE_6': 11,
-      'GRADE_7': 12
+      'GRADE_7': 12,
+      'GRADE_8': 13,
+      'GRADE_9': 14
     };
 
     const requiredAge = minAges[grade];
@@ -474,6 +439,16 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
 
     return { valid: true, actualAge };
   };
+
+  // The age rule applies to new admissions, and to edits only when the date of
+  // birth or grade changes, so existing records stay editable.
+  const ageCheckApplies = !isEdit || !activeLearner
+    || toDateOnly(formData.dateOfBirth) !== toDateOnly(activeLearner.dateOfBirth)
+    || normalizeField(formData.grade) !== normalizeField(activeLearner.grade);
+  const ageCheck = ageCheckApplies
+    ? validateAge(formData.dateOfBirth, formData.grade)
+    : { valid: true };
+  const hasAgeOverride = canOverrideAge && normalizeField(formData.ageOverrideReason).length >= 10;
 
   // Validation function for each step
   const validateStep = (step) => {
@@ -490,11 +465,8 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
       if (!formData.grade) errors.grade = 'Grade is required';
 
       // Validate age requirements on step 1
-      if (formData.dateOfBirth && formData.grade) {
-        const ageValidation = validateAge(formData.dateOfBirth, formData.grade);
-        if (!ageValidation.valid) {
-          errors.dateOfBirth = `⚠️ ${ageValidation.message}`;
-        }
+      if (!ageCheck.valid && !hasAgeOverride) {
+        errors.dateOfBirth = `⚠️ ${ageCheck.message}`;
       }
       // Stream is now optional
     } else if (step === 2) {
@@ -504,7 +476,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
 
       populatedPhones.forEach((field) => {
         if (!validatePhone(formData[field])) {
-          errors[field] = 'Enter a valid Kenyan phone number, e.g. 0712345678';
+          errors[field] = 'Enter a valid phone number, e.g. 0712345678 or +254712345678';
         }
       });
 
@@ -558,8 +530,6 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     if (currentStep < 3) {
       return;
     }
-    console.log('📝 Form submission started...');
-
     if (isEdit && !activeLearner?.id) {
       showError('This edit session is still loading the learner record. Please wait and try again.');
       return;
@@ -578,18 +548,31 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     const finalFormData = {
       ...formData,
       ...primaryContact,
-      changeReason: hasSensitiveFieldChanges ? changeReason.trim() : undefined
+      changeReason: hasSensitiveFieldChanges ? changeReason.trim() : undefined,
+      ageOverrideReason: !isEdit && !ageCheck.valid && hasAgeOverride
+        ? formData.ageOverrideReason.trim()
+        : undefined
     };
 
-    const sanitizedPayload = sanitizeLearnerPayload(finalFormData);
+    let sanitizedPayload = sanitizeLearnerPayload(finalFormData);
+
+    // An edit sends only what changed, so untouched fields are never rewritten.
+    if (isEdit) {
+      const changed = (key) => JSON.stringify(sanitizedPayload[key]) !== JSON.stringify(editBaseline?.[key]);
+      // The server syncs the parent account only when it gets the whole contact.
+      const contactKeys = ['primaryContactType', 'primaryContactName', 'primaryContactPhone', 'primaryContactEmail'];
+      const contactChanged = contactKeys.some(changed);
+      sanitizedPayload = Object.fromEntries(
+        Object.entries(sanitizedPayload).filter(([key]) =>
+          key === 'changeReason' || changed(key) || (contactChanged && contactKeys.includes(key)))
+      );
+    }
 
     if (hasSensitiveFieldChanges && (!changeReason || changeReason.trim().length < 10)) {
       showError('Please provide a clear reason (minimum 10 characters) for changing Birth Entry Number, Date of Birth, or Grade.');
       setCurrentStep(3);
       return;
     }
-
-    console.log('📤 Validated — pausing for confirmation before saving:', finalFormData);
 
     // Pause here for explicit confirmation instead of saving immediately.
     // The actual save runs from confirmAndSave() once the user confirms.
@@ -603,18 +586,12 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     const sanitizedPayload = pendingPayload;
     const targetLearnerId = pendingTargetLearnerId;
 
-    console.log('📤 Confirmed — submitting form data:', sanitizedPayload);
-
     // Success logic managed by onSave handler
     {
       setIsSaving(true);
       try {
         const result = await onSave(sanitizedPayload, { targetLearnerId, isEdit });
-        console.log('📥 Save result:', result);
-
         if (result?.success) {
-          console.log('✅ Save successful, showing success message...');
-
           // ── Transport assignment sync ─────────────────────────────────────
           // Runs for both new admissions and edits.
           const savedLearnerId = isEdit
@@ -623,7 +600,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
 
           if (savedLearnerId) {
             try {
-              const wantsTransport  = !!sanitizedPayload.isTransportStudent;
+              const wantsTransport  = !!formData.isTransportStudent;
               const selectedRouteId = formData.transportRouteId || null;
               const existingAssign  = existingTransportAssignment;
               const existingRouteId = existingAssign?.routeId || null;
@@ -655,8 +632,10 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
               showError(`Student saved but transport route sync failed: ${assignErr?.message || 'please assign manually in Transport Manager.'}`);
             }
           }
-          localStorage.removeItem('admission-form-draft');
           if (!isEdit) {
+            // The server reports invoice problems in its message.
+            if (result.message?.includes('⚠️')) showError(result.message);
+            setAdmittedLearner(result.data || null);
             // Portal credentials are generated once, on create. Capture them
             // before the form is cleared so the card can name the student.
             const accounts = result.portalAccounts;
@@ -671,15 +650,14 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
             const iso = now.toISOString().split('T')[0];
             const clearedForm = { ...initialFormData, dateOfAdmission: iso };
             setFormData(clearedForm);
-            setIsDraft(false);
-            setLastSaved(null);
             setCurrentStep(1);
             // Ask if user wants to configure fees
             setShowFeesPrompt(true);
           }
           if (isEdit) {
             justSavedRef.current = true;
-            setEditBaseline(sanitizedPayload);
+            // Reload form and baseline from the saved record.
+            if (result.data) setResolvedLearner(result.data);
             setHasShownEditNotice(false);
           } else if (!onNavigateToFees) {
             // No fee navigation available — fall back to list
@@ -715,7 +693,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
     { number: 3, title: 'Review', icon: CheckCircle }
   ];
 
-  if (isEdit && isLoadingLearner && !activeLearner) {
+  if (isEdit && !activeLearner && !learnerLoadFailed) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
         <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-5 py-4 text-sm font-medium text-gray-600 shadow-sm">
@@ -760,14 +738,6 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
               <p className="text-xs font-medium text-amber-700 mt-1">Unsaved edits detected. Click Save Changes to apply updates.</p>
             )}
           </div>
-          {isDraft && !isEdit && (
-            <div className="flex items-center gap-2 mb-1 px-3 py-1 bg-green-50 rounded-full border border-green-100 animate-in fade-in slide-in-from-top-2 duration-500">
-              <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></div>
-              <span className="text-[10px] font-medium text-green-700 uppercase tracking-wider">
-                Draft Saved {lastSaved && lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            </div>
-          )}
           <div className="flex items-center gap-2">
             {isEdit && (
               <button
@@ -895,6 +865,23 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
                     />
                   </div>
                 </div>
+                {!ageCheck.valid && canOverrideAge && (
+                  <div className="p-4 border border-amber-300 bg-amber-50 rounded-lg">
+                    <label htmlFor="ageOverrideReason" className="block text-sm font-semibold text-amber-900 mb-1">
+                      Reason for admitting below the minimum age
+                    </label>
+                    <p className="text-xs text-amber-800 mb-2">{ageCheck.message} Enter at least 10 characters to continue.</p>
+                    <textarea
+                      id="ageOverrideReason"
+                      name="ageOverrideReason"
+                      value={formData.ageOverrideReason}
+                      onChange={handleInputChange}
+                      rows={2}
+                      maxLength={255}
+                      className="w-full px-3 py-2 bg-white border border-amber-300 rounded-md text-sm focus:ring-1 focus:ring-amber-500"
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2">Nationality</label>
@@ -1176,9 +1163,11 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
                 <ArrowLeft size={16} /> <span className="hidden sm:inline">Previous</span>
               </button>
               <div className="flex items-center gap-2 md:gap-3">
-                <button type="button" onClick={() => { setFormData(initialFormData); setCurrentStep(1); }} className="flex items-center gap-2 px-3 md:px-5 py-2.5 bg-gray-50 text-gray-600 rounded-md hover:bg-gray-100 transition-all text-sm font-medium border border-gray-200">
-                  <X size={16} /> <span className="hidden sm:inline">Clear</span>
-                </button>
+                {!isEdit && (
+                  <button type="button" onClick={() => { setFormData(prev => ({ ...initialFormData, admissionNumber: prev.admissionNumber })); setStepErrors({}); setCurrentStep(1); }} className="flex items-center gap-2 px-3 md:px-5 py-2.5 bg-gray-50 text-gray-600 rounded-md hover:bg-gray-100 transition-all text-sm font-medium border border-gray-200">
+                    <X size={16} /> <span className="hidden sm:inline">Clear</span>
+                  </button>
+                )}
                 {currentStep < 3 ? (
                   <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleNext(); }} className="flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-md transition-all shadow-sm text-sm font-medium bg-brand-teal text-white hover:bg-brand-teal/90">
                     <span className="hidden sm:inline">Next Step</span><span className="inline sm:hidden">Next</span> <ArrowRight size={16} />
@@ -1267,7 +1256,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
       )}
 
       {/* ── Configure Fees Prompt ── */}
-      {showFeesPrompt && (
+      {showFeesPrompt && !portalAccounts && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
@@ -1277,7 +1266,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
               </div>
               <h3 className="text-lg font-semibold text-gray-900 text-center">Set Up Fee Structure</h3>
               <p className="text-sm text-gray-500 text-center mt-1.5 leading-relaxed">
-                Would you like to configure fees for this student's grade now? You can always do this later from the Fees section.
+                Would you like to set up fees for {admittedLearner?.firstName || 'this student'} now? You can do this later from the student's profile.
               </p>
             </div>
 
@@ -1288,7 +1277,7 @@ const AdmissionsPage = ({ onSave, onCancel, onDelete, onNavigateToFees, learner 
                   type="button"
                   onClick={() => {
                     setShowFeesPrompt(false);
-                    onNavigateToFees();
+                    onNavigateToFees(admittedLearner);
                   }}
                   className="w-full py-2.5 bg-brand-purple text-white rounded-xl font-medium text-sm hover:bg-brand-purple/90 transition-colors shadow-sm"
                 >

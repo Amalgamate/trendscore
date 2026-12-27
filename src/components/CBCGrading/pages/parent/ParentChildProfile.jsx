@@ -446,7 +446,8 @@ const TABS = [
   { id: 'diary',       label: 'Diary',       icon: BookOpen,       color: 'bg-blue-700' },
   { id: 'fees',        label: 'Fees',        icon: Wallet,         color: 'bg-emerald-700' },
   { id: 'attendance',  label: 'Attendance',  icon: CalendarDays,   color: 'bg-violet-700' },
-  { id: 'results',     label: 'Results',    icon: GraduationCap,  color: 'bg-amber-600' },
+  // I will come back to that later.
+  // { id: 'results',     label: 'Results',    icon: GraduationCap,  color: 'bg-amber-600' }
   { id: 'more',        label: 'More',        icon: ClipboardList,  color: 'bg-slate-700' },
 ];
 
@@ -565,7 +566,9 @@ export default function ParentChildProfile({ child, siblings = [], onSelectChild
             <ParentChildDiaryWork child={child} />
           </section>
         </div>}
+        {/* I will come back to that later.
         {tab === 'results'    && <ResultsTab    child={child} />}
+        */}
         {tab === 'attendance' && <AttendanceTab learnerId={child.id} />}
         {showFees && tab === 'fees' && <FeesTab learnerId={child.id} />}
         {tab === 'more' && <MoreTab onNavigate={onNavigate} activeSlugs={activeSlugs} />}

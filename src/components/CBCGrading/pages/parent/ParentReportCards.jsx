@@ -85,6 +85,7 @@ function GradeBadge({ grade, size = 'md' }) {
       {grade}
     </span>
   );
+*/
 }
 
 // ─── Trend indicator ──────────────────────────────────────────────────────────
@@ -521,6 +522,7 @@ function ReportCardDownload({ learner, year }) {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
+// I will come back to that later.
 export default function ParentReportCards({ learner }) {
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const { loading, error, data, summary } = useLearnerResults(learner.id, year);
@@ -597,6 +599,8 @@ export default function ParentReportCards({ learner }) {
     );
     setPdfStatus('');
   }, [termReport, learner, year]);
+
+  return null; /* I will come back to that later.
 
   // ── Loading / error ──────────────────────────────────────────────────────────
   if (loading) {
@@ -731,4 +735,5 @@ export default function ParentReportCards({ learner }) {
       )}
     </div>
   );
+*/
 }
