@@ -366,7 +366,6 @@ function InsightCard({ children, analytics }) {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-// I will come back to that later.
 const ParentPortalResults = ({ onNavigate }) => {
   const [children, setChildren]           = useState([]);
   const [loadingChildren, setLoadingChildren] = useState(true);
@@ -422,7 +421,6 @@ const ParentPortalResults = ({ onNavigate }) => {
     );
   }
 
-  return null; /* I will come back to that later.
   return (
     <div className="min-h-screen bg-[var(--app-page-bg)] pb-20">
       <div className="pt-1 space-y-4">
@@ -484,5 +482,4 @@ const ParentPortalResults = ({ onNavigate }) => {
   );
 };
 
-*/
 export default ParentPortalResults;
