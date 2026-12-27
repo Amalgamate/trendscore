@@ -77,7 +77,6 @@ describe('useNavigation biometric access', () => {
       'tutors-directory',
       'tutors-duty-roster',
       'tutors-timetable',
-      'tutors-analysis',
     ]);
   });
 
