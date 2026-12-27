@@ -634,7 +634,7 @@ export const allNavSections = [
                         icon: Banknote,
                         items: [
                             { id: 'fees-collection',          label: 'Fee Collection',      path: 'fees-collection',          permission: 'VIEW_ALL_BALANCES', icon: Receipt },
-                            { id: 'fees-cashier',             label: 'Take a Payment',      path: 'fees-cashier',             permission: 'RECORD_PAYMENT', icon: CreditCard },
+                            { id: 'fees-approvals',           label: 'Approvals',           path: 'fees-approvals',           permission: 'APPROVE_FEE_ADJUSTMENT', icon: ShieldQuestion },
                             { id: 'fees-unmatched',           label: 'Unmatched Payments',  path: 'fees-unmatched',           permission: 'VIEW_UNMATCHED_PAYMENTS', icon: AlertCircle },
                             { id: 'fees-refunds',             label: 'Refund Requests',     path: 'fees-refunds',             permission: 'VIEW_REFUND_REQUESTS', icon: RotateCcw },
                             { id: 'fees-assigned',            label: 'My Learners’ Fee Info',path: 'fees-assigned',            permission: 'VIEW_ASSIGNED_FEE_INFO', icon: Wallet },

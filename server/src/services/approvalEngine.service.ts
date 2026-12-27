@@ -597,24 +597,30 @@ export class ApprovalEngineService {
   // ── Task 3.9 ─────────────────────────────────────────────────────────────
   /**
    * Return dashboard KPI counts for the given user and school.
+   *
+   * When `module` is supplied (e.g. 'FEES') all counts are restricted to
+   * requests belonging to that module, so module-scoped dashboards
+   * (the fee-approvals card) can show accurate numbers.
    */
-  async getDashboardStats(userId: string, schoolId: string): Promise<DashboardStats> {
+  async getDashboardStats(userId: string, schoolId: string, module?: string): Promise<DashboardStats> {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
+
+    const moduleFilter = module ? { module: module as any } : {};
 
     const [pending, allPending, mySubmitted, approvedToday, rejectedToday] = await Promise.all([
       // Total pending in school
       prisma.approvalRequest.count({
-        where: { schoolId, status: 'PENDING' },
+        where: { schoolId, status: 'PENDING', ...moduleFilter },
       }),
       // All PENDING requests in school (for awaitingMyAction)
       prisma.approvalRequest.findMany({
-        where: { schoolId, status: 'PENDING' },
+        where: { schoolId, status: 'PENDING', ...moduleFilter },
         select: { resolvedApproverIds: true },
       }),
       // My submitted
       prisma.approvalRequest.count({
-        where: { schoolId, requestedById: userId },
+        where: { schoolId, requestedById: userId, ...moduleFilter },
       }),
       // Approved today
       prisma.approvalRequest.count({
@@ -622,6 +628,7 @@ export class ApprovalEngineService {
           schoolId,
           status: 'APPROVED',
           updatedAt: { gte: todayStart },
+          ...moduleFilter,
         },
       }),
       // Rejected today
@@ -630,6 +637,7 @@ export class ApprovalEngineService {
           schoolId,
           status: 'REJECTED',
           updatedAt: { gte: todayStart },
+          ...moduleFilter,
         },
       }),
     ]);

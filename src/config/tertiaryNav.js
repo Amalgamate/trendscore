@@ -274,6 +274,7 @@ export const tertiaryNavSections = [
           { id: 'fees-balances',           label: 'Balances & Reminders',path: 'fees-balances',           permission: 'FEE_MANAGEMENT' },
           { id: 'fees-followup',           label: 'Follow-up Actions',   path: 'fees-followup',           permission: 'FEE_MANAGEMENT' },
           { id: 'fees-insights',           label: 'Performance Insights',path: 'fees-insights',           permission: 'FEE_MANAGEMENT' },
+          { id: 'fees-approvals',           label: 'Approvals',            path: 'fees-approvals',          permission: 'APPROVE_FEE_ADJUSTMENT' },
           { id: 'fees-pledges',            label: 'Pledges',             path: 'fees-pledges',            permission: 'FEE_MANAGEMENT' },
           { id: 'fees-statements',         label: 'Student Statements',  path: 'fees-statements',         permission: 'FEE_MANAGEMENT' },
           { id: 'fees-types',              label: 'Fee Types',           path: 'fees-types',              permission: 'FEE_MANAGEMENT' },

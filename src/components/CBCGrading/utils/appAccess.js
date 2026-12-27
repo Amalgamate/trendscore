@@ -170,7 +170,7 @@ const PAGE_APP_REQUIREMENTS = {
   'finance-dashboard': 'fee-management',
   'fees-invoice-detail': 'fee-management',
   'fees-invoices': 'fee-management',
-  'fees-cashier': 'fee-management',
+  'fees-approvals': 'fee-management',
   'fees-refunds': 'fee-management',
   'fees-assigned': 'fee-management',
   'fees-pledges': 'fee-management',

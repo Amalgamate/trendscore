@@ -345,7 +345,11 @@ export const getDashboard = async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req, res);
     if (!schoolId) return;
 
-    const stats = await approvalEngineService.getDashboardStats(userId, schoolId);
+    const stats = await approvalEngineService.getDashboardStats(
+      userId,
+      schoolId,
+      typeof req.query.module === 'string' && req.query.module ? req.query.module : undefined,
+    );
 
     res.json({ success: true, data: stats });
   } catch (error: any) {

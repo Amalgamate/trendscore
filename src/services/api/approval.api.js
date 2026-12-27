@@ -30,10 +30,12 @@ export const approvalAPI = {
 
   /**
    * Get KPI dashboard stats for the current user.
-   * GET /approvals/dashboard
+   * GET /approvals/dashboard?module=FEES
    */
-  dashboard: async () =>
-    fetchWithAuth('/approvals/dashboard'),
+  dashboard: async (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return fetchWithAuth(`/approvals/dashboard${query ? `?${query}` : ''}`);
+  },
 
   /**
    * Get a single approval request by ID (with full relations).

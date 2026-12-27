@@ -282,7 +282,7 @@ export const secondaryNavSections = [
         permission: null,
         items: [
           { id: 'fees-assigned',            label: 'My Learners’ Fee Info',path: 'fees-assigned',            permission: 'VIEW_ASSIGNED_FEE_INFO' },
-          { id: 'fees-cashier',            label: 'Take a Payment',      path: 'fees-cashier',            permission: 'RECORD_PAYMENT' },
+          { id: 'fees-approvals',           label: 'Approvals',           path: 'fees-approvals',          permission: 'APPROVE_FEE_ADJUSTMENT' },
           { id: 'fees-invoices',           label: 'Fee Invoices',        path: 'fees-invoices',           permission: 'VIEW_ALL_BALANCES' },
           { id: 'fees-collection-summary', label: 'Collection Summary',  path: 'fees-collection-summary', permission: 'VIEW_ALL_BALANCES' },
           { id: 'fees-balances',           label: 'Balances & Reminders',path: 'fees-balances',           permission: 'VIEW_ALL_BALANCES' },

@@ -71,6 +71,7 @@ const SystemLogsPage = lazy(() => import('../pages/settings/SystemLogsPage'));
 const SystemControlPage = lazy(() => import('../pages/settings/SystemControlPage'));
 const OperationsInsightsPage = lazy(() => import('../pages/OperationsInsightsPage'));
 const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage'));
+const FeeApprovalsPage = lazy(() => import('../pages/ApprovalsPage/FeeApprovalsPage'));
 const InvoiceDetailPage = lazy(() => import('../pages/InvoiceDetailPage'));
 const RecordPaymentPage = lazy(() => import('../pages/RecordPaymentPage'));
 const CashierPaymentPage = lazy(() => import('../pages/CashierPaymentPage'));
@@ -985,6 +986,7 @@ const PageRouter = ({
           case 'fees-insights': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="insights" />;
           case 'fees-invoice-detail': return <InvoiceDetailPage invoice={pageParams.invoice} />;
           case 'fees-cashier': return <CashierPaymentPage />;
+          case 'fees-approvals': return <FeeApprovalsPage />;
           case 'fees-refunds': return <FeeRefundsPage />;
           case 'fees-assigned': return <TeacherFeeInfoPage />;
           case 'fees-record-payment': return <RecordPaymentPage invoice={pageParams.invoice} initialMode={pageParams.initialMode} returnPage={pageParams.returnPage} />;

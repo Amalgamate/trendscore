@@ -193,6 +193,7 @@ const PREFETCH_MAP = {
   'fees-pledges':         () => import('../pages/FeeCollectionPage'),
   'fees-unmatched':       () => import('../pages/FeeCollectionPage'),
   'fees-waivers':         () => import('../pages/fees/WaiverSummaryPage'),
+  'fees-approvals':       () => import('../pages/ApprovalsPage/FeeApprovalsPage'),
   'fees-statements':      () => import('../pages/FeeCollectionPage'),
   'fees-types':           () => import('../pages/FeeCollectionPage'),
   'fees-structure':       () => import('../pages/FeeCollectionPage'),
