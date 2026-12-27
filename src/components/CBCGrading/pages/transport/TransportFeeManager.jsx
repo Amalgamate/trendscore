@@ -682,7 +682,9 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
       const matchQ = !q || name.includes(q) || adm.includes(q);
 
       const matchRoute = filterRoute === 'all' || item.route?.id === filterRoute;
-      const matchStatus = filterStatus === 'all' || item.status === filterStatus;
+      // "Unpaid" covers every billed student who still owes, whatever the status.
+      const matchStatus = filterStatus === 'all'
+        || (filterStatus === 'UNPAID' ? Number(item.balance) > 0 : item.status === filterStatus);
 
       return matchQ && matchRoute && matchStatus;
     });
@@ -975,6 +977,7 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
         <div className="flex gap-1.5 flex-wrap">
           {[
             ['all', 'All'],
+            ['UNPAID', 'Unpaid'],
             ['UNBILLED', 'Unbilled'],
             ['PENDING', 'Pending'],
             ['PARTIAL', 'Partial'],

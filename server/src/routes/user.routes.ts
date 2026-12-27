@@ -208,6 +208,18 @@ router.post(
 );
 
 /**
+ * @route   POST /api/users/parents/credentials/bulk
+ * @access  ADMIN, SUPER_ADMIN, HEAD_TEACHER, DEPUTY_HEAD_TEACHER
+ */
+router.post(
+  '/parents/credentials/bulk',
+  requireRole(['ADMIN', 'SUPER_ADMIN', 'HEAD_TEACHER', 'DEPUTY_HEAD_TEACHER']),
+  rateLimit({ windowMs: 15 * 60 * 1000, maxRequests: 10 }),
+  auditLog('SEND_BULK_PARENT_CREDENTIALS'),
+  asyncHandler(userController.sendBulkParentCredentials)
+);
+
+/**
  * @route   POST /api/users/:id/credentials
  * @access  ADMIN, SUPER_ADMIN, TEACHER, HEAD_TEACHER
  */

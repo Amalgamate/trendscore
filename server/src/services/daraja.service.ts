@@ -5,6 +5,7 @@ import { MpesaStatus, MpesaTransactionType, Prisma } from '@prisma/client';
 import { PRODUCT_NAME } from '../config/productIdentity';
 import logger from '../utils/logger';
 import { decrypt } from '../utils/encryption.util';
+import { withCallbackToken } from '../utils/mpesa-callback-token';
 
 type DarajaConfig = {
     consumerKey: string;
@@ -223,7 +224,7 @@ class DarajaService {
             PartyA: phone,
             PartyB: config.shortCode,
             PhoneNumber: phone,
-            CallBackURL: config.callbackUrl,
+            CallBackURL: withCallbackToken(config.callbackUrl),
             AccountReference: accountReference,
             TransactionDesc: 'Fee Payment'
         };
@@ -338,7 +339,8 @@ class DarajaService {
         if (!initiatorName || !securityCredential) {
             const msg = 'Daraja B2C is not configured. Set MPESA_B2C_INITIATOR_NAME and MPESA_B2C_SECURITY_CREDENTIAL.';
             logger.warn(`[DarajaB2C] ${msg}`);
-            return { success: false, message: msg };
+            // Nothing was sent, so report it as a definite rejection.
+            return { success: false, message: msg, error: 'B2C_NOT_CONFIGURED' };
         }
 
         const token = await this.getAccessToken();
@@ -358,8 +360,8 @@ class DarajaService {
             PartyB: phone,
             Remarks: params.occasion || 'B2C Disbursement',
             AccountReference: originatorConvId.slice(0, 12),
-            QueueTimeOutURL: this.b2cTimeoutUrl,
-            ResultURL: this.b2cResultUrl,
+            QueueTimeOutURL: withCallbackToken(this.b2cTimeoutUrl),
+            ResultURL: withCallbackToken(this.b2cResultUrl),
             Occasion: params.occasion || 'B2C Disbursement',
             OriginatorConversationID: originatorConvId,
         };
@@ -368,7 +370,8 @@ class DarajaService {
             const response = await axios.post(`${this.baseUrl(this.environmentConfig)}/mpesa/b2c/v1/paymentrequest`, payload, {
                 headers: {
                     Authorization: `Bearer ${token}`
-                }
+                },
+                timeout: 30_000
             });
 
             const data = response.data;
@@ -386,7 +389,11 @@ class DarajaService {
             return {
                 success: false,
                 message: error.response?.data?.errorMessage || 'Failed to initiate B2C payout',
-                error: error.response?.data,
+                // Only a 4xx is a definite rejection. A timeout or 5xx leaves the
+                // outcome unknown, so `error` stays empty and the payout is held.
+                error: error.response?.status >= 400 && error.response?.status < 500
+                    ? error.response.data || error.response.status
+                    : undefined,
             };
         }
     }
@@ -411,8 +418,8 @@ class DarajaService {
         const payload = {
             ShortCode: config.shortCode,
             ResponseType: 'Completed', // Accept all payments — validation can still reject
-            ConfirmationURL: this.c2bConfirmationUrl,
-            ValidationURL: this.c2bValidationUrl,
+            ConfirmationURL: withCallbackToken(this.c2bConfirmationUrl),
+            ValidationURL: withCallbackToken(this.c2bValidationUrl),
         };
 
         try {

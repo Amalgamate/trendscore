@@ -193,6 +193,7 @@ const PREFETCH_MAP = {
   'fees-pledges':         () => import('../pages/FeeCollectionPage'),
   'fees-unmatched':       () => import('../pages/FeeCollectionPage'),
   'fees-waivers':         () => import('../pages/fees/WaiverSummaryPage'),
+  'fees-approvals':       () => import('../pages/ApprovalsPage/FeeApprovalsPage'),
   'fees-statements':      () => import('../pages/FeeCollectionPage'),
   'fees-types':           () => import('../pages/FeeCollectionPage'),
   'fees-structure':       () => import('../pages/FeeCollectionPage'),
@@ -305,7 +306,13 @@ const Sidebar = React.memo(({
 
   // Group navigation into simplified categories
   const groupedNav = useMemo(() => {
-    const grouped = groupNavigationByCategory(navData);
+    // I will come back to that later. Sidebar-only visibility; routes and report form access remain available.
+    const grouped = groupNavigationByCategory(navData)
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((section) => !section.hideFromSidebar),
+      }))
+      .filter((group) => group.items.length > 0);
     return isOwnerView ? applyOwnerNavigationOrder(grouped) : grouped;
   }, [navData, isOwnerView]);
 

@@ -7,6 +7,7 @@ import { buildParentLoginEmail, getParentLoginEmailCandidates } from './parent.s
 import { getKenyanPhoneLookupCandidates, normalizeKenyanPhone } from '../utils/phone.util';
 import { selectPreferredPhoneLoginUser } from '../utils/phoneLoginUserSelector';
 import { matchesTestPasswordOverride } from './test-password-override.service';
+import { LMSAchievementsService } from './lms-achievements.service';
 
 interface LoginParams {
   email?: string;
@@ -236,6 +237,20 @@ export class AuthLoginService {
       where: { id: user.id },
       data: { lastLogin: new Date(), loginAttempts: 0, lockedUntil: null },
     });
+
+    // Award daily login XP for student users (fire-and-forget).
+    if (user.role === 'STUDENT') {
+      void (async () => {
+        try {
+          const learnerId = await LMSAchievementsService.resolveLearnerIdFromUser(user.id);
+          if (learnerId && schoolConfig?.id) {
+            await LMSAchievementsService.onDailyLogin({ learnerId, schoolId: schoolConfig.id });
+          }
+        } catch {
+          // non-fatal
+        }
+      })();
+    }
 
     if (loginMethod === 'PHONE_OTP') {
       await prisma.auditLog.create({

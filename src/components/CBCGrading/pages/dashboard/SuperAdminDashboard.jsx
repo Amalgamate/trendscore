@@ -175,12 +175,13 @@ export default function SuperAdminDashboard({ learners = [], teachers = [], user
       icon: GraduationCap,
       path: 'annual-planner',
     },
-    {
-      label: 'Assessment reports',
-      note: 'Performance and missing-assessment signals',
-      icon: GraduationCap,
-      path: 'assess-summary-report',
-    },
+    // I will come back to that later.
+    // {
+    //   label: 'Assessment reports',
+    //   note: 'Performance and missing-assessment signals',
+    //   icon: GraduationCap,
+    //   path: 'assess-summary-report',
+    // }
   ];
 
   const finance = [

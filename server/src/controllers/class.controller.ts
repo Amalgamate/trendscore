@@ -10,6 +10,13 @@ import { AuthRequest } from '../middleware/permissions.middleware';
 import { Term } from '@prisma/client';
 import { configService } from '../services/config.service';
 import { getInstitutionType } from '../utils/institutionNormalizer';
+import { hasAnyRole } from '../utils/roleNormalizer';
+import { assertLearnerRecordAccess, getStudentLearnerIds } from '../services/learner-record-access.service';
+import { parentAccessService } from '../services/parent-access.service';
+import { addDays, applyReliefCovers, findScheduleClash, toMinutes, todayInNairobi } from '../modules/timetable/schedule-guards';
+
+const STAFF_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'DEPUTY_HEAD_TEACHER', 'HEAD_OF_CURRICULUM', 'TEACHER', 'ACCOUNTANT', 'RECEPTIONIST', 'LIBRARIAN', 'NURSE'];
+const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 
 export class ClassController {
   private normalizeCapacity(value: any, fallback = 40): number {
@@ -387,6 +394,9 @@ export class ClassController {
 
   async getLearnerClass(req: AuthRequest, res: Response) {
     const { learnerId } = req.params;
+    if (!hasAnyRole(req.user!, STAFF_ROLES)) {
+      await assertLearnerRecordAccess(req.user, learnerId, ['PARENT', 'STUDENT']);
+    }
     const enrollment = await prisma.classEnrollment.findFirst({
       where: { learnerId, active: true },
       include: { class: { include: { teacher: { select: { id: true, firstName: true, lastName: true } }, teacherAssignments: { include: { teacher: { select: { id: true, firstName: true, lastName: true } } } } } } },
@@ -566,11 +576,57 @@ export class ClassController {
       ],
     });
 
-    res.json({ success: true, data: schedules });
+    // Lessons this teacher is covering for a colleague in the next seven days.
+    const from = todayInNairobi();
+    const covering = await prisma.reliefCover.findMany({
+      where: { reliefTeacherId: teacherId, date: { gte: from, lte: addDays(from, 6) } }
+    });
+    const coveredLessons = covering.length ? await prisma.classSchedule.findMany({
+      where: { id: { in: covering.map(cover => cover.scheduleId) }, active: true, academicYear: parsedYear },
+      include: {
+        class: { select: { id: true, name: true, grade: true, stream: true, term: true, academicYear: true } },
+        learningArea: { select: { id: true, name: true, shortName: true } },
+      },
+    }) : [];
+
+    res.json({ success: true, data: await applyReliefCovers([...schedules, ...coveredLessons]) });
+  }
+
+  /** Students and parents may only read the class of a learner linked to them. */
+  private async assertCanReadClass(req: AuthRequest, classId: string) {
+    if (hasAnyRole(req.user!, STAFF_ROLES)) return;
+    const userId = req.user!.userId;
+    const learnerIds = [
+      ...(hasAnyRole(req.user!, ['STUDENT']) ? await getStudentLearnerIds(userId) : []),
+      ...(hasAnyRole(req.user!, ['PARENT']) ? await parentAccessService.getAccessibleLearnerIds(userId) : []),
+    ];
+    const enrolled = learnerIds.length ? await prisma.classEnrollment.findFirst({
+      where: { classId, learnerId: { in: learnerIds }, active: true },
+      select: { classId: true },
+    }) : null;
+    if (!enrolled) throw new ApiError(403, 'You can only view your own class timetable');
+  }
+
+  /** Validate a manual lesson and refuse double bookings. */
+  private async assertLessonIsValid(lesson: {
+    classId: string; teacherId?: string | null; room?: string | null; day: string;
+    startTime: string; endTime: string; academicYear: number; semester?: string | null;
+  }, excludeId?: string) {
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!WEEKDAYS.includes(String(lesson.day).toUpperCase())) throw new ApiError(400, 'A valid day is required');
+    if (!time.test(lesson.startTime) || !time.test(lesson.endTime) || toMinutes(lesson.endTime) <= toMinutes(lesson.startTime)) {
+      throw new ApiError(400, 'Start and end must be HH:MM, with the end after the start');
+    }
+    const clash = await findScheduleClash(prisma, { ...lesson, excludeIds: excludeId ? [excludeId] : [] });
+    if (clash) {
+      const what = clash.classId === lesson.classId ? 'the class' : lesson.teacherId && clash.teacherId === lesson.teacherId ? 'the teacher' : 'the room';
+      throw new ApiError(409, `This clashes for ${what}: ${clash.class.name}, ${clash.subject}, ${clash.day} ${clash.startTime}-${clash.endTime}.`);
+    }
   }
 
   async getClassSchedules(req: AuthRequest, res: Response) {
     const { id } = req.params;
+    await this.assertCanReadClass(req, id);
     const schedules = await prisma.classSchedule.findMany({
       where: { classId: id },
       include: {
@@ -582,7 +638,7 @@ export class ClassController {
         { startTime: 'asc' }
       ]
     });
-    res.json({ success: true, data: schedules });
+    res.json({ success: true, data: await applyReliefCovers(schedules) });
   }
 
   async createClassSchedule(req: AuthRequest, res: Response) {
@@ -594,6 +650,12 @@ export class ClassController {
     // route validation layer so it will always be present here.
     const isOverride = Boolean(overrideNote);
 
+    const classData = await prisma.class.findUnique({ where: { id }, select: { academicYear: true, term: true } });
+    if (!classData) throw new ApiError(404, 'Class not found');
+    const lessonYear = parseInt(academicYear as string) || classData.academicYear;
+    const lessonTerm = semester || classData.term;
+    await this.assertLessonIsValid({ classId: id, teacherId, room, day, startTime, endTime, academicYear: lessonYear, semester: lessonTerm });
+
     const schedule = await prisma.classSchedule.create({
       data: {
         classId: id,
@@ -604,8 +666,8 @@ export class ClassController {
         room,
         teacherId,
         learningAreaId,
-        semester,
-        academicYear: parseInt(academicYear as string) || new Date().getFullYear(),
+        semester: lessonTerm,
+        academicYear: lessonYear,
         isOverride,
         overrideNote: isOverride ? overrideNote : null,
         overriddenAt: isOverride ? new Date() : null,
@@ -625,7 +687,19 @@ export class ClassController {
     const { subject, day, startTime, endTime, room, teacherId, learningAreaId, semester, academicYear, overrideNote } = req.body;
 
     // Every manual update to a published schedule is an override.
-    // overrideNote is required at the route validation layer.
+    const existing = await prisma.classSchedule.findFirst({ where: { id: scheduleId, classId: req.params.id } });
+    if (!existing) throw new ApiError(404, 'Lesson not found for this class');
+    await this.assertLessonIsValid({
+      classId: existing.classId,
+      teacherId: teacherId === undefined ? existing.teacherId : teacherId,
+      room: room === undefined ? existing.room : room,
+      day: day ?? existing.day,
+      startTime: startTime ?? existing.startTime,
+      endTime: endTime ?? existing.endTime,
+      academicYear: academicYear ? parseInt(academicYear as string) : existing.academicYear,
+      semester: semester === undefined ? existing.semester : semester,
+    }, scheduleId);
+
     const schedule = await prisma.classSchedule.update({
       where: { id: scheduleId },
       data: {
@@ -653,10 +727,11 @@ export class ClassController {
   }
 
   async deleteClassSchedule(req: AuthRequest, res: Response) {
-    const { scheduleId } = req.params;
-    await prisma.classSchedule.delete({
-      where: { id: scheduleId }
+    const { id, scheduleId } = req.params;
+    const { count } = await prisma.classSchedule.deleteMany({
+      where: { id: scheduleId, classId: id }
     });
+    if (!count) throw new ApiError(404, 'Lesson not found for this class');
     res.json({ success: true, message: 'Schedule deleted successfully' });
   }
 }

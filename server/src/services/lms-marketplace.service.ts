@@ -1,6 +1,7 @@
 import prisma from '../config/database';
 import { mpesaService } from './mpesa.service';
 import { LMSNotificationService } from './lms-notification.service';
+import { LMSAchievementsService } from './lms-achievements.service';
 import { ApiError } from '../utils/error.util';
 import logger from '../utils/logger';
 import { redisCacheService } from './redis-cache.service';
@@ -90,12 +91,12 @@ class LMSMarketplaceServiceImpl {
       const resource = await prisma.learningResource.findUnique({
         where: { id: data.resourceId },
       });
-      if (!resource) {
+      if (!resource || resource.schoolId !== schoolId || resource.archived) {
         throw marketplaceError(404, 'RESOURCE_NOT_FOUND');
       }
 
       // Validate price for paid listings
-      if (data.listingType === 'PAID' && (!data.price || data.price <= 0)) {
+      if ((data.listingType === 'PAID' && (!data.price || data.price <= 0)) || Number(data.price ?? 0) < 0) {
         throw marketplaceError(400, 'INVALID_PRICE_FOR_PAID_LISTING');
       }
 
@@ -105,7 +106,8 @@ class LMSMarketplaceServiceImpl {
         select: { marketplaceRevenuePct: true },
       });
 
-      const revenueSharePct = data.revenueSharePct ?? settings?.marketplaceRevenuePct ?? 70;
+      // The school sets the revenue share. A value sent by the seller is ignored.
+      const revenueSharePct = settings?.marketplaceRevenuePct ?? 70;
 
       const listing = await prisma.marketplaceListing.create({
         data: {
@@ -124,6 +126,18 @@ class LMSMarketplaceServiceImpl {
 
       // Invalidate marketplace cache
       await this.invalidateMarketplaceCache(schoolId);
+
+      // Award first-upload XP (fire-and-forget).
+      void (async () => {
+        try {
+          const learnerId = await LMSAchievementsService.resolveLearnerIdFromUser(sellerId);
+          if (learnerId) {
+            await LMSAchievementsService.onFirstUpload({ learnerId, schoolId, listingId: listing.id });
+          }
+        } catch {
+          // non-fatal
+        }
+      })();
 
       logger.info(`[Marketplace] Listing created: ${listing.id} by seller ${sellerId}`);
       return listing;
@@ -334,7 +348,25 @@ class LMSMarketplaceServiceImpl {
     try {
       const listing = await prisma.marketplaceListing.findUnique({
         where: { id },
-        include: { seller: true, resource: true },
+        // Never return the whole seller record (credentials, payroll and bank
+        // fields) or the paid file's URL. Downloads go through the purchase.
+        include: {
+          seller: { select: { id: true, firstName: true, lastName: true } },
+          resource: {
+            select: {
+              id: true,
+              title: true,
+              description: true,
+              resourceType: true,
+              topic: true,
+              difficulty: true,
+              language: true,
+              thumbnailUrl: true,
+              fileType: true,
+              fileSize: true,
+            },
+          },
+        },
       });
 
       if (!listing) {
@@ -475,6 +507,18 @@ class LMSMarketplaceServiceImpl {
         });
         await LMSNotificationService.onMarketplacePurchaseComplete(purchase);
 
+        // Award first-purchase XP (fire-and-forget).
+        void (async () => {
+          try {
+            const learnerId = await LMSAchievementsService.resolveLearnerIdFromUser(buyerId);
+            if (learnerId) {
+              await LMSAchievementsService.onFirstPurchase({ learnerId, schoolId: listing.schoolId, purchaseId: purchase.id });
+            }
+          } catch {
+            // non-fatal
+          }
+        })();
+
         logger.info(`[Marketplace] Free resource acquired: ${purchase.id} | listing: ${listingId}`);
         return { purchaseId: purchase.id, free: true };
       }
@@ -581,6 +625,18 @@ class LMSMarketplaceServiceImpl {
         // Notify buyer + seller
         await LMSNotificationService.onMarketplacePurchaseComplete(completed);
 
+        // Award first-purchase XP (fire-and-forget).
+        void (async () => {
+          try {
+            const learnerId = await LMSAchievementsService.resolveLearnerIdFromUser(purchase.buyerId);
+            if (learnerId) {
+              await LMSAchievementsService.onFirstPurchase({ learnerId, schoolId: purchase.schoolId, purchaseId: completed.id });
+            }
+          } catch {
+            // non-fatal
+          }
+        })();
+
         logger.info(`[Marketplace] Purchase completed: ${purchase.id}`);
         return completed;
       } else {
@@ -601,26 +657,6 @@ class LMSMarketplaceServiceImpl {
       // Do not re-throw — this is called from the callback handler,
       // which should not fail the entire callback flow.
       return null;
-    }
-  }
-
-  /**
-   * Handle M-Pesa callback for marketplace purchases (defensive/idempotent entry point).
-   */
-  async handleMpesaCallback(body: any): Promise<void> {
-    try {
-      const { checkoutRequestId, resultCode, resultDesc, receipt } = body;
-      const success = resultCode === 0 || resultCode === '0';
-
-      await this.completeByCheckoutRequestId(checkoutRequestId, {
-        success,
-        resultCode,
-        resultDesc,
-        receipt,
-      });
-    } catch (error: any) {
-      logger.error('[Marketplace] handleMpesaCallback error:', error);
-      // Non-fatal — callback should still return 200
     }
   }
 
@@ -733,26 +769,46 @@ class LMSMarketplaceServiceImpl {
         throw marketplaceError(409, 'CANNOT_RATE_INCOMPLETE_PURCHASE');
       }
 
-      const listing = purchase.listing;
+      // One rating per purchase. The audit log is the record of it, so no schema
+      // change is needed; the transaction stops two requests both passing.
+      const marker = JSON.stringify({ purchaseId });
+      const updated = await prisma.$transaction(async (tx) => {
+        const alreadyRated = await tx.auditLog.findFirst({
+          where: {
+            action: 'MARKETPLACE_PURCHASE_RATED',
+            userId: buyerId,
+            params: { equals: marker },
+          },
+          select: { id: true },
+        });
+        if (alreadyRated) {
+          throw new ApiError(409, 'You have already rated this purchase').withCode('ALREADY_RATED');
+        }
 
-      // Calculate new rolling average
-      const oldRating = listing.rating ?? 0;
-      const oldCount = listing.ratingCount;
-      const newCount = oldCount + 1;
-      const newRating = (oldRating * oldCount + rating) / newCount;
+        const listing = await tx.marketplaceListing.findUniqueOrThrow({
+          where: { id: purchase.listingId },
+          select: { rating: true, ratingCount: true },
+        });
+        const newCount = listing.ratingCount + 1;
+        const newRating = ((listing.rating ?? 0) * listing.ratingCount + rating) / newCount;
 
-      const updated = await prisma.marketplaceListing.update({
-        where: { id: listing.id },
-        data: {
-          rating: newRating,
-          ratingCount: newCount,
-        },
-      });
+        await tx.auditLog.create({
+          data: {
+            action: 'MARKETPLACE_PURCHASE_RATED',
+            userId: buyerId,
+            method: 'SERVICE',
+            path: 'lms.marketplace',
+            params: marker,
+          },
+        });
 
-      logger.info(
-        `[Marketplace] Resource rated: ${purchase.listingId} | rating: ${rating} | ` +
-        `new avg: ${newRating.toFixed(2)}`,
-      );
+        return tx.marketplaceListing.update({
+          where: { id: purchase.listingId },
+          data: { rating: newRating, ratingCount: newCount },
+        });
+      }, { isolationLevel: 'Serializable' });
+
+      logger.info(`[Marketplace] Resource rated: ${purchase.listingId} | rating: ${rating}`);
 
       return updated;
     } catch (error: any) {

@@ -5,6 +5,7 @@ jest.mock('../../config/database', () => {
       update: jest.fn()
     },
     class: { findMany: jest.fn() },
+    classSchedule: { findMany: jest.fn(() => Promise.resolve([])) },
     instructionalAllocation: { findMany: jest.fn() },
     subjectAssignment: { findMany: jest.fn() },
     timetableRoom: { findMany: jest.fn() },
@@ -71,6 +72,7 @@ const assignment = (id: string, learningAreaId: string, teacherId: string) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockedPrisma.classSchedule.findMany.mockResolvedValue([]);
   mockedPrisma.timetableVersion.findUniqueOrThrow.mockResolvedValue(version);
   mockedPrisma.class.findMany.mockResolvedValue(classes);
   mockedPrisma.instructionalAllocation.findMany.mockResolvedValue([

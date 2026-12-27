@@ -8,6 +8,7 @@ import multer from 'multer';
 import { accountingService } from '../../services/accounting.service';
 import { buildLearnerMapFromAdmNos } from '../../services/admissionNumber.service';
 import { overpaymentCreditService } from '../../services/overpayment-credit.service';
+import { assertMpesaCodeUnused } from '../../services/mpesa-code.service';
 import { calculateLearnerInvoice } from '../../services/learnerFeeConfiguration.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -967,6 +968,10 @@ router.post(
             if (!currentInvoice || currentInvoice.archived || ['CANCELLED', 'WAIVED'].includes(currentInvoice.status)) {
               throw new Error('Invoice is no longer available for payment');
             }
+            // M-Pesa transaction codes are unique: a bulk file that repeats a
+            // code already recorded on another payment must fail the row
+            // rather than book the money twice.
+            await assertMpesaCodeUnused(tx, parsedPaymentMethod, refRaw);
             const totalBalance = Math.max(0, Number(currentInvoice.balance || 0));
             const currentTransportBal = Math.max(0, Number(currentInvoice.transportBalance || 0));
             const currentTuitionBal = Math.max(0, totalBalance - currentTransportBal);

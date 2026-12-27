@@ -475,22 +475,31 @@ const LearnersList = ({
       if (onBulkDelete) {
         let learnerIdsToDelete = selectedLearners;
 
-        // If selectAllDatabase is true, fetch all learners matching current filters
+        // If selectAllDatabase is true, fetch all matching learners across pages
         if (selectAllDatabase) {
-          const params = {
-            limit: 2000,
+          const baseParams = {
+            limit: 500,
             search: searchTerm || undefined,
             grade: filterGrade !== 'all' ? filterGrade : undefined,
             status: filterStatus !== 'all' ? filterStatus : undefined,
             stream: filterStream !== 'all' ? filterStream : undefined
           };
+          Object.keys(baseParams).forEach(key => baseParams[key] === undefined && delete baseParams[key]);
 
-          Object.keys(params).forEach(key => params[key] === undefined && delete params[key]);
-
-          const response = await learnerAPI.getAll(params);
-          if (response.success && response.data) {
-            learnerIdsToDelete = response.data.map(learner => learner.id);
-          }
+          const collected = [];
+          let page = 1;
+          let totalPages = 1;
+          do {
+            const response = await learnerAPI.getAll({ ...baseParams, page });
+            if (response.success && response.data) {
+              collected.push(...response.data.map(learner => learner.id));
+              totalPages = response.pagination?.pages || 1;
+            } else {
+              break;
+            }
+            page += 1;
+          } while (page <= totalPages);
+          learnerIdsToDelete = collected;
         }
 
         await onBulkDelete(learnerIdsToDelete);
@@ -1297,7 +1306,7 @@ const LearnersList = ({
                             <Edit size={16} />
                           </button>
                         )}
-                        {canEditLearner && learner.status === 'Active' && (isTeacher ? canTeacherModify(learner) : true) && (
+                        {canEditLearner && (learner.status === 'ACTIVE' || learner.status === 'Active') && (isTeacher ? canTeacherModify(learner) : true) && (
                           <button
                             onClick={(e) => { e.stopPropagation(); onMarkAsExited(learner.id); }}
                             className="p-1.5 text-orange-600 hover:bg-orange-50 rounded-lg transition"

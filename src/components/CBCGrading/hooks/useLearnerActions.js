@@ -11,7 +11,6 @@ export const useLearnerActions = ({
   deleteLearner,
   bulkDeleteLearners,
   promoteLearners,
-  transferOutLearner,
   showSuccess,
   showError,
   setEditingLearner,
@@ -66,7 +65,7 @@ export const useLearnerActions = ({
         showSuccess('Student deleted successfully');
         refreshBus.emit('learners');
       } else {
-        showSuccess('Error deleting student: ' + result.error);
+        showError('Error deleting student: ' + (result.error || 'Unknown error'));
       }
       setShowConfirmDialog(false);
     });
@@ -79,9 +78,9 @@ export const useLearnerActions = ({
       const count = learnerIds.length;
       showSuccess(`${count} student${count !== 1 ? 's' : ''} deleted successfully`);
     } else {
-      showSuccess(result.error || 'Error deleting students');
+      showError(result.error || 'Error deleting students');
     }
-  }, [bulkDeleteLearners, showSuccess]);
+  }, [bulkDeleteLearners, showSuccess, showError]);
 
   const handlePromoteLearners = useCallback(async (promotionData) => {
     const result = await promoteLearners(promotionData);
@@ -93,26 +92,21 @@ export const useLearnerActions = ({
 
   const handleMarkAsExited = useCallback((learnerId) => {
     setConfirmAction(() => async () => {
-      const learner = learners.find(l => l.id === learnerId);
-      if (learner) {
-        await updateLearner(learnerId, { ...learner, status: 'Exited' });
+      const result = await updateLearner(learnerId, {
+        status: 'DROPPED_OUT',
+        exitDate: new Date().toISOString().slice(0, 10),
+        exitReason: 'Marked as exited',
+      });
+      if (result?.success) {
         showSuccess('Learner marked as exited successfully');
+        refreshBus.emit('learners');
+      } else {
+        showError(result?.error || 'Failed to mark learner as exited');
       }
       setShowConfirmDialog(false);
     });
     setShowConfirmDialog(true);
-  }, [learners, updateLearner, showSuccess, setConfirmAction, setShowConfirmDialog]);
-
-  const handleTransferOut = useCallback(async (transferData) => {
-    const result = await transferOutLearner(transferData);
-    if (result.success) {
-      showSuccess('Student transfer processed successfully');
-      setCurrentPage('learners-exited');
-    } else {
-      showSuccess('Error processing transfer: ' + result.error);
-    }
-    return result;
-  }, [transferOutLearner, showSuccess, setCurrentPage]);
+  }, [updateLearner, showSuccess, showError, setConfirmAction, setShowConfirmDialog]);
 
   return {
     handleSaveLearner,
@@ -120,6 +114,5 @@ export const useLearnerActions = ({
     handleBulkDeleteLearners,
     handlePromoteLearners,
     handleMarkAsExited,
-    handleTransferOut
   };
 };

@@ -456,6 +456,14 @@ const UniformAllocationPage = () => {
         </div>
       )}
 
+      {/* Local-only persistence notice */}
+      <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+        <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+        <span>
+          Uniform allocation records are currently saved in this browser only and are not yet synced to the server database. Use <strong>Export</strong> to keep a backup copy.
+        </span>
+      </div>
+
       {/* Toolbar */}
       <div className="toolbar-card">
         <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">

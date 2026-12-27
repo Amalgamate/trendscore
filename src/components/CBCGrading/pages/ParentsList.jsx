@@ -28,6 +28,7 @@ const ParentsList = ({ parents = [], pagination, onFetchParents, onAddParent, on
   const [bulkChannel, setBulkChannel] = useState('sms');
   const [bulkMessage, setBulkMessage] = useState('');
   const [isSendingBulkMessage, setIsSendingBulkMessage] = useState(false);
+  const [isSendingBulkLogins, setIsSendingBulkLogins] = useState(false);
   const [studentsTotal, setStudentsTotal] = useState(0);
   const [allLearners, setAllLearners] = useState([]);
   const { can, isRole } = usePermissions();
@@ -296,6 +297,44 @@ const ParentsList = ({ parents = [], pagination, onFetchParents, onAddParent, on
     }
   };
 
+  const handleSendBulkCredentials = async () => {
+    const hasSelection = selectedParentIds.length > 0;
+    const scopeLabel = hasSelection
+      ? `${selectedParentIds.length} selected parent(s)`
+      : 'all registered parents who have not logged in yet';
+
+    if (
+      !window.confirm(
+        `Send portal login details (In-App Notification + WhatsApp + SMS) to ${scopeLabel}?`
+      )
+    ) {
+      return;
+    }
+
+    setIsSendingBulkLogins(true);
+    try {
+      const response = await userAPI.sendBulkParentCredentials({
+        parentIds: hasSelection ? selectedParentIds : undefined,
+        onlyNeverLoggedIn: !hasSelection,
+      });
+      if (response.success) {
+        const d = response.data || {};
+        alert(
+          `Login details dispatched:\n` +
+          `• Sent: ${d.sent ?? 0} (In-App: ${d.inAppSent ?? 0}, WhatsApp: ${d.whatsappSent ?? 0}, SMS: ${d.smsSent ?? 0})\n` +
+          `• Skipped (already logged in): ${d.skippedAlreadySignedIn ?? 0}\n` +
+          `• Failed: ${d.failed ?? 0}`
+        );
+      } else {
+        alert('Failed: ' + (response.message || 'Unknown error'));
+      }
+    } catch (err) {
+      alert(err?.message || 'An error occurred while sending bulk login details.');
+    } finally {
+      setIsSendingBulkLogins(false);
+    }
+  };
+
   const visibleParentIds = metricFilteredParents.map((p) => p.id);
   const allVisibleSelected = visibleParentIds.length > 0 && visibleParentIds.every((id) => selectedParentIds.includes(id));
 
@@ -413,6 +452,21 @@ const ParentsList = ({ parents = [], pagination, onFetchParents, onAddParent, on
               <span>{showMetrics ? 'Hide Metrics' : 'Show Metrics'}</span>
               {showMetrics ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
+            {!currentUserIsTeacher && (
+              <button
+                onClick={handleSendBulkCredentials}
+                disabled={isSendingBulkLogins}
+                className="px-3 py-2 text-xs font-semibold rounded-lg border border-amber-200 text-amber-800 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 transition flex items-center gap-2"
+                title="Send login details via In-App Notification and WhatsApp/SMS to registered parents"
+              >
+                {isSendingBulkLogins ? <Loader2 size={14} className="animate-spin" /> : <Key size={14} />}
+                <span>
+                  {selectedParentIds.length > 0
+                    ? `Send Logins (${selectedParentIds.length})`
+                    : 'Send All Logins'}
+                </span>
+              </button>
+            )}
             <button
               onClick={handleExportFilteredParents}
               className="px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition flex items-center gap-2"

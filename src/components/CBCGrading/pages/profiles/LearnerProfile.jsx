@@ -90,11 +90,11 @@ const CompactLearnerHeader = ({
     </section>
 );
 
-const LearnerProfile = ({ learner: initialLearner, onBack, brandingSettings, onNavigate }) => {
+const LearnerProfile = ({ learner: initialLearner, initialTab, onBack, brandingSettings, onNavigate }) => {
     const { showSuccess, showError } = useNotifications();
     const { user } = useAuth();
     const [currentLearner, setCurrentLearner] = useState(initialLearner);
-    const [activeTab, setActiveTab] = useState('overview');
+    const [activeTab, setActiveTab] = useState(initialTab || 'overview');
     const [financeTab, setFinanceTab] = useState('configuration');
     const [loading, setLoading] = useState(false);
     const [invoices, setInvoices] = useState([]);
@@ -364,8 +364,8 @@ const LearnerProfile = ({ learner: initialLearner, onBack, brandingSettings, onN
                                     <div className="space-y-2.5">
                                         <InfoRow label="Date of Birth" value={currentLearner.dateOfBirth ? new Date(currentLearner.dateOfBirth).toLocaleDateString() : 'N/A'} />
                                         <InfoRow label="Gender" value={currentLearner.gender} />
-                                        <InfoRow label="Nationality" value={currentLearner.nationality || 'Kenyan'} />
-                                        <InfoRow label="Religion" value={currentLearner.religion || 'Christian'} />
+                                        <InfoRow label="Nationality" value={currentLearner.nationality || 'Not recorded'} />
+                                        <InfoRow label="Religion" value={currentLearner.religion || 'Not recorded'} />
                                     </div>
                                 </div>
 

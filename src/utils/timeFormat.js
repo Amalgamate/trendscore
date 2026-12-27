@@ -209,13 +209,18 @@ export const todayDayName = () => {
  * @param {number} count     - Number of periods to generate.
  * @returns {Array<{ name: string, sequence: number, startTime: string, endTime: string, type: string, instructional: boolean }>}
  */
-export const buildPeriods = (startTime, duration, count) => {
+export const buildPeriods = (startTime, duration, count, breaks = []) => {
   const [startHour, startMinute] = startTime.split(':').map(Number);
-  const firstMinute = (startHour * 60) + startMinute;
-  return Array.from({ length: count }, (_, index) => {
-    const start = firstMinute + (index * duration);
-    const end = start + duration;
-    const format = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
-    return { name: `Period ${index + 1}`, sequence: index + 1, startTime: format(start), endTime: format(end), type: 'LESSON', instructional: true };
-  });
+  let clock = (startHour * 60) + startMinute;
+  const periods = [];
+  const add = (name, minutes, type, instructional) => {
+    periods.push({ name, sequence: periods.length + 1, startTime: minutesToTime(clock), endTime: minutesToTime(clock + minutes), type, instructional });
+    clock += minutes;
+  };
+  for (let lesson = 1; lesson <= count; lesson += 1) {
+    add(`Period ${lesson}`, duration, 'LESSON', true);
+    const pause = breaks.find(item => item.after === lesson);
+    if (pause && lesson < count) add(pause.name, pause.minutes, pause.type, false);
+  }
+  return periods;
 };

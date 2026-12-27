@@ -26,12 +26,10 @@ const AddEditTeacherPage = lazy(() => import('../pages/AddEditTeacherPage'));
 const ParentsList = lazy(() => import('../pages/ParentsList'));
 const LearningHubPage = lazy(() => import('../pages/LearningHubPage'));
 const PromotionPage = lazy(() => import('../pages/PromotionPage'));
-const TransferOutPage = lazy(() => import('../pages/TransferOutPage'));
 const DailyAttendance = lazy(() => import('../pages/attendance/AttendanceModule'));
 const AttendanceReports = lazy(() => import('../pages/attendance/AttendanceReportsV2'));
 const AttendanceSettingsPage = lazy(() => import('../pages/attendance/AttendanceSettingsPage'));
 const AdmissionsPage = lazy(() => import('../pages/AdmissionsPage'));
-const TransfersInPage = lazy(() => import('../pages/TransfersInPage'));
 const ExitedLearnersPage = lazy(() => import('../pages/ExitedLearnersPage'));
 const StudentQueuesPage = lazy(() => import('../pages/StudentQueuesPage'));
 const FormativeAssessment = lazy(() => import('../pages/FormativeAssessment'));
@@ -73,6 +71,7 @@ const SystemLogsPage = lazy(() => import('../pages/settings/SystemLogsPage'));
 const SystemControlPage = lazy(() => import('../pages/settings/SystemControlPage'));
 const OperationsInsightsPage = lazy(() => import('../pages/OperationsInsightsPage'));
 const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage'));
+const FeeApprovalsPage = lazy(() => import('../pages/ApprovalsPage/FeeApprovalsPage'));
 const InvoiceDetailPage = lazy(() => import('../pages/InvoiceDetailPage'));
 const RecordPaymentPage = lazy(() => import('../pages/RecordPaymentPage'));
 const CashierPaymentPage = lazy(() => import('../pages/CashierPaymentPage'));
@@ -586,12 +585,13 @@ const PageRouter = ({
                   setEditingLearner(null);
                 }}
                 onDelete={admissionLearner ? () => handleDeleteLearner(admissionLearner.id) : null}
-                onNavigateToFees={() => setCurrentPage('fees-structure')}
+                onNavigateToFees={(saved) => (saved?.id
+                  ? handleNavigate('learner-profile', { learner: saved, tab: 'financials' })
+                  : handleNavigate('fees-structure'))}
                 learner={admissionLearner}
                 learnerId={admissionLearnerId}
               />
             );
-          case 'learners-transfers-in': return <TransfersInPage />;
           case 'learners-exited': return <ExitedLearnersPage />;
           // The four registry desk queues now share one screen with a tab rail.
           // The legacy paths stay routed so old bookmarks and deep links still
@@ -603,8 +603,6 @@ const PageRouter = ({
           case 'learners-graduates': return <StudentQueuesPage initialTab="graduates" />;
           case 'learners-promotion':
             return <PromotionPage learners={learners} onPromote={handlePromoteLearners} showNotification={showSuccess} showError={showError} />;
-          case 'learners-transfer-out':
-            return <TransferOutPage learners={learners} onTransferOut={handleTransferOut} showNotification={showSuccess} />;
           case 'learners-uniform': return <UniformAllocationPage />;
           case 'learners-id-print': return <IDPrintingPage />;
 
@@ -612,6 +610,7 @@ const PageRouter = ({
             return (
               <LearnerProfile
                 learner={pageParams.learner}
+                initialTab={pageParams.tab}
                 onBack={() => {
                   if (user?.role === 'TEACHER') {
                     handleNavigate('teacher-learner-analysis');
@@ -987,6 +986,7 @@ const PageRouter = ({
           case 'fees-insights': return <FeeCollectionPage learnerId={pageParams.learnerId} grade={pageParams.grade} initialTab="insights" />;
           case 'fees-invoice-detail': return <InvoiceDetailPage invoice={pageParams.invoice} />;
           case 'fees-cashier': return <CashierPaymentPage />;
+          case 'fees-approvals': return <FeeApprovalsPage />;
           case 'fees-refunds': return <FeeRefundsPage />;
           case 'fees-assigned': return <TeacherFeeInfoPage />;
           case 'fees-record-payment': return <RecordPaymentPage invoice={pageParams.invoice} initialMode={pageParams.initialMode} returnPage={pageParams.returnPage} />;

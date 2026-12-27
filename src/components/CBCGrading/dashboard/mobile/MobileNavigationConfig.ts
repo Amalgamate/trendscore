@@ -115,7 +115,7 @@ export const MOBILE_NAV_CONFIGS: Record<RoleType, MobileNavConfig> = {
         icon: Users,
         path: 'learners-list',
         permission: 'VIEW_ALL_LEARNERS',
-        activePaths: ['learners-list', 'learners-admissions', 'learners-transfers-in', 'learners-exited'],
+        activePaths: ['learners-list', 'learners-admissions', 'learners-exited'],
         color: 'text-violet-600'
       },
       {

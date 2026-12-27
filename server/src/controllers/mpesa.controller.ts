@@ -8,6 +8,7 @@ import { PRODUCT_DISPLAY_NAME } from '../config/productIdentity';
 import { LMSMarketplaceService } from '../services/lms-marketplace.service';
 import { accountingService } from '../services/accounting.service';
 import { overpaymentCreditService } from '../services/overpayment-credit.service';
+import { assertMpesaCodeUnused } from '../services/mpesa-code.service';
 import type { AuthRequest } from '../middleware/permissions.middleware';
 import { assertCanAccessInvoicePayment } from '../services/finance-access.service';
 import { parentAccessService } from '../services/parent-access.service';
@@ -333,6 +334,19 @@ export const handleCallback = async (req: Request, res: Response) => {
                 return res.json({ success: true });
             }
 
+            // Confirm with Safaricom before any money is posted.
+            if (isSuccess) {
+                const confirmation = await mpesaService.queryStatus(checkoutRequestId);
+                if (confirmation.state !== 'COMPLETE') {
+                    logger.error(`[MpesaCallback] Safaricom has not confirmed ${checkoutRequestId} (${confirmation.state}); nothing posted.`);
+                    await prisma.mpesaTransaction.update({
+                        where: { id: transaction.id },
+                        data: { resultDesc: `Callback received but not confirmed by Safaricom; review receipt ${receipt}` },
+                    });
+                    return res.status(500).json({ success: false, message: 'Payment not yet confirmed.' });
+                }
+            }
+
             if (isSuccess) {
                 // If tied to a specific invoice, apply directly
                 if (transaction.invoiceId) {
@@ -627,6 +641,8 @@ export const resolveUnmatchedPayment = async (req: Request, res: Response) => {
         const receiptNumber = `MPESA-${unmatched.receiptNo}`;
         try {
             await prisma.$transaction(async (tx) => {
+                // A repeat of this same assignment (same receipt number) is handled below.
+                await assertMpesaCodeUnused(tx, 'MPESA', unmatched.receiptNo, receiptNumber);
                 const createdPayment = await tx.feePayment.create({
                     data: {
                         invoiceId,
@@ -1107,46 +1123,33 @@ export const handleB2cTimeout = async (req: Request, res: Response) => {
             });
 
             if (matchingTx) {
-                // Mark the M-Pesa transaction as FAILED (TIMEOUT is not a valid
-                // MpesaStatus enum value — use FAILED with a descriptive resultDesc
-                // so finance staff know the B2C timed out and funds must be verified)
+                // Keep the payout PENDING: the money may or may not have been sent.
+                // Pending blocks a retry and lets a late B2C result settle it.
+                const note = 'B2C request timed out in Daraja queue — verify whether funds were disbursed before retrying.';
                 await prisma.mpesaTransaction.update({
                     where: { id: matchingTx.id },
-                    data: {
-                        status: 'FAILED',
-                        resultDesc: 'B2C request timed out in Daraja queue — verify whether funds were disbursed before retrying.',
-                    },
+                    data: { resultDesc: note },
                 });
 
-                // If this was a refund payout, mark it for manual processing
+                // A refund payout stays APPROVED until a result arrives.
                 const refundId = (matchingTx.metadata as any)?.refundId;
                 if (refundId) {
                     try {
-                        // Mark the refund as MANUAL so finance staff can process it
-                        // outside of B2C. We don't use markFailed() because the
-                        // B2C didn't actually fail — it timed out, meaning the
-                        // money may or may not have been sent. Staff must verify.
                         await prisma.refund.update({
                             where: { id: refundId },
-                            data: {
-                                status: 'MANUAL',
-                                b2cFailureReason: 'B2C request timed out in Daraja queue — verify whether funds were disbursed before retrying.',
-                            },
+                            data: { b2cFailureReason: note },
                         });
-                        logger.warn(`[B2CTimeout] Refund ${refundId} marked MANUAL due to timeout`);
                     } catch (err: any) {
                         logger.error(`[B2CTimeout] Failed to update refund ${refundId}:`, err?.message);
                     }
                 }
 
-                // If this was a payroll payout, log a warning — the payroll
-                // record is left in GENERATED status so staff can verify whether
-                // funds were actually disbursed before retrying or marking VOID.
+                // The payroll record stays GENERATED; the pending payout blocks a retry.
                 if (matchingTx.payrollRecordId) {
                     logger.warn(`[B2CTimeout] Payroll payout timed out for record ${matchingTx.payrollRecordId} — verify with Safaricom before retrying`);
                 }
 
-                logger.info(`[B2CTimeout] Updated MpesaTransaction ${matchingTx.id} → FAILED (timeout)`);
+                logger.info(`[B2CTimeout] MpesaTransaction ${matchingTx.id} left PENDING (timeout)`);
             } else {
                 logger.warn(`[B2CTimeout] No matching PENDING payout for conversation ${conversationId}`);
             }

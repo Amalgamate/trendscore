@@ -10,7 +10,7 @@ export const LEARNER_PAYLOAD_KEYS = [
   'address', 'county', 'subCounty', 'previousSchool', 'religion', 'nationality',
   'isTransportStudent', 'photo',
   'isScholarshipStudent', 'scholarshipType', 'scholarshipAmount',
-  'generateInvoice', 'changeReason', 'status', 'exitDate', 'exitReason',
+  'generateInvoice', 'changeReason', 'ageOverrideReason', 'status', 'exitDate', 'exitReason',
   'orphanFields',
 ];
 

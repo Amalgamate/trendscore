@@ -27,10 +27,11 @@ import {
   GraduationCap,
   Lightbulb,
   RefreshCw,
+  ShieldQuestion,
   Users,
   Wallet,
 } from 'lucide-react';
-import { dashboardAPI, transportAPI } from '../../../services/api';
+import { dashboardAPI, transportAPI, approvalAPI } from '../../../services/api';
 import { QuickActions } from '../shared';
 import { useModuleAccess } from '../../../contexts/ModuleAccessContext';
 import { hasPageAccess } from '../utils/appAccess';
@@ -226,6 +227,56 @@ const MobileModuleRow = ({ module, onNavigate }) => {
   );
 };
 
+// ── Approvals card ───────────────────────────────────────────────────────────
+// Approval visibility is role-gated, not permission-gated: the fee-adjustment
+// permission is the authority the API checks, but on the dashboard it is the
+// school's leadership (ADMIN, SUPER_ADMIN, HEAD_TEACHER) who land here.
+const APPROVER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'];
+
+// Mirrors the backend's getCanonicalRoles(): both the scalar `role` and the
+// `roles` array count, so a stale role array can never hide the active role.
+const isApproverUser = (user) => {
+  const roles = [
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+    user?.role,
+  ]
+    .map((role) => String(role || '').trim().toUpperCase())
+    .filter(Boolean);
+  return roles.some((role) => APPROVER_ROLES.includes(role));
+};
+
+const ApprovalsCard = ({ stats, loading, onOpen }) => {
+  const pending = Number(stats?.pending || 0);
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="surface-panel flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:border-slate-300"
+    >
+      <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+        <ShieldQuestion size={17} strokeWidth={2} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-body font-medium text-gray-900">Approvals</p>
+        <p className="mt-0.5 text-caption text-gray-500">
+          {loading
+            ? 'Checking what needs your decision'
+            : pending > 0
+              ? `${integer(pending)} request${pending === 1 ? '' : 's'} waiting for you`
+              : 'Nothing waits on your decision'}
+        </p>
+      </div>
+      {pending > 0 && (
+        <span className="flex-shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-label font-semibold tabular-nums text-amber-800">
+          {integer(pending)}
+        </span>
+      )}
+      <ChevronRight size={16} className="flex-shrink-0 text-slate-400" />
+    </button>
+  );
+};
+
 // ── Dashboard ────────────────────────────────────────────────────────────────
 
 const TONE = {
@@ -245,6 +296,8 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
   const [dashboard, setDashboard] = useState(null);
   const [transportSummary, setTransportSummary] = useState(null);
   const [transportReports, setTransportReports] = useState(null);
+  const [approvalStats, setApprovalStats] = useState(null);
+  const [approvalsLoading, setApprovalsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [tutorsPopup, setTutorsPopup] = useState({ open: false, statusFilter: 'PRESENT', title: 'Present Tutors Today' });
@@ -253,6 +306,7 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
   const isMobile = mode === 'mobile';
   const greeting = getGreeting();
   const displayName = getDisplayName(user);
+  const showApprovalsCard = useMemo(() => isApproverUser(user), [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -292,6 +346,30 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
       cancelled = true;
     };
   }, []);
+
+  // ── Approvals KPI — only fetched for users who can action approvals ──────
+  useEffect(() => {
+    if (!showApprovalsCard) return undefined;
+    let cancelled = false;
+    setApprovalsLoading(true);
+
+    (async () => {
+      try {
+        const res = await approvalAPI.dashboard();
+        if (!cancelled) setApprovalStats(res?.data || null);
+      } catch {
+        // A failed KPI fetch must not take the dashboard down with it — the
+        // card still links through to the full Approvals screen.
+        if (!cancelled) setApprovalStats(null);
+      } finally {
+        if (!cancelled) setApprovalsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showApprovalsCard]);
 
   // ── Derived data ──────────────────────────────────────────────────────────
   const stats = dashboard?.stats || {};
@@ -615,6 +693,15 @@ const ExecutiveOwnerDashboard = ({ user, onNavigate, brandingSettings, mode = 'd
             tone={budgetUsagePct > 90 ? 'bad' : 'neutral'}
           />
         </div>
+
+        {/* ── Approvals (approvers only) ──────────────────────────────── */}
+        {showApprovalsCard && (
+          <ApprovalsCard
+            stats={approvalStats}
+            loading={approvalsLoading}
+            onOpen={() => onNavigate?.('fees-approvals')}
+          />
+        )}
 
         {/* ── Tutors row (desktop only) ────────────────────────────────── */}
         {!isMobile && (

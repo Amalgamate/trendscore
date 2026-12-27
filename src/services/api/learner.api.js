@@ -60,7 +60,6 @@ export const learnerAPI = {
     const queryString = new URLSearchParams(params).toString();
     return fetchWithAuth(`/learners/grade/${grade}${queryString ? `?${queryString}` : ''}`);
   },
-  getParentChildren: async (parentId) => fetchWithAuth(`/learners/parent/${parentId}`),
   create: async (learnerData) => {
     cacheDelPrefix('learners:');
     return fetchWithAuth('/learners', { method: 'POST', body: JSON.stringify(learnerData) });
@@ -80,8 +79,6 @@ export const learnerAPI = {
   },
   uploadPhoto: async (id, photoData) =>
     fetchWithAuth(`/learners/${id}/photo`, { method: 'POST', body: JSON.stringify({ photoData }) }),
-  transferOut: async (transferData) =>
-    fetchWithAuth('/learners/transfer-out', { method: 'POST', body: JSON.stringify(transferData) }),
   bulkPromote: async (promotionData) => {
     cacheDelPrefix('learners:');
     return fetchWithAuth('/learners/bulk-promote', { method: 'POST', body: JSON.stringify(promotionData) });

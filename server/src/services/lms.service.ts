@@ -8,6 +8,7 @@
 import { PrismaClient, CourseStatus, ContentType, EnrollmentStatus } from '@prisma/client';
 import { ApiError } from '../utils/error.util';
 import { resolveStudentLearnerForUser } from './student-account-link.service';
+import { LMSAchievementsService } from './lms-achievements.service';
 
 const prisma = new PrismaClient();
 

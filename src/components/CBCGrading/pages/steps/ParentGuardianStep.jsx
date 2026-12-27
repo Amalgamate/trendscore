@@ -79,7 +79,10 @@ const ParentGuardianStep = ({ formData = {}, onChange, phoneErrors = {} }) => {
     };
   };
 
-  const composeName = (first = '', middle = '', last = '') => [first, middle, last].filter(Boolean).join(' ').trim();
+  const composeName = (first = '', middle = '', last = '') => [first, middle, last]
+    .map((part) => String(part || '').trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join(' ');
 
   const buildLinkedParentPatch = (contact, parent) => {
     const parentName = composeName(parent.firstName, '', parent.lastName);
@@ -147,7 +150,7 @@ const ParentGuardianStep = ({ formData = {}, onChange, phoneErrors = {} }) => {
     });
   };
 
-  const handleFieldChange = (field, value) => {
+  const handleFieldChange = (field, value, extraPatch = {}) => {
     const contact = CONTACTS.find(
       (entry) =>
         field === entry.nameField ||
@@ -155,7 +158,7 @@ const ParentGuardianStep = ({ formData = {}, onChange, phoneErrors = {} }) => {
         field === entry.emailField
     );
     const unlinkPatch = contact ? clearSelectedParentIfNeeded(contact, value, field) : {};
-    const next = { ...formData, ...unlinkPatch, [field]: value };
+    const next = { ...formData, ...unlinkPatch, ...extraPatch, [field]: value };
     const selected = CONTACTS.find((c) => c.key === formData.primaryContactType);
     if (selected && (field === selected.nameField || field === selected.phoneField || field === selected.emailField)) {
       onChange({
@@ -357,7 +360,12 @@ const ParentGuardianStep = ({ formData = {}, onChange, phoneErrors = {} }) => {
         {(() => {
           const contact = activeContact;
           const isPrimary = formData.primaryContactType === contact.key;
-          const nameParts = splitNameParts(formData[contact.nameField]);
+          // Keep what was typed in each box (spaces included) while it still
+          // matches the saved name; otherwise split the saved name.
+          const typed = formData.nameParts?.[contact.key];
+          const nameParts = typed && composeName(typed.first, typed.middle, typed.last) === (formData[contact.nameField] || '')
+            ? typed
+            : splitNameParts(formData[contact.nameField]);
           const updateNamePart = (part, value) => {
             const next = {
               first: nameParts.first,
@@ -365,7 +373,11 @@ const ParentGuardianStep = ({ formData = {}, onChange, phoneErrors = {} }) => {
               last: nameParts.last,
               [part]: value
             };
-            handleFieldChange(contact.nameField, composeName(next.first, next.middle, next.last));
+            handleFieldChange(
+              contact.nameField,
+              composeName(next.first, next.middle, next.last),
+              { nameParts: { ...formData.nameParts, [contact.key]: next } }
+            );
           };
           return (
             <div className="space-y-4 p-4" role="tabpanel" aria-label={`${contact.label} details`}>

@@ -30,6 +30,7 @@ const ReportsHub = ({ onNavigate }) => {
         </p>
       </div>
 
+      {/* I will come back to that later.
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card
           icon={FileText}
@@ -50,6 +51,7 @@ const ReportsHub = ({ onNavigate }) => {
           onClick={() => onNavigate?.('assess-summative-assessment')}
         />
       </div>
+      */}
     </div>
   );
 };

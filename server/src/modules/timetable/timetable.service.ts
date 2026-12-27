@@ -3,6 +3,7 @@ import prisma from '../../config/database';
 import { ApiError } from '../../utils/error.util';
 import { conflictEngine } from './conflict-engine.service';
 import { NotificationService } from '../../services/notification.service';
+import { addDays, applyReliefCovers, nextDateForDay, REVIEW_STATUSES, todayInNairobi, weekdayOf } from './schedule-guards';
 
 const entryInclude = {
   class: { select: { id: true, name: true, grade: true, stream: true } },
@@ -69,25 +70,39 @@ export class TimetableService {
       const newEnd   = data.endTime   ? toMinutes(data.endTime)   : toMinutes(period.endTime);
       const oldDuration = toMinutes(period.endTime) - toMinutes(period.startTime);
       const newDuration = newEnd - newStart;
-      const shift = newDuration - oldDuration; // positive = break got longer → shift everything after forward
+      if (newDuration <= 0) throw new ApiError(400, 'A period must end after it starts.');
+      // How far the end moved: covers both a longer period and a period moved later.
+      const shift = newEnd - toMinutes(period.endTime);
 
       const allPeriods = period.bellSchedule.periods;
       const laterPeriods = allPeriods.filter(p => p.sequence > period.sequence);
 
       await prisma.$transaction(async tx => {
-        // Update the target period
-        await tx.bellPeriod.update({ where: { id: periodId }, data });
-        // Cascade-shift all subsequent periods
-        if (shift !== 0) {
-          for (const p of laterPeriods) {
-            await tx.bellPeriod.update({
-              where: { id: p.id },
-              data: {
-                startTime: toTime(toMinutes(p.startTime) + shift),
-                endTime:   toTime(toMinutes(p.endTime)   + shift)
-              }
-            });
-          }
+        const changes = [
+          { id: periodId, data, startTime: toTime(newStart), endTime: toTime(newEnd) },
+          ...(shift !== 0 ? laterPeriods.map(p => {
+            const startTime = toTime(toMinutes(p.startTime) + shift);
+            const endTime = toTime(toMinutes(p.endTime) + shift);
+            return { id: p.id, data: { startTime, endTime }, startTime, endTime };
+          }) : [])
+        ];
+        // Moving later: update the last period first so unique times never collide.
+        if (shift > 0) changes.reverse();
+        const editable = { status: { notIn: ['PUBLISHED', 'LOCKED', 'ARCHIVED'] as TimetableVersionStatus[] } };
+        await tx.timetableVersion.updateMany({
+          where: {
+            status: { in: REVIEW_STATUSES as TimetableVersionStatus[] },
+            entries: { some: { bellPeriodId: { in: changes.map(change => change.id) } } }
+          },
+          data: { status: 'DRAFT' }
+        });
+        for (const change of changes) {
+          await tx.bellPeriod.update({ where: { id: change.id }, data: change.data });
+          // Keep lessons already placed in draft versions on the new times.
+          await tx.timetableEntry.updateMany({
+            where: { bellPeriodId: change.id, version: editable },
+            data: { startTime: change.startTime, endTime: change.endTime }
+          });
         }
       });
       return prisma.bellPeriod.findUniqueOrThrow({ where: { id: periodId } });
@@ -151,7 +166,8 @@ export class TimetableService {
     if (['PUBLISHED', 'LOCKED', 'ARCHIVED'].includes(version.status)) throw new ApiError(400, 'This timetable version is not editable.');
     await prisma.$transaction([
       prisma.timetableEntry.deleteMany({ where: { versionId, locked: false } }),
-      prisma.timetableEntry.createMany({ data: entries.map(entry => ({ ...entry, versionId })) })
+      prisma.timetableEntry.createMany({ data: entries.map(entry => ({ ...entry, versionId })) }),
+      prisma.timetableVersion.updateMany({ where: { id: versionId, status: { in: REVIEW_STATUSES as TimetableVersionStatus[] } }, data: { status: 'DRAFT' } })
     ]);
     return this.versionEntries(versionId);
   }
@@ -162,6 +178,9 @@ export class TimetableService {
     const schedulingChange = ['day', 'startTime', 'endTime', 'bellPeriodId', 'classId', 'teacherId', 'roomId', 'learningAreaId']
       .some(field => Object.prototype.hasOwnProperty.call(data, field));
     if (entry.locked && schedulingChange) throw new ApiError(400, 'Unlock this lesson before moving or reassigning it.');
+    if (schedulingChange && REVIEW_STATUSES.includes(entry.version.status)) {
+      await prisma.timetableVersion.update({ where: { id: versionId }, data: { status: 'DRAFT' } });
+    }
     return prisma.timetableEntry.update({ where: { id: entryId }, data, include: entryInclude });
   }
 
@@ -231,6 +250,25 @@ export class TimetableService {
     if (conflicts.some(conflict => conflict.severity === 'ERROR')) throw new ApiError(400, 'Resolve all hard conflicts before publishing.');
 
     const classIds = [...new Set(version.entries.map(entry => entry.classId))];
+
+    // Teachers and rooms are shared with classes this version does not replace.
+    const otherLessons = await prisma.classSchedule.findMany({
+      where: {
+        active: true,
+        classId: { notIn: classIds },
+        academicYear: version.plan.academicYear,
+        OR: [{ semester: version.plan.term }, { semester: null }]
+      },
+      include: { class: { select: { name: true } } }
+    });
+    for (const entry of version.entries) {
+      const clash = otherLessons.find(row =>
+        row.day.toUpperCase() === entry.day.toUpperCase() && overlaps(row, entry) &&
+        ((entry.teacherId && row.teacherId === entry.teacherId) || (entry.room && row.room === entry.room.name)));
+      if (clash) {
+        throw new ApiError(400, `Cannot publish: ${entry.class.name} on ${entry.day} ${entry.startTime} uses a teacher or room already booked for ${clash.class.name}.`);
+      }
+    }
 
     // Count manual overrides that exist for this term — informational only.
     // Publishing always proceeds; the warning is surfaced in the UI so admins
@@ -333,11 +371,17 @@ export class TimetableService {
       where: { id: planId },
       include: { versions: true }
     });
-    const hasPublished = plan.versions.some(v => v.status === 'PUBLISHED');
+    const publishedIds = plan.versions.filter(v => v.status === 'PUBLISHED').map(v => v.id);
     await prisma.$transaction(async tx => {
-      if (hasPublished) {
+      if (publishedIds.length) {
+        // Only the classes this plan published. Other plans stay live.
+        const planClasses = await tx.timetableEntry.findMany({
+          where: { versionId: { in: publishedIds } },
+          select: { classId: true },
+          distinct: ['classId']
+        });
         await tx.classSchedule.deleteMany({
-          where: { academicYear: plan.academicYear, semester: plan.term }
+          where: { classId: { in: planClasses.map(item => item.classId) }, academicYear: plan.academicYear, semester: plan.term }
         });
       }
       await tx.timetablePlan.delete({ where: { id: planId } });
@@ -762,6 +806,7 @@ export class TimetableService {
   async assignReliefCover(data: {
     scheduleId: string;
     reliefTeacherId: string;
+    date?: string;
     reason?: string;
     overriddenBy?: string;
   }) {
@@ -778,12 +823,15 @@ export class TimetableService {
       select: { id: true, firstName: true, lastName: true }
     });
 
-    // Guard against double-booking the substitute. Previously this wrote
-    // straight to teacherId with no clash check at all — two relief
-    // assignments could silently double-book the same substitute. Fetch
-    // every candidate for the day/term and check overlap in JS, rather than
-    // findFirst (which only inspects one row and could miss the row that
-    // actually overlaps if the teacher has several lessons that day).
+    // Cover applies to one date. Default: the next time this lesson happens.
+    const date = data.date ? new Date(`${data.date}T00:00:00.000Z`) : nextDateForDay(schedule.day);
+    if (weekdayOf(date) !== schedule.day.toUpperCase()) {
+      throw new ApiError(400, `That date is not a ${schedule.day}.`);
+    }
+    if (date < todayInNairobi()) throw new ApiError(400, 'Cover cannot be assigned for a past date.');
+
+    // Guard against double-booking the substitute. Check every lesson that
+    // day, then any cover they already hold on the same date.
     const clashCandidates = await prisma.classSchedule.findMany({
       where: {
         teacherId: data.reliefTeacherId,
@@ -799,29 +847,32 @@ export class TimetableService {
       throw new ApiError(409, `Cannot assign: ${reliefTeacher.firstName} ${reliefTeacher.lastName} is already teaching ${clash.subject} for ${clash.class.name} at that time (${clash.day} ${clash.startTime}–${clash.endTime}).`);
     }
 
-    const updated = await prisma.classSchedule.update({
-      where: { id: data.scheduleId },
-      data: {
-        teacherId: data.reliefTeacherId,
-        isOverride: true,
-        overriddenBy: data.overriddenBy || 'system',
-      },
-      include: {
-        class: { select: { name: true } },
-        learningArea: { select: { name: true } },
-        teacher: { select: { firstName: true, lastName: true } }
+    const otherCovers = await prisma.reliefCover.findMany({
+      where: { reliefTeacherId: data.reliefTeacherId, date, scheduleId: { not: data.scheduleId } }
+    });
+    if (otherCovers.length) {
+      const covered = await prisma.classSchedule.findMany({ where: { id: { in: otherCovers.map(c => c.scheduleId) } } });
+      if (covered.some(row => overlaps(row, schedule))) {
+        throw new ApiError(409, `Cannot assign: ${reliefTeacher.firstName} ${reliefTeacher.lastName} is already covering another lesson at that time.`);
       }
+    }
+
+    const cover = { reliefTeacherId: data.reliefTeacherId, reason: data.reason || null, createdById: data.overriddenBy || null };
+    const updated = await prisma.reliefCover.upsert({
+      where: { scheduleId_date: { scheduleId: data.scheduleId, date } },
+      create: { scheduleId: data.scheduleId, date, ...cover },
+      update: cover
     });
 
     return {
       success: true,
-      message: `Assigned ${reliefTeacher.firstName} ${reliefTeacher.lastName} to cover ${schedule.subject} for ${schedule.class.name} (${schedule.day} ${schedule.startTime}–${schedule.endTime})`,
-      schedule: updated
+      message: `Assigned ${reliefTeacher.firstName} ${reliefTeacher.lastName} to cover ${schedule.subject} for ${schedule.class.name} on ${date.toISOString().slice(0, 10)} (${schedule.startTime}–${schedule.endTime})`,
+      cover: updated
     };
   }
 
   async batchAssignRelief(data: {
-    assignments: Array<{ scheduleId: string; reliefTeacherId: string; reason?: string }>;
+    assignments: Array<{ scheduleId: string; reliefTeacherId: string; date?: string; reason?: string }>;
     overriddenBy?: string;
   }) {
     // Per-item error isolation: one bad assignment (a clash, a missing
@@ -834,6 +885,7 @@ export class TimetableService {
         const res = await this.assignReliefCover({
           scheduleId: a.scheduleId,
           reliefTeacherId: a.reliefTeacherId,
+          date: a.date,
           reason: a.reason,
           overriddenBy: data.overriddenBy
         });
@@ -877,22 +929,22 @@ export class TimetableService {
       })
     ]);
 
-    // Count relief overrides
-    const overrideLessons = schedules.filter(s => s.isOverride);
-    const regularLessons = schedules.filter(s => !s.isOverride);
-
-    // Relief workload by teacher
-    const coverStats = new Map<string, number>();
-    for (const s of overrideLessons) {
-      if (s.teacherId) {
-        coverStats.set(s.teacherId, (coverStats.get(s.teacherId) || 0) + 1);
+    // Dated relief cover given this year
+    const covers = await prisma.reliefCover.findMany({
+      where: {
+        scheduleId: { in: schedules.map(s => s.id) },
+        date: { gte: new Date(Date.UTC(Number(year), 0, 1)), lte: addDays(todayInNairobi(), 6) }
       }
+    });
+    const coverStats = new Map<string, number>();
+    for (const cover of covers) {
+      coverStats.set(cover.reliefTeacherId, (coverStats.get(cover.reliefTeacherId) || 0) + 1);
     }
 
     const teacherWorkloads = teachers.map(t => ({
       id: t.id,
       name: `${t.firstName} ${t.lastName}`,
-      regularLessons: schedules.filter(s => s.teacherId === t.id && !s.isOverride).length,
+      regularLessons: schedules.filter(s => s.teacherId === t.id).length,
       coverLessons: coverStats.get(t.id) || 0,
       totalWeeklyLessons: schedules.filter(s => s.teacherId === t.id).length
     })).sort((a, b) => b.coverLessons - a.coverLessons);
@@ -901,9 +953,10 @@ export class TimetableService {
       academicYear: year,
       semester,
       totalLessons: schedules.length,
-      regularLessons: regularLessons.length,
-      reliefCoverLessons: overrideLessons.length,
-      continuityRate: schedules.length > 0 ? Math.round(((schedules.length - overrideLessons.length) / schedules.length) * 100) : 100,
+      regularLessons: schedules.length,
+      reliefCoverLessons: covers.length,
+      // Share of this week's lesson slots with no cover recorded.
+      continuityRate: schedules.length > 0 ? Math.round(((schedules.length - covers.filter(c => c.date >= todayInNairobi()).length) / schedules.length) * 100) : 100,
       teacherWorkloads: teacherWorkloads.filter(t => t.totalWeeklyLessons > 0)
     };
   }
@@ -1039,7 +1092,7 @@ export class TimetableService {
       isExamWeek,
       hasMidterm,
       dayMilestones,
-      schedules
+      schedules: await applyReliefCovers(schedules, weekStart)
     };
   }
 }

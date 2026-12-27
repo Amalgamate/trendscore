@@ -180,6 +180,20 @@ export class AutomaticGeneratorService {
       : [];
 
     const occupancy = new OccupancyIndex();
+    // Entries that survive this run: locked lessons, plus every lesson of a
+    // class that was not selected for regeneration.
+    const selected = options.classIds?.length ? new Set(classes.map(item => item.id)) : null;
+    const kept = version.entries.filter(entry => entry.locked || (selected && !selected.has(entry.classId)));
+    // Live lessons of classes outside this run (for example another level's
+    // plan) still use shared teachers and rooms.
+    const liveElsewhere = await prisma.classSchedule.findMany({
+      where: {
+        active: true,
+        academicYear: version.plan.academicYear,
+        OR: [{ semester: version.plan.term }, { semester: null }],
+        classId: { notIn: [...new Set([...classes.map(item => item.id), ...kept.map(entry => entry.classId)])] }
+      }
+    });
     // Blackout windows (available === false) per teacher/room/day.
     const teacherBlocks = new Map<string, { startTime: string; endTime: string }[]>();
     const roomBlocks = new Map<string, { startTime: string; endTime: string }[]>();
@@ -197,7 +211,18 @@ export class AutomaticGeneratorService {
     }
 
     const locked = version.entries.filter(entry => entry.locked);
-    for (const entry of locked) occupancy.add(entry);
+    for (const entry of kept) occupancy.add(entry);
+    for (const row of liveElsewhere) {
+      occupancy.add({
+        classId: row.classId,
+        learningAreaId: row.learningAreaId || '',
+        teacherId: row.teacherId,
+        roomId: rooms.find(room => room.name === row.room)?.id || null,
+        day: DEFAULT_DAYS.find(name => name.toUpperCase() === row.day.toUpperCase()) || row.day,
+        startTime: row.startTime,
+        endTime: row.endTime
+      });
+    }
     const generated: GeneratedEntry[] = [];
     const unresolved: UnresolvedAllocation[] = [];
     const teacherLoad = new Map<string, number>();
@@ -231,14 +256,23 @@ export class AutomaticGeneratorService {
         right.allocation.targetWeeklyPeriods - left.allocation.targetWeeklyPeriods);
 
     const placeAllocation = (classItem: (typeof classes)[number], allocation: (typeof allocations)[number]) => {
-      const candidates = relevantAssignments
-        .filter(item => item.learningAreaId === allocation.learningAreaId && normalize(item.grade) === normalize(classItem.grade))
+      const gradeAssignments = relevantAssignments
+        .filter(item => item.learningAreaId === allocation.learningAreaId && normalize(item.grade) === normalize(classItem.grade));
+      // A teacher assigned to this class wins over grade-wide assignments.
+      // Teachers assigned to a different stream are never used.
+      const forClass = gradeAssignments.filter(item => item.classId === classItem.id);
+      const pool = (forClass.length ? forClass : gradeAssignments.filter(item => !item.classId))
         .sort((left, right) => (teacherLoad.get(left.teacherId) || 0) - (teacherLoad.get(right.teacherId) || 0));
+      const existing = kept.filter(entry => entry.classId === classItem.id && entry.learningAreaId === allocation.learningAreaId);
+      // One teacher per class and subject for the whole week.
+      const chosen = pool.find(item => existing.some(entry => entry.teacherId === item.teacherId)) || pool[0];
+      const candidates = chosen ? [chosen] : [];
       const requiredRooms = allocation.requiredRoomType
         ? rooms.filter(room => room.type === allocation.requiredRoomType)
         : [null];
-      let scheduled = locked.filter(entry => entry.classId === classItem.id && entry.learningAreaId === allocation.learningAreaId).length;
-      let preferDouble = Boolean(allocation.requiresDouble);
+      let scheduled = existing.length;
+      // "Requires double" means one double lesson a week, not all doubles.
+      let preferDouble = Boolean(allocation.requiresDouble) && !existing.some(entry => entry.lessonType === TimetableLessonType.DOUBLE);
       let attempts = 0;
 
       while (scheduled < allocation.targetWeeklyPeriods && attempts < allocation.targetWeeklyPeriods * days.length * periods.length * 3) {
@@ -261,20 +295,20 @@ export class AutomaticGeneratorService {
             left.jitter - right.jitter);
 
         let placed = false;
-        for (const slot of slots) {
+        // First try every slot that keeps the teacher under the daily cap, then any slot.
+        const passes = [
+          ...slots.map(slot => ({ ...slot, capped: true })),
+          ...slots.map(slot => ({ ...slot, capped: false }))
+        ];
+        for (const slot of passes) {
           const dailyCount = occupancy.classDayCount(classItem.id, slot.day);
           if (dailyCount + blockSize > maxDailyLessons) continue;
           const blockPeriods = blockSize === 2 ? [slot.period, periods[slot.index + 1]] : [slot.period];
 
-          // Two candidate passes: first only teachers still under the soft daily
-          // cap; if none fits, fall back to any candidate so placement never
-          // blocks on a soft preference.
           const orderedCandidates = candidates.length ? candidates : [null];
-          const underCap = orderedCandidates.filter(candidate =>
-            !candidate || occupancy.teacherDayCount(candidate.teacherId, slot.day) < softTeacherDailyCap);
-          // Run the capped pass first; fall back to the unrestricted pass only
-          // when the capped pass had candidates but nothing fit.
-          const candidateSets = underCap.length ? [underCap, orderedCandidates] : [orderedCandidates];
+          const usable = orderedCandidates.filter(candidate =>
+            !slot.capped || !candidate || occupancy.teacherDayCount(candidate.teacherId, slot.day) + blockSize <= softTeacherDailyCap);
+          const candidateSets = [usable];
           for (const candidateSet of candidateSets) {
             for (const assignment of candidateSet) {
               for (const room of requiredRooms) {
@@ -296,6 +330,7 @@ export class AutomaticGeneratorService {
                   if (assignment) teacherLoad.set(assignment.teacherId, (teacherLoad.get(assignment.teacherId) || 0) + block.length);
                   scheduled += block.length;
                   placed = true;
+                  if (blockSize === 2) preferDouble = false;
                   break;
                 }
               }
@@ -321,7 +356,7 @@ export class AutomaticGeneratorService {
 
     for (const { classItem, allocation } of work) {
       const result = placeAllocation(classItem, allocation);
-      if (result.scheduled < allocation.targetWeeklyPeriods) {
+      if (result.scheduled < allocation.targetWeeklyPeriods || !result.candidatesExist) {
         unresolved.push({
           classId: classItem.id, className: classItem.name,
           learningAreaId: allocation.learningAreaId, learningAreaName: allocation.learningArea.name,
@@ -343,8 +378,8 @@ export class AutomaticGeneratorService {
       }
       if (softWarnings.length >= 20) break;
     }
-    for (const classId of occupancy.classIds()) {
-      const classItem = classes.find(item => item.id === classId);
+    for (const classItem of classes) {
+      const classId = classItem.id;
       for (const day of days) {
         const dayEntries = occupancy.entriesByDay(day).filter(entry => entry.classId === classId);
         const counts = new Map<string, number>();
@@ -362,9 +397,10 @@ export class AutomaticGeneratorService {
     }
 
     await prisma.$transaction([
-      prisma.timetableEntry.deleteMany({ where: { versionId, locked: false } }),
+      prisma.timetableEntry.deleteMany({ where: { versionId, locked: false, ...(selected ? { classId: { in: [...selected] } } : {}) } }),
       prisma.timetableEntry.createMany({ data: generated.map(entry => ({ ...entry, versionId })) }),
-      prisma.timetableVersion.update({ where: { id: versionId }, data: { status: version.status === 'DRAFT' ? 'GENERATED' : version.status } })
+      // New lessons have not been reviewed, whatever the version's earlier status.
+      prisma.timetableVersion.update({ where: { id: versionId }, data: { status: 'GENERATED' } })
     ]);
     const entries = await prisma.timetableEntry.findMany({
       where: { versionId },

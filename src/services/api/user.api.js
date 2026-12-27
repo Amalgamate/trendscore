@@ -40,6 +40,8 @@ export const userAPI = {
     fetchWithAuth(`/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify(data) }),
   sendCredentials: async (id) =>
     fetchWithAuth(`/users/${id}/credentials`, { method: 'POST' }),
+  sendBulkParentCredentials: async (data = {}) =>
+    fetchWithAuth('/users/parents/credentials/bulk', { method: 'POST', body: JSON.stringify(data) }),
   syncMissingStudentAccounts: async () =>
     fetchWithAuth('/bulk/learners/sync-student-users', { method: 'POST' }),
   getNextStaffId: async () => fetchWithAuth('/users/next-staff-id'),

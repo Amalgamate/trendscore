@@ -19,6 +19,7 @@ import { SmsService } from '../services/sms.service';
 import { SMS_MESSAGES } from '../config/communication.messages';
 import { generateStaffId, getNextStaffIdPreview, autoAssignMissingStaffIds } from '../services/staffId.service';
 import { redisCacheService } from '../services/redis-cache.service';
+import { dispatchCredentialsToUser, sendBulkParentCredentials as runBulkParentCredentials } from '../services/parentCredentials.service';
 import { buildParentLoginEmail } from '../services/parent.service';
 import { invalidateAuthLookupCache } from '../services/auth-cache.service';
 
@@ -914,45 +915,49 @@ export class UserController {
       throw new ApiError(403, 'Permission denied to send credentials for this user');
     }
 
-    const tempPassword = randomBytes(9).toString('base64url');
-    const hashedPassword = await bcrypt.hash(tempPassword, 12);
-    
-    // Set passwordResetToken to trigger the "must change password" flag on login
-    // set expiry to 24 hours from now
-    const expiry = new Date();
-    expiry.setHours(expiry.getHours() + 24);
-
-    await prisma.user.update({
-      where: { id },
-      data: { 
-        password: hashedPassword, 
-        passwordResetToken: 'INITIAL_SETUP_REQUIRED',
-        passwordResetExpiry: expiry,
-        loginAttempts: 0,
-        lockedUntil: null
-      }
-    });
-    await redisCacheService.deleteByPrefix('auth:v2:user:');
-
     const school = await prisma.school.findFirst({ select: { name: true } });
     const schoolName = school?.name || PRODUCT_DISPLAY_NAME;
     const frontendUrl = process.env.FRONTEND_URL || PRODUCT_APP_URL;
-    
-    const loginId = targetUser.role === 'PARENT' ? (targetUser.parentCode || targetUser.username || targetUser.email) : (targetUser.username || targetUser.email);
-    const message = `Welcome to ${schoolName}! Your account is ready.\n\nLogin URL: ${frontendUrl}\nUsername: ${loginId}\nTemp Password: ${tempPassword}\n\nPlease change your password immediately after logging in.`;
 
-    const results: any = { sms: null, whatsapp: null };
-
-    if (targetUser.phone) {
-      results.sms = await SmsService.sendSms(targetUser.phone, message);
-      results.whatsapp = await whatsappService.sendMessage({ to: targetUser.phone, message });
-    }
+    const results = await dispatchCredentialsToUser(targetUser, {
+      schoolName,
+      frontendUrl,
+      channels: { inApp: true, whatsapp: true, sms: true },
+    });
 
     res.json({ 
       success: true, 
       message: 'Credentials dispatched successfully', 
       recipient: targetUser.phone,
       results 
+    });
+  }
+
+  /**
+   * Send Login Credentials to all (or selected) registered parents at once
+   * POST /api/users/parents/credentials/bulk
+   */
+  async sendBulkParentCredentials(req: AuthRequest, res: Response) {
+    const {
+      parentIds,
+      onlyNeverLoggedIn = true,
+      channels = { inApp: true, whatsapp: true, sms: true },
+    } = req.body || {};
+
+    const summary = await runBulkParentCredentials({
+      parentIds: Array.isArray(parentIds) ? parentIds : undefined,
+      onlyNeverLoggedIn: Boolean(onlyNeverLoggedIn),
+      channels: {
+        inApp: channels?.inApp !== false,
+        whatsapp: channels?.whatsapp !== false,
+        sms: channels?.sms !== false,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Processed ${summary.totalMatched} parent(s): ${summary.sent} sent, ${summary.skippedAlreadySignedIn} skipped (already signed in), ${summary.failed} failed.`,
+      data: summary,
     });
   }
 

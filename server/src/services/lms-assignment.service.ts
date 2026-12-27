@@ -1298,6 +1298,17 @@ export class LMSAssignmentService {
       }).catch(() => undefined);
     }
 
+    // Fire-and-forget: quiz passed XP (50% pass mark; every pass earns XP)
+    if (totalMarks !== null && totalMarks > 0 && marks >= totalMarks * 0.5) {
+      void LMSAchievementsService.onQuizPassed({
+        learnerId: marked.learnerId,
+        schoolId,
+        submissionId: marked.id,
+        marks,
+        totalMarks,
+      }).catch(() => undefined);
+    }
+
     // 5. Optionally sync to gradebook
     if (submission.assignment.gradebookSync) {
       void LMSAssignmentService._syncMarkToGradebook(marked, submission.assignment, markerId)

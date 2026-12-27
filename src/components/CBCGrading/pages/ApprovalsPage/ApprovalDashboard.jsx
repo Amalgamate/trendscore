@@ -71,7 +71,7 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'];
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function ApprovalDashboard({ currentUserId, currentUserRoles = [], onViewDetail }) {
+export function ApprovalDashboard({ currentUserId, currentUserRoles = [], onViewDetail, defaultModule = '' }) {
   // R6.4 — teachers only see their own submitted requests
   const isPrivileged = currentUserRoles.some((r) => ADMIN_ROLES.includes(r));
   // ── KPI state ──────────────────────────────────────────────────────────────
@@ -87,17 +87,22 @@ export function ApprovalDashboard({ currentUserId, currentUserRoles = [], onView
   // ── Filters ───────────────────────────────────────────────────────────────
   const [filters, setFilters] = useState({
     status: '',
-    module: '',
+    module: defaultModule,
     dateFrom: '',
     dateTo: '',
   });
+
+  // Keep the module filter in step when the host page pins a module.
+  useEffect(() => {
+    setFilters((prev) => ({ ...prev, module: defaultModule }));
+  }, [defaultModule]);
 
   // ── Fetch KPIs ────────────────────────────────────────────────────────────
   const fetchStats = useCallback(async () => {
     setStatsLoading(true);
     setStatsError('');
     try {
-      const res = await approvalAPI.dashboard();
+      const res = await approvalAPI.dashboard(defaultModule ? { module: defaultModule } : {});
       if (res?.data) {
         setStats({ ...EMPTY_STATS, ...res.data });
       }
@@ -106,7 +111,7 @@ export function ApprovalDashboard({ currentUserId, currentUserRoles = [], onView
     } finally {
       setStatsLoading(false);
     }
-  }, []);
+  }, [defaultModule]);
 
   // ── Fetch request list ────────────────────────────────────────────────────
   const fetchRequests = useCallback(async () => {
@@ -235,18 +240,20 @@ export function ApprovalDashboard({ currentUserId, currentUserRoles = [], onView
           ))}
         </select>
 
-        {/* Module */}
-        <select
-          className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#002C60]/20"
-          value={filters.module}
-          onChange={(e) => handleFilterChange('module', e.target.value)}
-        >
-          {MODULE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        {/* Module — hidden when the host page pins a module (fee-scoped view) */}
+        {!defaultModule && (
+          <select
+            className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#002C60]/20"
+            value={filters.module}
+            onChange={(e) => handleFilterChange('module', e.target.value)}
+          >
+            {MODULE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        )}
 
         {/* Date from */}
         <div className="flex items-center gap-1">

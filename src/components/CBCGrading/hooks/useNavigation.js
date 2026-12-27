@@ -263,7 +263,8 @@ export const allNavSections = [
     //         { id: 'parents-list', label: 'Parents List', path: 'parents-list', permission: 'VIEW_ALL_USERS' }
     //     ]
     // },
-    {
+    // I will come back to that later.
+    /* {
         id: 'assessment',
         label: 'Assessments',
         icon: TrendingUp,
@@ -320,7 +321,7 @@ export const allNavSections = [
                 ]
             }
         ]
-    },
+    } */
     {
         id: 'digital-learning',
         label: 'Digital Diary',
@@ -633,7 +634,7 @@ export const allNavSections = [
                         icon: Banknote,
                         items: [
                             { id: 'fees-collection',          label: 'Fee Collection',      path: 'fees-collection',          permission: 'VIEW_ALL_BALANCES', icon: Receipt },
-                            { id: 'fees-cashier',             label: 'Take a Payment',      path: 'fees-cashier',             permission: 'RECORD_PAYMENT', icon: CreditCard },
+                            { id: 'fees-approvals',           label: 'Approvals',           path: 'fees-approvals',           permission: 'APPROVE_FEE_ADJUSTMENT', icon: ShieldQuestion },
                             { id: 'fees-unmatched',           label: 'Unmatched Payments',  path: 'fees-unmatched',           permission: 'VIEW_UNMATCHED_PAYMENTS', icon: AlertCircle },
                             { id: 'fees-refunds',             label: 'Refund Requests',     path: 'fees-refunds',             permission: 'VIEW_REFUND_REQUESTS', icon: RotateCcw },
                             { id: 'fees-assigned',            label: 'My Learners’ Fee Info',path: 'fees-assigned',            permission: 'VIEW_ASSIGNED_FEE_INFO', icon: Wallet },
@@ -746,6 +747,9 @@ export const allNavSections = [
         label: 'Junior Transition Centre',
         icon: Award,
         permission: null,
+        // Hidden from the sidebar only — the section, its routes, page access
+        // and search entries stay intact. Remove this flag to show it again.
+        hideFromSidebar: true,
         items: [
             { id: 'pathways-admin-overview', label: 'Overview',             path: 'pathways-admin',         params: { tab: 'dashboard' }, permission: 'MANAGE_PATHWAY_CATALOG' },
             { id: 'sec-pathway-counsellor',  label: 'Workbench',            path: 'sec-pathway-counsellor', permission: 'VIEW_ALL_LEARNERS' },
@@ -1441,8 +1445,13 @@ export const applyOwnerNavigationOrder = (groupedNav = []) => {
  * to the operational workflow without merging the underlying domains.
  */
 export const groupNavigationByCategory = (nav) => {
+    // Sections flagged `hideFromSidebar` are omitted from the sidebar only.
+    // They remain in nav.schoolSections etc., so routes, search and access
+    // checks are unaffected.
+    const visibleSections = (sections = []) => (sections || []).filter((section) => section && !section.hideFromSidebar);
+    const visibleSection = (section) => (section && !section.hideFromSidebar ? section : null);
     const appendUniqueSections = (target, sections = []) => {
-        sections.filter(Boolean).forEach((section) => {
+        visibleSections(sections).forEach((section) => {
             if (!target.some((existing) => existing.id === section.id)) {
                 target.push(section);
             }
@@ -1461,8 +1470,9 @@ export const groupNavigationByCategory = (nav) => {
     };
 
     // Populate Home
-    if (nav.dashboardSection) {
-        groups.home.items.push(nav.dashboardSection);
+    const dashboardSection = visibleSection(nav.dashboardSection);
+    if (dashboardSection) {
+        groups.home.items.push(dashboardSection);
     }
 
     // Populate Academics
@@ -1472,15 +1482,17 @@ export const groupNavigationByCategory = (nav) => {
             nav.schoolSections.filter((section) => section.id !== 'attendance'),
         );
     }
-    if (nav.lmsSection) {
-        appendUniqueSections(groups.academics.items, [nav.lmsSection]);
+    const lmsSection = visibleSection(nav.lmsSection);
+    if (lmsSection) {
+        appendUniqueSections(groups.academics.items, [lmsSection]);
     }
-    if (nav.studentLmsSection) {
-        appendUniqueSections(groups.academics.items, [nav.studentLmsSection]);
+    const studentLmsSection = visibleSection(nav.studentLmsSection);
+    if (studentLmsSection) {
+        appendUniqueSections(groups.academics.items, [studentLmsSection]);
     }
 
     // Populate Finance
-    const financeSection = nav.backOfficeSections?.find(s => s.id === 'finance' || s.id === 'parent-portal-finance');
+    const financeSection = visibleSections(nav.backOfficeSections).find(s => s.id === 'finance' || s.id === 'parent-portal-finance');
     if (financeSection) {
         groups.finance.items.push(financeSection);
     }
@@ -1489,8 +1501,8 @@ export const groupNavigationByCategory = (nav) => {
     // (daily registers, presence tracking, biometrics, boarding, analytics).
     const presenceIds = ['attendance', 'transport'];
     const availablePresenceSections = [
-        ...(nav.schoolSections || []),
-        ...(nav.backOfficeSections || []),
+        ...visibleSections(nav.schoolSections),
+        ...visibleSections(nav.backOfficeSections),
     ];
     appendUniqueSections(
         groups.presenceMovement.items,
@@ -1505,17 +1517,19 @@ export const groupNavigationByCategory = (nav) => {
     // group, so the whole Facility Management module was unreachable — the
     // section existed, its page existed, and nothing rendered it.
     const operationsIds = ['facilities', 'hr', 'inventory', 'library'];
-    const operationsSections = nav.backOfficeSections?.filter(s => operationsIds.includes(s.id)) || [];
+    const operationsSections = visibleSections(nav.backOfficeSections).filter(s => operationsIds.includes(s.id));
     if (operationsSections.length > 0) {
         groups.operations.items.push(...operationsSections);
     }
 
     // Populate Communication
-    if (nav.communicationSection) {
-        groups.communication.items.push(nav.communicationSection);
+    const communicationSection = visibleSection(nav.communicationSection);
+    if (communicationSection) {
+        groups.communication.items.push(communicationSection);
     }
-    if (nav.docsCenterSection) {
-        groups.communication.items.push(nav.docsCenterSection);
+    const docsCenterSection = visibleSection(nav.docsCenterSection);
+    if (docsCenterSection) {
+        groups.communication.items.push(docsCenterSection);
     }
 
     // Populate Insights — the Reports tree lives here.
@@ -1523,13 +1537,15 @@ export const groupNavigationByCategory = (nav) => {
     // The "insights" group was declared but never filled, so it was always
     // filtered out as empty and the whole Reports section (Academic,
     // Operations and Finance report groups) had nowhere to render.
-    if (nav.reportsSection) {
-        groups.insights.items.push(nav.reportsSection);
+    const reportsSection = visibleSection(nav.reportsSection);
+    if (reportsSection) {
+        groups.insights.items.push(reportsSection);
     }
 
     // Populate More (less-used sections)
-    if (nav.systemAdminSections && nav.systemAdminSections.length > 0) {
-        groups.more.items.push(...nav.systemAdminSections);
+    const systemAdminSections = visibleSections(nav.systemAdminSections);
+    if (systemAdminSections.length > 0) {
+        groups.more.items.push(...systemAdminSections);
     }
 
     // Filter out empty groups

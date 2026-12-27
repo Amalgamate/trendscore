@@ -31,6 +31,8 @@ jest.mock('../../src/utils/logger', () => ({
 
 import { darajaService } from '../../src/services/daraja.service';
 
+process.env.MPESA_CALLBACK_SECRET = 'test-callback-secret';
+
 describe('Daraja school payment configuration', () => {
     beforeEach(() => {
         jest.clearAllMocks();

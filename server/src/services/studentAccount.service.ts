@@ -88,6 +88,29 @@ const reserveUniqueStudentIdentity = async (baseUsername: string): Promise<{ use
   }
 };
 
+export async function disableStudentAccountsForLearners(learnerIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(learnerIds.filter(Boolean)));
+  if (!uniqueIds.length) return 0;
+
+  const learners = await prisma.learner.findMany({
+    where: { id: { in: uniqueIds }, studentUserId: { not: null } },
+    select: { studentUserId: true },
+  });
+  const userIds = Array.from(
+    new Set(learners.map((l) => l.studentUserId).filter((id): id is string => Boolean(id)))
+  );
+  if (!userIds.length) return 0;
+
+  const result = await prisma.user.updateMany({
+    where: { id: { in: userIds }, role: 'STUDENT', status: 'ACTIVE' },
+    data: { status: 'INACTIVE', authVersion: { increment: 1 } },
+  });
+  if (result.count > 0) {
+    await invalidateAuthLookupCache();
+  }
+  return result.count;
+}
+
 export const ensureStudentAccountForLearner = async (input: EnsureStudentAccountInput): Promise<EnsureStudentAccountResult> => {
   const baseUsername = normalizeBaseUsername(input.admissionNumber);
   const canonicalEmail = buildStudentEmail(baseUsername);
@@ -106,8 +129,20 @@ export const ensureStudentAccountForLearner = async (input: EnsureStudentAccount
   if (input.learnerId) {
     const linkedLearner = await prisma.learner.findUnique({
       where: { id: input.learnerId },
-      select: { studentUserId: true },
+      select: { studentUserId: true, archived: true, status: true },
     });
+    if (linkedLearner?.archived || (linkedLearner?.status && linkedLearner.status !== 'ACTIVE')) {
+      if (linkedLearner.studentUserId) {
+        await disableStudentAccountsForLearners([input.learnerId]);
+      }
+      return {
+        created: false,
+        userId: linkedLearner.studentUserId ?? null,
+        loginId: null,
+        tempPassword: null,
+        delivery: null,
+      };
+    }
     if (linkedLearner?.studentUserId) {
       const linkedUser = await prisma.user.findUnique({
         where: { id: linkedLearner.studentUserId },

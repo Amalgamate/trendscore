@@ -56,9 +56,10 @@ const rawLearnerSchema = z.object({
   scholarshipAmount: z.union([z.string(), z.number()]).optional(),
   generateInvoice: z.boolean().optional(),
   changeReason: z.string().trim().max(500).optional().or(z.literal('')),
+  ageOverrideReason: asOptionalString,
   status: asOptionalString,
-  exitDate: z.string().optional(),
-  exitReason: asOptionalString,
+  exitDate: z.string().nullable().optional(),
+  exitReason: z.string().trim().max(255).nullable().optional().or(z.literal('')),
   orphanFields: z.record(z.string()).optional(),
 }).strict();
 

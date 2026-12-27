@@ -21,7 +21,6 @@ import { useAuth } from '../../../hooks/useAuth';
 import { getSelectedInstitutionType } from '../../../services/schoolContext';
 import api from '../../../services/api';
 import { toInputDate } from '../utils/dateHelpers';
-import { getDynamicAcademicYears } from '../utils/academicYear';
 import SmartLearnerSearch from '../shared/SmartLearnerSearch';
 import FeeImportModal from '../shared/FeeImportModal';
 import FeeWaiverModal from '../shared/FeeWaiverModal';
@@ -79,9 +78,6 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
   const [showWaiverModal, setShowWaiverModal] = useState(false);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [showPledgeModal, setShowPledgeModal] = useState(false);
-  const [showResetModal, setShowResetModal] = useState(false);
-  const [resetScope, setResetScope] = useState({ academicYear: new Date().getFullYear(), term: 'TERM_1' });
-  const [resetConfirmText, setResetConfirmText] = useState('');
   const [sortConfig, setSortConfig] = useState({ key: 'createdAt', direction: 'desc' });
   const [downloadingId, setDownloadingId] = useState(null);
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState([]);
@@ -1232,38 +1228,6 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
     setSelectAllMatching(false);
   }, [statusFilter, termFilter, startDate, endDate, gradeFilter, paymentMethodFilter, searchLearnerId]);
 
-  const handleResetInvoices = async () => {
-    setResetConfirmText('');
-    // Default the destructive reset to the school's active term rather than
-    // the calendar year — that is the period the operator is looking at.
-    try {
-      const termResp = await api.config.getActiveTermConfig();
-      const payload = termResp?.data ?? termResp ?? null;
-      if (payload?.term && payload?.academicYear) {
-        setResetScope({ academicYear: Number(payload.academicYear), term: payload.term });
-      }
-    } catch {
-      // Keep the existing scope when the config cannot be read.
-    }
-    setShowResetModal(true);
-  };
-
-  const handleConfirmReset = async () => {
-    try {
-      setLoading(true);
-      const result = await api.fees.resetInvoices({ ...resetScope, confirmToken: 'CONFIRM_RESET' });
-      showSuccess(result?.message || 'Invoices and payments reset successfully');
-      setShowResetModal(false);
-      fetchInvoices();
-      fetchStatsInvoices();
-      fetchGrandTotals();
-    } catch (err) {
-      showError(err.message || 'Failed to reset invoices');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   /**
    * Column Sorter
    */
@@ -1777,20 +1741,6 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
                   <Download size={13} strokeWidth={2.5} />
                   Export
                 </button>
-                {user?.role === 'SUPER_ADMIN' && (
-                  <>
-                    <span className="h-4 w-px bg-gray-200" />
-                    <button
-                      type="button"
-                      onClick={handleResetInvoices}
-                      className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
-                      title="Permanently delete invoices and payments for one academic year and term"
-                    >
-                      <Trash2 size={13} strokeWidth={2.5} />
-                      Reset Invoices
-                    </button>
-                  </>
-                )}
                 <span className="h-4 w-px bg-gray-200" />
                 <button
                   type="button"
@@ -3059,88 +3009,6 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
                       className="px-6 py-3 border-2 border-gray-200 text-gray-600 rounded-xl hover:bg-gray-50 font-medium transition-all"
                     >
                       Cancel
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Reset Confirmation Modal */}
-          {showResetModal && (
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[200] p-4">
-              <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                {/* Header */}
-                <div className="bg-red-600 px-6 py-4 flex items-center gap-3 text-white">
-                  <Trash2 size={22} />
-                  <div>
-                    <h3 className="text-lg font-semibold tracking-tight">Reset Fee Invoices</h3>
-                    <p className="text-red-200 text-xs font-semibold">This action permanently deletes invoices &amp; payments</p>
-                  </div>
-                </div>
-
-                <div className="p-6 space-y-5">
-                  <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 font-semibold">
-                    ⚠️ Only invoices and payments matching the selected <strong>Term</strong> and <strong>Year</strong> will be deleted. This cannot be undone.
-                  </div>
-
-                  <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
-                    Accounting journal entries are not reversed by this reset. Check accounting and compliance obligations before proceeding.
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider">Academic Year</label>
-                      <select
-                        value={resetScope.academicYear}
-                        onChange={(e) => setResetScope(prev => ({ ...prev, academicYear: e.target.value }))}
-                        className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl font-medium focus:border-red-400 focus:ring-2 focus:ring-red-100 outline-none transition-all"
-                      >
-                        {getDynamicAcademicYears({ minPast: 5, minFuture: 6, extraYears: [resetScope.academicYear], order: 'desc' }).map(y => (
-                          <option key={y} value={y}>{y}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider">Term</label>
-                      <select
-                        value={resetScope.term}
-                        onChange={(e) => setResetScope(prev => ({ ...prev, term: e.target.value }))}
-                        className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl font-medium focus:border-red-400 focus:ring-2 focus:ring-red-100 outline-none transition-all"
-                      >
-                        <option value="TERM_1">Term 1</option>
-                        <option value="TERM_2">Term 2</option>
-                        <option value="TERM_3">Term 3</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      Type RESET {String(resetScope.term).replace('_', ' ')} {resetScope.academicYear} to confirm
-                    </label>
-                    <input
-                      type="text"
-                      value={resetConfirmText}
-                      onChange={(e) => setResetConfirmText(e.target.value)}
-                      placeholder={`RESET ${String(resetScope.term).replace('_', ' ')} ${resetScope.academicYear}`}
-                      className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl font-medium focus:border-red-400 focus:ring-2 focus:ring-red-100 outline-none transition-all"
-                    />
-                  </div>
-
-                  <div className="flex gap-3 pt-2">
-                    <button
-                      onClick={() => setShowResetModal(false)}
-                      className="flex-1 py-3 px-4 rounded-xl font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition-all"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={handleConfirmReset}
-                      disabled={loading || resetConfirmText.trim().toUpperCase() !== `RESET ${String(resetScope.term).replace('_', ' ')} ${resetScope.academicYear}`.toUpperCase()}
-                      className="flex-1 py-3 px-4 rounded-xl font-semibold text-white bg-red-600 hover:bg-red-700 shadow-lg shadow-red-600/20 transition-all active:scale-95 transform disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {loading ? 'Resetting…' : 'Confirm Reset'}
                     </button>
                   </div>
                 </div>

@@ -14,12 +14,12 @@ const router = Router();
 // Daraja cannot authenticate, so these endpoints are public. We apply two
 // layers of verification:
 //   1. IP allowlist (verifyDarajaIP) — rejects calls from non-Safaricom IPs
-//   2. HMAC signature (verifyDarajaCallback) — verifies the payload integrity
+//   2. URL token (verifyDarajaCallback) — only URLs we gave Safaricom carry it
 // Both must pass for a callback to be processed.
 
 // STK Push callback (collections)
 router.post(
-    '/callback',
+    '/callback/:token',
     express.json({
         limit: '2mb',
         verify: (req, _res, buf) => { (req as any).rawBody = buf; },
@@ -32,7 +32,7 @@ router.post(
 
 // C2B confirmation (organic paybill payments — completed transaction)
 router.post(
-    '/c2b/confirmation',
+    '/c2b/confirmation/:token',
     express.json({
         limit: '2mb',
         verify: (req, _res, buf) => { (req as any).rawBody = buf; },
@@ -45,7 +45,7 @@ router.post(
 
 // C2B validation (real-time account reference check — before payment completes)
 router.post(
-    '/c2b/validation',
+    '/c2b/validation/:token',
     express.json({
         limit: '2mb',
         verify: (req, _res, buf) => { (req as any).rawBody = buf; },
@@ -58,7 +58,7 @@ router.post(
 
 // B2C result callback (payout disbursement result)
 router.post(
-    '/b2c/result',
+    '/b2c/result/:token',
     express.json({
         limit: '2mb',
         verify: (req, _res, buf) => { (req as any).rawBody = buf; },
@@ -71,7 +71,7 @@ router.post(
 
 // B2C queue timeout callback
 router.post(
-    '/b2c/timeout',
+    '/b2c/timeout/:token',
     express.json({
         limit: '2mb',
         verify: (req, _res, buf) => { (req as any).rawBody = buf; },

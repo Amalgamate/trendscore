@@ -480,26 +480,6 @@ router.patch(
   asyncHandler(feeController.cancelInvoice.bind(feeController))
 );
 
-/**
- * @route   POST /api/fees/invoices/reset
- * @desc    Reset all invoices for a given academicYear + term (SUPER_ADMIN only).
- */
-router.post(
-  '/invoices/reset',
-  requireRole(['SUPER_ADMIN']),
-  rateLimit({ windowMs: 60_000, maxRequests: 5 }),
-  auditLog('RESET_INVOICES'),
-  asyncHandler(feeController.resetInvoices.bind(feeController))
-);
-
-router.post(
-  '/maintenance/reset-all',
-  requireRole(['SUPER_ADMIN']),
-  rateLimit({ windowMs: 60_000, maxRequests: 3 }),
-  auditLog('TOTAL_ACCOUNTING_RESET'),
-  asyncHandler(feeController.resetAllAccounting.bind(feeController))
-);
-
 router.post(
   '/invoices/:id/remind',
   requireRole(['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN']),

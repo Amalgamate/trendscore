@@ -26,6 +26,7 @@ import { LMSAnalyticsService } from '../services/lms-analytics.service';
 import { LMSService } from '../services/lms.service';
 import { LMSAIService } from '../services/lms-ai.service';
 import { LMSAchievementsService } from '../services/lms-achievements.service';
+import { parentAccessService } from '../services/parent-access.service';
 import { ApiError } from '../utils/error.util';
 import prisma from '../config/database';
 
@@ -74,6 +75,9 @@ async function resolveLearnerId(req: AuthRequest): Promise<string> {
 
 const NOT_IMPLEMENTED = { success: false, message: 'Not implemented yet' };
 
+/** Learners and parents may only see published lessons. */
+const isLearnerFacingRole = (role: string): boolean => role === 'STUDENT' || role === 'PARENT';
+
 function isZodError(err: any): boolean {
   return Boolean(err && (err.name === 'ZodError' || Array.isArray(err.issues)));
 }
@@ -105,7 +109,7 @@ export const getLessons = async (req: AuthRequest, res: Response): Promise<void>
       classId: req.query.classId as string | undefined,
       learningAreaId: req.query.learningAreaId as string | undefined,
       termId: req.query.termId as string | undefined,
-      status: req.query.status as any,
+      status: (isLearnerFacingRole(req.user?.role ?? '') ? 'PUBLISHED' : req.query.status) as any,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
     };
@@ -141,7 +145,11 @@ export const getLessonWithBlocks = async (req: AuthRequest, res: Response): Prom
 
     // Filter out TEACHER_NOTES blocks for student-facing requests (Requirement 6.10, 7.1)
     const role = req.user?.role ?? '';
-    if (role === 'STUDENT') {
+    if (isLearnerFacingRole(role)) {
+      if (lesson.status !== 'PUBLISHED' || lesson.archived) {
+        res.status(404).json({ success: false, message: 'Lesson not found', code: 'LMS_LESSON_NOT_FOUND' });
+        return;
+      }
       (lesson as any).blocks = lesson.blocks.filter(
         (block: any) => block.type !== 'TEACHER_NOTES',
       );
@@ -412,7 +420,8 @@ export const endLessonSession = async (req: AuthRequest, res: Response): Promise
     const { sessionId } = req.params;
     const endedAt = req.body.endedAt ? new Date(req.body.endedAt) : new Date();
 
-    const session = await LMSLessonService.endSession(sessionId, endedAt);
+    const learnerId = await resolveLearnerId(req);
+    const session = await LMSLessonService.endSession(sessionId, endedAt, learnerId);
     res.json({ success: true, data: session });
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -994,7 +1003,10 @@ export const searchResources = async (req: AuthRequest, res: Response): Promise<
       limit: req.query.limit ? Number(req.query.limit) : undefined,
     };
 
-    const result = await LMSResourceService.searchResources(filters, schoolId);
+    const result = await LMSResourceService.searchResources(filters, schoolId, {
+      userId: req.user?.userId ?? '',
+      role: req.user?.role ?? '',
+    });
     res.json({ success: true, data: result });
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -1020,7 +1032,10 @@ export const getResourceDetail = async (req: AuthRequest, res: Response): Promis
     }
 
     const { id } = req.params;
-    const resource = await LMSResourceService.getResourceDetail(id, schoolId);
+    const resource = await LMSResourceService.getResourceDetail(id, schoolId, {
+      userId: req.user?.userId ?? '',
+      role: req.user?.role ?? '',
+    });
     res.json({ success: true, data: resource });
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -1138,7 +1153,10 @@ export const downloadResource = async (req: AuthRequest, res: Response): Promise
     const learnerId = await resolveLearnerId(req);
     const { id: resourceId } = req.params;
 
-    const signedUrl = await LMSResourceService.trackDownload(resourceId, learnerId, schoolId);
+    const signedUrl = await LMSResourceService.trackDownload(resourceId, learnerId, schoolId, {
+      userId: req.user?.userId ?? '',
+      role: req.user?.role ?? '',
+    });
     res.json({ success: true, data: { url: signedUrl } });
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -1350,23 +1368,6 @@ export const initiatePurchase = async (req: AuthRequest, res: Response): Promise
       res.status(500).json({ success: false, message: 'Failed to initiate purchase' });
     }
   }
-};
-
-/**
- * M-Pesa STK push callback — public endpoint (no auth), IP-verified.
- * See route registration for the guard approach.
- */
-export const handleMpesaCallback = async (req: AuthRequest, res: Response): Promise<void> => {
-  // Defensive/idempotent secondary entry point — see LMSMarketplaceService
-  // module header §1.3. The primary completion path is the hook added to
-  // the generic mpesa.controller.ts handleCallback, since Safaricom is
-  // configured with a single global callback URL.
-  try {
-    await LMSMarketplaceService.handleMpesaCallback(req.body);
-  } catch (error: any) {
-    console.error('[LMS] handleMpesaCallback error:', error?.message ?? error);
-  }
-  res.status(200).json({ success: true });
 };
 
 export const getMyListings = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -1804,17 +1805,7 @@ export const getLearnerAnalytics = async (req: AuthRequest, res: Response): Prom
         return;
       }
 
-      const learner = await prisma.learner.findUnique({
-        where: { id: learnerId },
-        select: { parentId: true },
-      });
-
-      if (!learner) {
-        res.status(404).json({ success: false, message: 'Learner not found', code: 'LMS_LEARNER_NOT_FOUND' });
-        return;
-      }
-
-      if (learner.parentId !== userId) {
+      if (!(await parentAccessService.canAccessLearner(userId, learnerId))) {
         res
           .status(403)
           .json({ success: false, message: 'Access denied: not your child', code: 'LMS_PARENT_ACCESS_DENIED' });
@@ -1929,7 +1920,11 @@ export const getLeaderboard = async (req: AuthRequest, res: Response): Promise<v
     }
 
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    const data = await LMSAchievementsService.getLeaderboard({ schoolId, limit });
+    const data = await LMSAchievementsService.getLeaderboard({
+      schoolId,
+      limit,
+      includeAdmissionNumber: !isLearnerFacingRole(req.user?.role ?? ''),
+    });
     res.json({ success: true, data });
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -2168,15 +2163,7 @@ export const getEnrollments = async (req: AuthRequest, res: Response): Promise<v
         res.status(400).json({ success: false, message: 'learnerId is required' });
         return;
       }
-      const learner = await prisma.learner.findUnique({
-        where: { id: learnerId },
-        select: { parentId: true },
-      });
-      if (!learner) {
-        res.status(404).json({ success: false, message: 'Learner not found', code: 'LMS_LEARNER_NOT_FOUND' });
-        return;
-      }
-      if (learner.parentId !== userId) {
+      if (!(await parentAccessService.canAccessLearner(userId, learnerId))) {
         res
           .status(403)
           .json({ success: false, message: 'Access denied: not your child', code: 'LMS_PARENT_ACCESS_DENIED' });
@@ -2228,6 +2215,18 @@ export const enrollLearner = async (req: AuthRequest, res: Response): Promise<vo
       learnerId,
       enrolledById: userId,
     });
+
+    // Award first-enrolment XP (fire-and-forget).
+    const schoolId = req.school?.id;
+    if (schoolId) {
+      void (async () => {
+        try {
+          await LMSAchievementsService.onFirstEnrolment({ learnerId, schoolId, courseId });
+        } catch {
+          // non-fatal
+        }
+      })();
+    }
 
     res.status(201).json({ success: true, data: enrollment });
   } catch (error: any) {
@@ -2480,15 +2479,7 @@ export const getLearnerProgress = async (req: AuthRequest, res: Response): Promi
         res.status(401).json({ success: false, message: 'Authentication required' });
         return;
       }
-      const learner = await prisma.learner.findUnique({
-        where: { id: learnerId },
-        select: { parentId: true },
-      });
-      if (!learner) {
-        res.status(404).json({ success: false, message: 'Learner not found', code: 'LMS_LEARNER_NOT_FOUND' });
-        return;
-      }
-      if (learner.parentId !== userId) {
+      if (!(await parentAccessService.canAccessLearner(userId, learnerId))) {
         res
           .status(403)
           .json({ success: false, message: 'Access denied: not your child', code: 'LMS_PARENT_ACCESS_DENIED' });

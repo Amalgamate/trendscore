@@ -403,15 +403,16 @@ const TeacherDashboard = ({ user, onNavigate }) => {
       spark: true,
       onClick: () => onNavigate('attendance-daily'),
     },
-    {
-      label: 'Assessments',
-      value: loading ? '—' : fmt(assessmentsToMark.length),
-      sub: 'Awaiting grading',
-      icon: ClipboardList,
-      accent: '#6366f1',
-      spark: false,
-      onClick: () => onNavigate('assess-summative-assessment'),
-    },
+    // I will come back to that later.
+    // {
+    //   label: 'Assessments',
+    //   value: loading ? '—' : fmt(assessmentsToMark.length),
+    //   sub: 'Awaiting grading',
+    //   icon: ClipboardList,
+    //   accent: '#6366f1',
+    //   spark: false,
+    //   onClick: () => onNavigate('assess-summative-assessment'),
+    // }
     {
       label: 'Messages',
       value: loading ? '—' : fmt(stats.messages),
@@ -426,7 +427,8 @@ const TeacherDashboard = ({ user, onNavigate }) => {
   /* ── Default quick actions ────────────────────────────────── */
   const resolvedActions = (quickActions.length > 0 ? quickActions : [
     { id: 'attendance', label: 'Take Attendance', icon: 'attendance', navigateTo: 'attendance-daily' },
-    { id: 'marks', label: 'Enter Marks', icon: 'marks', navigateTo: 'assess-summative-assessment' },
+    // I will come back to that later.
+    // { id: 'marks', label: 'Enter Marks', icon: 'marks', navigateTo: 'assess-summative-assessment' },
     { id: 'lesson-notes', label: 'Lesson Notes', icon: 'lesson-notes', navigateTo: 'learning-hub-lesson-plans' },
     { id: 'learners', label: 'Learners', icon: 'learners', navigateTo: 'teacher-learner-analysis' },
   ]).slice(0, 6);
@@ -582,32 +584,21 @@ const TeacherDashboard = ({ user, onNavigate }) => {
             )}
           </Panel>
 
-          {/* Assessment Queue */}
+          {/* I will come back to that later.
           <Panel
             title="Assessment Queue"
             icon={ClipboardList}
-            action={
-              assessmentsToMark.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('assess-summative-assessment')}
-                  className="flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-slate-800"
-                >
-                  Grade queue <ArrowUpRight size={10} />
-                </button>
-              ) : null
-            }
+            action={assessmentsToMark.length > 0 ? (
+              <button type="button" onClick={() => onNavigate('assess-summative-assessment')} className="flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-slate-800">
+                Grade queue <ArrowUpRight size={10} />
+              </button>
+            ) : null}
           >
-            {assessmentsToMark.length > 0 ? (
-              <div className="space-y-2">
-                {assessmentsToMark.slice(0, 6).map((a) => (
-                  <AssessmentRow key={a.id} assessment={a} onNavigate={onNavigate} />
-                ))}
-              </div>
-            ) : (
-              <EmptyPanel icon={ClipboardList} title="No assessment drafts — queue is clear" />
-            )}
+            {assessmentsToMark.length > 0 ? assessmentsToMark.slice(0, 6).map((a) => (
+              <AssessmentRow key={a.id} assessment={a} onNavigate={onNavigate} />
+            )) : <EmptyPanel icon={ClipboardList} title="No assessment drafts — queue is clear" />}
           </Panel>
+          */}
         </div>
 
         {/* RIGHT SIDEBAR ────────────────────────────────────────── */}

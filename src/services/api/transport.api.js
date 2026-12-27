@@ -23,8 +23,12 @@ export const transportAPI = {
     getSummary: () =>
         fetchWithAuth('/transport/summary'),
 
-    getReports: () =>
-        fetchWithAuth('/transport/reports'),
+    getReports: (params = {}) => {
+        const q = new URLSearchParams();
+        if (params.term) q.append('term', params.term);
+        if (params.academicYear) q.append('academicYear', params.academicYear);
+        return fetchWithAuth(`/transport/reports?${q.toString()}`);
+    },
 
     getLiveDriverLocations: () =>
         fetchWithAuth('/transport/gps/live'),
@@ -103,6 +107,9 @@ export const transportAPI = {
 
     getLearnerAssignments: (learnerId) =>
         fetchWithAuth(`/transport/assignments/learner/${learnerId}`),
+
+    getLearnerLiveLocation: (learnerId) =>
+        fetchWithAuth(`/transport/assignments/learner/${learnerId}/live`),
 
     createAssignment: (data) =>
         fetchWithAuth('/transport/assignments', {

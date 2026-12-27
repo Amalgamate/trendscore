@@ -13,7 +13,9 @@ import { useLearners } from '../hooks/useLearners';
 
 const ExitedLearnersPage = () => {
   const { showSuccess, showError } = useNotifications();
-  const { learners, loading, error, updateLearner } = useLearners();
+  const { learners, loading, error, updateLearner } = useLearners({
+    fetchParams: { limit: 1000 },
+  });
 
   const [searchTerm, setSearchTerm] = useState('');
   const [reasonFilter, setReasonFilter] = useState('all');
@@ -65,17 +67,22 @@ const ExitedLearnersPage = () => {
   const handleReAdmit = async (learner) => {
     try {
       // Update learner status back to ACTIVE
-      await updateLearner(learner.id, {
+      const result = await updateLearner(learner.id, {
         status: 'ACTIVE',
         exitDate: null,
         exitReason: null
       });
 
+      if (!result?.success) {
+        showError(result?.error || 'Failed to re-admit learner. Please try again.');
+        return;
+      }
+
       showSuccess(`${learner.firstName} ${learner.lastName} has been re-admitted successfully!`);
       setShowDetailsModal(false);
     } catch (err) {
       console.error('Re-admission error:', err);
-      showError('Failed to re-admit learner. Please try again.');
+      showError(err?.message || 'Failed to re-admit learner. Please try again.');
     }
   };
 

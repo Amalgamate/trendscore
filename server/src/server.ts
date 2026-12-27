@@ -10,6 +10,7 @@ import { ipRateLimit } from './middleware/enhanced-rateLimit.middleware';
 import pinoHttp from 'pino-http';
 import cookieParser from 'cookie-parser';
 import logger from './utils/logger';
+import { redactCallbackToken } from './utils/mpesa-callback-token';
 import { requestIdMiddleware } from './middleware/requestId.middleware';
 import { schoolContextMiddleware } from './middleware/schoolContext.middleware';
 import { institutionContextResolver } from './middleware/institutionContextResolver.middleware';
@@ -24,6 +25,13 @@ app.use(requestIdMiddleware);
 const isDev = process.env.NODE_ENV !== 'production';
 app.use(pinoHttp({
   logger: logger.pino,
+  serializers: {
+    req: (req: any) => {
+      if (req.url) req.url = redactCallbackToken(req.url);
+      if (req.params?.token) req.params = { ...req.params, token: '[token]' };
+      return req;
+    },
+  },
   customLogLevel: (_req, res, err) => {
     if (err || res.statusCode >= 500) return 'error';
     if (res.statusCode >= 400) return 'warn';

@@ -139,6 +139,79 @@ export class TransportController {
         }
     }
 
+    /**
+     * GET /assignments/learner/:learnerId/live
+     *
+     * The active run on this learner's own route, for the parent portal. Returns
+     * data: null when no bus is on the road. Never returns other routes.
+     */
+    async getLearnerLiveLocation(req: AuthRequest, res: Response) {
+        try {
+            const { learnerId } = req.params;
+            await assertLearnerRecordAccess(req.user, learnerId, [
+                'SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'PARENT',
+            ]);
+
+            const assignments = await prisma.transportAssignment.findMany({
+                where: { passengerId: learnerId, passengerType: 'LEARNER', archived: false },
+                select: { routeId: true },
+            });
+            if (assignments.length === 0) {
+                return res.json({ success: true, data: null });
+            }
+
+            // Ignore runs a driver forgot to complete on an earlier day.
+            const since = new Date();
+            since.setUTCHours(0, 0, 0, 0);
+            since.setUTCDate(since.getUTCDate() - 1);
+
+            const trip = await prisma.transportTrip.findFirst({
+                where: {
+                    routeId: { in: assignments.map((a) => a.routeId) },
+                    status: 'IN_PROGRESS',
+                    archived: false,
+                    date: { gte: since },
+                },
+                include: {
+                    route: { include: { vehicle: true } },
+                    vehicle: true,
+                    liveLocation: true,
+                },
+                orderBy: { departedAt: 'desc' },
+            });
+            if (!trip) {
+                return res.json({ success: true, data: null });
+            }
+
+            const location = trip.liveLocation;
+            const ageSeconds = location
+                ? Math.max(0, Math.floor((Date.now() - location.updatedAt.getTime()) / 1000))
+                : null;
+            const vehicle = trip.vehicle ?? trip.route.vehicle;
+
+            res.json({
+                success: true,
+                data: {
+                    tripId: trip.id,
+                    routeName: trip.route.name,
+                    direction: trip.direction,
+                    departedAt: trip.departedAt,
+                    registrationNumber: vehicle?.registrationNumber ?? null,
+                    // A position older than 15 minutes is withheld rather than shown as current.
+                    location: location && ageSeconds !== null && ageSeconds <= 900 ? {
+                        latitude: location.latitude,
+                        longitude: location.longitude,
+                        ageSeconds,
+                        status: ageSeconds <= 45 ? 'LIVE' : 'STALE',
+                    } : null,
+                },
+            });
+        } catch (error: any) {
+            logger.error('[TransportController] getLearnerLiveLocation:', error);
+            res.status(error.statusCode || 500).json({ success: false, message: error.message });
+        }
+    }
+
     // ============================================
     // DRIVER ASSIGNMENT HELPERS
     // ============================================
@@ -470,13 +543,22 @@ export class TransportController {
     async deleteRoute(req: AuthRequest, res: Response) {
         try {
             const { id } = req.params;
+            const assigned = await prisma.transportAssignment.count({
+                where: { routeId: id, archived: false }
+            });
+            if (assigned > 0) {
+                throw new ApiError(400,
+                    `This route still has ${assigned} assigned passenger(s). ` +
+                    'Remove or move them before deleting the route.'
+                );
+            }
             await prisma.transportRoute.update({
                 where: { id },
                 data: { archived: true }
             });
             res.json({ success: true, message: 'Route archived' });
         } catch (error: any) {
-            res.status(500).json({ success: false, message: error.message });
+            res.status(error.statusCode || 500).json({ success: false, message: error.message });
         }
     }
 
@@ -591,6 +673,12 @@ export class TransportController {
                 }
             }
 
+            // The ledger post below runs inside the transaction, which cannot
+            // create the chart of accounts itself.
+            if (passengerType === 'LEARNER' && Number(route.amount) > 0) {
+                await accountingService.ensureDefaultAccountingSetup();
+            }
+
             const result = await prisma.$transaction(async (tx) => {
                 const assignment = await tx.transportAssignment.create({
                     data: {
@@ -626,7 +714,7 @@ export class TransportController {
                             });
                             if (openInvoice && Number(openInvoice.transportBilled) === 0) {
                                 const transportAmount = Number(route.amount);
-                                await tx.feeInvoice.update({
+                                const updatedInvoice = await tx.feeInvoice.update({
                                     where: { id: openInvoice.id },
                                     data: {
                                         transportBilled:  transportAmount,
@@ -635,6 +723,7 @@ export class TransportController {
                                         balance:          Number(openInvoice.balance)     + transportAmount,
                                     }
                                 });
+                                await accountingService.postFeeInvoiceToLedger(updatedInvoice, tx);
                             }
                         }
                     }
@@ -788,6 +877,10 @@ export class TransportController {
             });
 
             // ── 3. Transport billing from fee invoices ───────────────────────
+            // One term at a time, matching the Transport Fee Manager.
+            const active = await getActiveTerm();
+            const term = (req.query.term as string) || active?.term || 'TERM_1';
+            const academicYear = parseInt((req.query.academicYear as string) || String(active?.academicYear || new Date().getFullYear()), 10);
             // Active-roll invoices only: retired invoices (archived with an
             // INACTIVE_STUDENT_BALANCE reason) carry zeroed transport columns,
             // but an invoice still held by a leaver must not inflate billing.
@@ -795,6 +888,8 @@ export class TransportController {
                 where: {
                     archived: false,
                     transportBilled: { gt: 0 },
+                    term: term as any,
+                    academicYear,
                     learner: { status: 'ACTIVE', archived: false }
                 },
                 select: {
@@ -932,6 +1027,8 @@ export class TransportController {
             res.json({
                 success: true,
                 data: {
+                    term,
+                    academicYear,
                     fleetSummary,
                     billingTotals,
                     routeUtilisation: routeRows,
@@ -1042,10 +1139,11 @@ export class TransportController {
                     transportStatus = 'UNBILLED';
                 } else if (balance <= 0) {
                     transportStatus = 'PAID';
+                } else if (invoice?.dueDate && new Date(invoice.dueDate) < new Date()) {
+                    // Part-paid invoices past their due date are overdue too.
+                    transportStatus = 'OVERDUE';
                 } else if (paid > 0) {
                     transportStatus = 'PARTIAL';
-                } else if (invoice?.dueDate && new Date(invoice.dueDate) < new Date()) {
-                    transportStatus = 'OVERDUE';
                 } else {
                     transportStatus = 'PENDING';
                 }
@@ -1137,6 +1235,31 @@ export class TransportController {
             });
             if (!learner || learner.archived) {
                 throw new ApiError(404, 'Learner not found or is archived');
+            }
+
+            // Check the seat limit before anything is written. A learner already
+            // on this route keeps their seat and can still be re-billed.
+            if (routeId) {
+                const route = await prisma.transportRoute.findUnique({
+                    where: { id: routeId },
+                    include: { vehicle: true }
+                });
+                if (!route || route.archived) throw new ApiError(404, 'Route not found');
+
+                const current = await prisma.transportAssignment.findFirst({
+                    where: { passengerId: learnerId, archived: false }
+                });
+                if (route.vehicle && current?.routeId !== routeId) {
+                    const seatsTaken = await prisma.transportAssignment.count({
+                        where: { routeId, archived: false }
+                    });
+                    if (seatsTaken >= route.vehicle.capacity) {
+                        throw new ApiError(400,
+                            `Vehicle ${route.vehicle.registrationNumber} is at full capacity ` +
+                            `(${route.vehicle.capacity} seats). Choose another route or assign a larger vehicle.`
+                        );
+                    }
+                }
             }
 
             // Ensure learner has isTransportStudent flag set

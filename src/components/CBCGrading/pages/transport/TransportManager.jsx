@@ -629,7 +629,7 @@ const TransportManager = ({ initialTab = 'vehicles' }) => {
             showSuccess('Route archived');
             fetchRoutes();
             fetchSummary();
-        } catch { showError('Failed to archive route'); }
+        } catch (err) { showError(err?.message || 'Failed to archive route'); }
     };
 
     // ── passenger management ──────────────────────────────────────────────────
