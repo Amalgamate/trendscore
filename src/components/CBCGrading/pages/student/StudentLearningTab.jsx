@@ -435,7 +435,7 @@ export default function StudentLearningTab({ onNavigate }) {
       // Fetch lessons (we'll simulate today's lessons and in-progress)
       // For now, fetch all and filter
       const lessonRes = await lmsAPI.getLessons?.({ limit: 20 });
-      const lessonsData = lessonRes?.data || [];
+      const lessonsData = lessonRes?.data?.lessons || [];
       
       // Split into today's (from schedule) and in-progress
       const inProgress = lessonsData.filter((l) => l.progress && l.progress > 0 && l.progress < 100);
@@ -444,7 +444,7 @@ export default function StudentLearningTab({ onNavigate }) {
 
       // Fetch recent resources
       const resourceRes = await lmsAPI.getResources?.({ limit: 10 });
-      const resourcesData = resourceRes?.data || [];
+      const resourcesData = resourceRes?.data?.resources || [];
       setResources(resourcesData);
 
       // Fetch achievements (XP, level, streak, badges) — best-effort, non-fatal
@@ -492,9 +492,9 @@ export default function StudentLearningTab({ onNavigate }) {
     try {
       // Call download API
       const res = await lmsAPI.downloadResource?.(resource.id);
-      if (res?.data?.downloadUrl) {
+      if (res?.data?.url) {
         // Open download link
-        window.open(res.data.downloadUrl, '_blank');
+        window.open(res.data.url, '_blank');
       }
     } catch (err) {
       console.error('Download failed:', err);
@@ -612,7 +612,8 @@ export default function StudentLearningTab({ onNavigate }) {
         </button>
       </section>
 
-      {/* Achievements */}
+      {/* Achievements — hidden when the school has gamification switched off */}
+      {achievements?.enabled !== false && (
       <section>
         <SectionHeader
           title="Achievements"
@@ -628,6 +629,7 @@ export default function StudentLearningTab({ onNavigate }) {
         />
         <AchievementsSection achievements={achievements} loading={loading} />
       </section>
+      )}
     </div>
   );
 }

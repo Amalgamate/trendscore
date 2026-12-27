@@ -26,7 +26,6 @@ export default function MarketplaceCreatePage({ onNavigate, pageParams }) {
     listingType: 'FREE',
     price: 0,
     currency: 'KES',
-    revenueSharePct: 70,
   });
 
   const [resources, setResources] = useState([]);
@@ -255,41 +254,6 @@ export default function MarketplaceCreatePage({ onNavigate, pageParams }) {
             )}
           </div>
 
-          {/* Revenue Share */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-900 mb-2">
-              Your Revenue Share: {formData.revenueSharePct}%
-            </label>
-            <input
-              type="range"
-              name="revenueSharePct"
-              value={formData.revenueSharePct}
-              onChange={handleChange}
-              min="0"
-              max="100"
-              step="5"
-              className="w-full"
-              disabled={submitting}
-            />
-            <div className="mt-2 p-3 bg-purple-50 rounded-lg text-sm">
-              <p className="text-gray-700">
-                {formData.listingType === 'FREE' ? (
-                  <>Free resources are not applicable for revenue split</>
-                ) : (
-                  <>
-                    <strong>Your earnings:</strong> {formData.revenueSharePct}% × KES{' '}
-                    {formData.price.toLocaleString()} = KES{' '}
-                    {Math.round((formData.price * formData.revenueSharePct) / 100).toLocaleString()}
-                    <br />
-                    <strong>Platform fee:</strong> {100 - formData.revenueSharePct}% × KES{' '}
-                    {formData.price.toLocaleString()} = KES{' '}
-                    {Math.round((formData.price * (100 - formData.revenueSharePct)) / 100).toLocaleString()}
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-
           {/* Submit Button */}
           <div className="flex gap-3 pt-6 border-t border-gray-200">
             <button
@@ -326,7 +290,7 @@ export default function MarketplaceCreatePage({ onNavigate, pageParams }) {
         <h3 className="font-semibold text-blue-900">How it works</h3>
         <ul className="text-sm text-blue-800 space-y-1">
           <li>✓ Select a resource from your Revision Library</li>
-          <li>✓ Set pricing and revenue share (for paid resources)</li>
+          <li>✓ Set pricing (your school sets the revenue share)</li>
           <li>✓ Submit for approval</li>
           <li>✓ Once approved, your listing goes live in the marketplace</li>
           <li>✓ Buyers can purchase and download your resources</li>
