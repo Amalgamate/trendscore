@@ -304,9 +304,11 @@ const FeeStructurePage = () => {
   const listView = 'sheet';
   const [editingStructure, setEditingStructure] = useState(null);
 
+  const { grades: fetchedGrades, classes, currentAcademicYear } = useSchoolData();
+
   // Grade + Year selectors (replace old filter drawer)
   const [selectedGrade, setSelectedGrade] = useState('');
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedYear, setSelectedYear] = useState(currentAcademicYear);
   const [isCloning, setIsCloning] = useState(false);
 
   // Delete / item-delete dialogs
@@ -325,7 +327,6 @@ const FeeStructurePage = () => {
 
   const { showSuccess, showError } = useNotifications();
   const { registerFeeActions, clearFeeActions } = useFeeActions();
-  const { grades: fetchedGrades, classes } = useSchoolData();
 
   // Form state (unchanged)
   const [formData, setFormData] = useState({
@@ -333,7 +334,7 @@ const FeeStructurePage = () => {
     description: '',
     grade: '',
     term: 'TERM_1',
-    academicYear: new Date().getFullYear(),
+    academicYear: currentAcademicYear,
     mandatory: true,
     active: true,
     feeItems: [],
@@ -357,6 +358,13 @@ const FeeStructurePage = () => {
       setSelectedGrade(fetchedGrades[0]);
     }
   }, [fetchedGrades]);
+
+  // Keep the page aligned with the school's active academic year.
+  // currentAcademicYear comes from term configs (active term), so once those
+  // resolve the selector switches from the calendar fallback to the active year.
+  useEffect(() => {
+    setSelectedYear(currentAcademicYear);
+  }, [currentAcademicYear]);
 
   // ── data ────────────────────────────────────────────────────────────────────
   const fetchData = useCallback(async () => {
@@ -383,7 +391,7 @@ const FeeStructurePage = () => {
   // it is cloned; the rolling window around today keeps next year selectable
   // before anything has been copied into it.
   const availableYears = useMemo(() => {
-    const current = new Date().getFullYear();
+    const current = currentAcademicYear;
     const set = new Set();
     for (let i = -3; i <= 2; i++) set.add(current + i);
     feeStructures.forEach((s) => {
@@ -392,7 +400,7 @@ const FeeStructurePage = () => {
     });
     set.add(Number(selectedYear));
     return Array.from(set).sort((a, b) => b - a);
-  }, [feeStructures, selectedYear]);
+  }, [feeStructures, selectedYear, currentAcademicYear]);
 
   // The most recent year before the selected one that actually has structures —
   // that is the natural copy source, so "Copy from 2026" only appears when there
