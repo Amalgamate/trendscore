@@ -24,7 +24,7 @@ const upload = multer({
 
 const ADM_HEADER_KEYS = ['adm no', 'adm no.', 'admission number', 'admission no', 'adm', 'admno'];
 
-function normalizeHeaderKey(raw: unknown): string {
+export function normalizeHeaderKey(raw: unknown): string {
   return String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
@@ -98,7 +98,7 @@ async function parseWorkbook(buffer: Buffer): Promise<Record<string, any>[]> {
  * "Total Billed (KES)"), and the previous strict `row['Billed']` lookup silently
  * produced zero results for every such variant.
  */
-function resolveColumn(row: Record<string, any>, candidates: string[]): { value: any; key: string | null } {
+export function resolveColumn(row: Record<string, any>, candidates: string[]): { value: any; key: string | null } {
   const normalizedRow = new Map<string, { value: any; key: string }>();
   for (const [key, value] of Object.entries(row)) {
     normalizedRow.set(normalizeHeaderKey(key), { value, key });
@@ -137,6 +137,15 @@ const PAID_COLUMN_CANDIDATES = ['Paid', 'Total Paid', 'Amount Paid', 'Paid Amoun
 const BALANCE_COLUMN_CANDIDATES = ['Balance', 'Balances', 'Outstanding', 'Bal', 'Arrears'];
 const TRANSPORT_BILLED_CANDIDATES = ['Transport Billed', 'Transport Charges', 'Transport'];
 const TRANSPORT_PAID_CANDIDATES = ['Transport Paid'];
+
+// Payment (bank transaction) column candidates. Used by upload-payments, which
+// previously did exact `row['Amount']`-style lookups and so matched nothing
+// when a school's sheet said "AMOUNT (KES)" or "Payment Date".
+const PAYMENT_AMOUNT_CANDIDATES = ['Amount', 'Paid', 'Payment Amount', 'Amount Paid', 'Amount (KES)'];
+const PAYMENT_DATE_CANDIDATES = ['Date', 'Payment Date', 'Transaction Date', 'Value Date'];
+const PAYMENT_REFERENCE_CANDIDATES = ['Reference', 'Ref No', 'Ref', 'Reference Number', 'Transaction Ref', 'M-Pesa Code'];
+const PAYMENT_MODE_CANDIDATES = ['Mode', 'Payment Method', 'Method', 'Payment Mode', 'Channel'];
+const PAYMENT_ALLOCATION_CANDIDATES = ['Allocation', 'Allocate To', 'Allocate', 'Fee Type'];
 
 interface NormalizedRow {
   admNo: string;
@@ -841,7 +850,8 @@ router.post(
 
       // Expected columns: Adm No, Date, Amount, Reference, Method
       const { academicYear, term } = req.body;
-      const data = await parseWorkbook(req.file.buffer);
+      const parsed = await parseWorkbookDetailed(req.file.buffer);
+      const data = parsed.rows;
       await accountingService.ensureDefaultAccountingSetup();
 
       // Set headers for streaming NDJSON
@@ -862,18 +872,62 @@ router.post(
 
       // Helper to send progress
       const sendStatus = (type: string, payload: any) => {
+        if (res.writableEnded) return;
         res.write(JSON.stringify({ type, ...payload }) + '\n');
       };
 
+      // ── Pre-flight: is this actually a PAYMENTS file? ──────────────────────
+      //
+      // Every lookup below is lenient (resolveColumn) so a school's own header
+      // spellings — "Adm No.", "ADMISSION NO", "AMOUNT (KES)" — still resolve.
+      // Previously these were exact `row['Adm No']` lookups, so a file whose
+      // header was "Adm No." (trailing dot) matched nothing: the pre-filter
+      // dropped every row and the import reported totalRows: 0, processed: 0,
+      // failed: 0 — indistinguishable from a successful empty import. A wrong
+      // file (e.g. a Fee Balances sheet) must fail loudly instead.
+      const admKey =
+        resolveColumn(data[0] ?? {}, ADM_COLUMN_CANDIDATES).key ??
+        parsed.headers.find((h) => ADM_HEADER_KEYS.includes(normalizeHeaderKey(h))) ??
+        null;
+      const amountKey = resolveColumn(data[0] ?? {}, PAYMENT_AMOUNT_CANDIDATES).key;
+
+      if (!admKey || !amountKey) {
+        const missing = [!admKey && 'an admission-number column', !amountKey && 'an Amount column']
+          .filter(Boolean)
+          .join(' and ');
+        const detected = parsed.headers.filter(Boolean).join(', ') || '(none)';
+        sendStatus('error', {
+          error:
+            `This file cannot be imported as payments: missing ${missing}. ` +
+            `Detected columns: ${detected}. ` +
+            'Payments need an admission number and an Amount. ' +
+            'If this is a Fee Balances sheet (Adm No + Balance), import it as opening balances instead.',
+        });
+        return res.end();
+      }
+
       // 5. Process Main Loop (Now using in-memory lookups)
       // [FIX] Pre-filter for honest progress
-      const filteredData = data.filter(row => {
-        const adm = String(row['Adm No'] ?? row['Admission Number'] ?? '').trim();
-        return adm && adm !== 'undefined';
+      const filteredData = data.filter((row) => {
+        const adm = String(resolveColumn(row, ADM_COLUMN_CANDIDATES).value ?? '').trim();
+        return adm && adm.toLowerCase() !== 'undefined' && adm.toUpperCase() !== 'TOTAL';
       });
 
       const totalRows = filteredData.length;
       sendStatus('start', { total: totalRows });
+
+      // A payments file where every row was dropped by the pre-filter is a
+      // column-mapping failure, not an empty file. Say so instead of
+      // reporting a clean zero.
+      if (totalRows === 0) {
+        sendStatus('error', {
+          error:
+            `No usable payment rows found: the file has ${data.length} data row(s), but none carried an ` +
+            `admission number in the "${admKey}" column. Check that the sheet is a payments list ` +
+            '(one row per payment) rather than a balances summary.',
+        });
+        return res.end();
+      }
 
       for (const [index, row] of filteredData.entries()) {
         if (isAborted) {
@@ -885,20 +939,20 @@ router.post(
         let currentStudentName: string | undefined;
 
         try {
-          const admNo = String(row['Adm No'] ?? row['Admission Number'] ?? '').trim();
+          const admNo = String(resolveColumn(row, ADM_COLUMN_CANDIDATES).value ?? '').trim();
           currentAdmNo = admNo;
-          if (!admNo || admNo === 'undefined') {
+          if (!admNo || admNo.toLowerCase() === 'undefined') {
              results.skipped++;
              results.errors.push({ row: index + 3, error: 'Skipped: no admission number in this row' });
              sendStatus('progress', { current: index + 1, total: totalRows, percent: Math.round(((index + 1) / totalRows) * 100) });
              continue;
           }
 
-          const amountRaw = row['Amount'] ?? row['Paid'];
-          const dateRaw = row['Date'] ?? row['Payment Date'];
-          const refRaw = row['Reference'] ?? row['Ref No'];
-          const modeRaw = row['Mode'] ?? row['Payment Method'] ?? row['Method'];
-          const allocationRaw = row['Allocation'] ?? row['Allocate To'];
+          const amountRaw = resolveColumn(row, PAYMENT_AMOUNT_CANDIDATES).value;
+          const dateRaw = resolveColumn(row, PAYMENT_DATE_CANDIDATES).value;
+          const refRaw = resolveColumn(row, PAYMENT_REFERENCE_CANDIDATES).value;
+          const modeRaw = resolveColumn(row, PAYMENT_MODE_CANDIDATES).value;
+          const allocationRaw = resolveColumn(row, PAYMENT_ALLOCATION_CANDIDATES).value;
 
           if (!amountRaw) {
              results.skipped++;
@@ -1055,7 +1109,12 @@ router.post(
 
       // [FINAL RESULT]
       sendStatus('complete', {
-        summary: { totalRows: filteredData.length, ...results },
+        summary: {
+          totalRows: filteredData.length,
+          rawRowCount: data.length,
+          usableRowCount: filteredData.length,
+          ...results,
+        },
         errors: results.errors.slice(0, 50)
       });
       res.end();

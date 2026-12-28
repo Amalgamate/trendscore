@@ -23,6 +23,7 @@ import api from '../../../services/api';
 import { toInputDate } from '../utils/dateHelpers';
 import SmartLearnerSearch from '../shared/SmartLearnerSearch';
 import FeeImportModal from '../shared/FeeImportModal';
+import BalanceImportModal from '../shared/BalanceImportModal';
 import FeeWaiverModal from '../shared/FeeWaiverModal';
 import FeeNoteModal from '../shared/FeeNoteModal';
 import FeePledgeModal from '../shared/FeePledgeModal';
@@ -75,6 +76,7 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
   const [statsInvoices, setStatsInvoices] = useState([]); // unfiltered — drives the metric cards
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showBalanceImportModal, setShowBalanceImportModal] = useState(false);
   const [showWaiverModal, setShowWaiverModal] = useState(false);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [showPledgeModal, setShowPledgeModal] = useState(false);
@@ -1728,9 +1730,20 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
                   type="button"
                   onClick={() => setShowImportModal(true)}
                   className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-emerald-600 transition-colors hover:bg-emerald-50"
+                  title="Import daily fee payments (Adm No, Amount, Date, Reference)"
                 >
                   <Upload size={13} strokeWidth={2.5} />
-                  Import
+                  Import Payments
+                </button>
+                <span className="h-4 w-px bg-gray-200" />
+                <button
+                  type="button"
+                  onClick={() => setShowBalanceImportModal(true)}
+                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-teal-600 transition-colors hover:bg-teal-50"
+                  title="Import opening balances from a Fee Balances sheet (Adm No + Balance)"
+                >
+                  <Upload size={13} strokeWidth={2.5} />
+                  Import Balances
                 </button>
                 <span className="h-4 w-px bg-gray-200" />
                 <button
@@ -2851,6 +2864,18 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
             onClose={() => setShowImportModal(false)}
             onComplete={() => {
               setShowImportModal(false);
+              fetchInvoices();
+              fetchStatsInvoices();
+              fetchGrandTotals();
+            }}
+          />
+
+          {/* Import Opening Balances Modal */}
+          <BalanceImportModal
+            isOpen={showBalanceImportModal}
+            onClose={() => setShowBalanceImportModal(false)}
+            onComplete={() => {
+              setShowBalanceImportModal(false);
               fetchInvoices();
               fetchStatsInvoices();
               fetchGrandTotals();
