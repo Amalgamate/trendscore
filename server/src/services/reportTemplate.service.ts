@@ -44,11 +44,11 @@ export interface TemplateSummary {
  * (Decision D3) may still reference them and need to resolve the component
  * that rendered them, even after the template is retired from new selection.
  */
-const isMissingTemplateTableError = (error: any) => {
-  const code = error?.code;
-  const message = String(error?.message || '');
-  return code === 'P2021' || code === 'P2022' || message.includes('report_templates') || message.includes('template');
-};
+// Only a missing table (P2021) or column (P2022) counts as "not set up yet".
+// Matching on message text would also swallow connection and query errors,
+// because Prisma messages name the model (`prisma.template.findMany`).
+const isMissingTemplateTableError = (error: any) =>
+  error?.code === 'P2021' || error?.code === 'P2022';
 
 export async function listActiveTemplates(): Promise<TemplateSummary[]> {
   try {

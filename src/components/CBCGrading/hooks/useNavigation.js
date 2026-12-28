@@ -1396,6 +1396,7 @@ const OWNER_GROUP_ORDER = [
     'home',
     'finance',
     'presence-movement',
+    'transport',
     'academics',
     'insights',
     'operations',
@@ -1412,7 +1413,7 @@ const OWNER_GROUP_ORDER = [
  */
 const OWNER_SECTION_ORDER = {
     finance: ['finance'],
-    'presence-movement': ['attendance', 'transport'],
+    'presence-movement': ['attendance'],
     operations: ['facilities'],
     insights: ['reports-center'],
     communication: ['communications', 'docs-center'],
@@ -1466,6 +1467,7 @@ export const groupNavigationByCategory = (nav) => {
         home: { id: 'home', label: 'Home', icon: nav.dashboardSection?.icon, items: [] },
         academics: { id: 'academics', label: 'Academics', items: [] },
         presenceMovement: { id: 'presence-movement', label: 'Learner Presence & Movement', icon: Activity, items: [] },
+        transport: { id: 'transport', label: 'Transport', icon: Truck, items: [] },
         finance: { id: 'finance', label: 'Finance', icon: CreditCard, items: [] },
         operations: { id: 'operations', label: 'Operations', icon: Wrench, items: [] },
         communication: { id: 'communication', label: 'Communication', icon: Mail, items: [] },
@@ -1503,7 +1505,7 @@ export const groupNavigationByCategory = (nav) => {
 
     // Presence & Movement: the unified attendance section covers all sub-domains
     // (daily registers, presence tracking, biometrics, boarding, analytics).
-    const presenceIds = ['attendance', 'transport'];
+    const presenceIds = ['attendance'];
     const availablePresenceSections = [
         ...visibleSections(nav.schoolSections),
         ...visibleSections(nav.backOfficeSections),
@@ -1514,6 +1516,11 @@ export const groupNavigationByCategory = (nav) => {
             .map((id) => availablePresenceSections.find((section) => section.id === id))
             .filter(Boolean),
     );
+
+    const transportSection = visibleSections(nav.backOfficeSections).find((section) => section.id === 'transport');
+    if (transportSection) {
+        groups.transport.items.push(transportSection);
+    }
 
     // Populate remaining operational areas.
     //

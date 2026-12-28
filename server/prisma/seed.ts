@@ -4,6 +4,7 @@ import { seedFeeTypes } from './seed-fee-types';
 import { seedLMSCourses } from './seeders/seed-lms-courses';
 import { seedApprovalWorkflows } from './seeders/approvalWorkflows.seed';
 import { seedLmsApps } from './seed-lms-apps';
+import { seedReportTemplates } from './seed-report-templates';
 
 const prisma = new PrismaClient();
 
@@ -261,6 +262,9 @@ async function main() {
 
   // Seed LMS app packages (lms-professional + lms-enterprise)
   await seedLmsApps();
+
+  // Seed the report template catalogue (School Settings > report templates)
+  await seedReportTemplates();
 
   console.log('\n✨ Database seed completed!');
   console.log('\n📋 Development User Credentials:');

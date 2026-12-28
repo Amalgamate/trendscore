@@ -26,6 +26,23 @@ vi.mock('../../../contexts/ModuleAccessContext', () => ({
 }));
 
 describe('owner navigation order', () => {
+  it('shows Transport as its own sidebar section', () => {
+    const { result } = renderHook(() => useNavigation());
+    const ordered = applyOwnerNavigationOrder(groupNavigationByCategory(result.current));
+    const transport = ordered.find((group) => group.id === 'transport');
+
+    expect(transport?.items.map((section) => section.id)).toEqual(['transport']);
+    expect(ordered.find((group) => group.id === 'presence-movement')?.items.map((section) => section.id))
+      .not.toContain('transport');
+    const section = transport.items[0];
+    expect(section.icon).toBeDefined();
+    expect(section.items.flatMap((group) => group.items.map((item) => item.path))).toEqual([
+      'transport-drivers', 'transport-runs', 'driver-app-devices',
+      'transport-vehicles', 'transport-routes', 'transport-tracking', 'transport-students',
+      'hostel-fees', 'transport-reports',
+    ]);
+  });
+
   it('moves finance and presence above academics for the owner', () => {
     const { result } = renderHook(() => useNavigation());
     const grouped = groupNavigationByCategory(result.current);
