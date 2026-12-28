@@ -159,7 +159,14 @@ router.use('/communication', requireApp('sms-notifications'), communicationRoute
 router.use('/notices', requireApp('announcements'), noticeRoutes);
 router.use('/pdf', pdfRoutes);
 router.use('/id-templates', idTemplateRoutes);
-router.use('/transport', requireApp('transport'), transportRoutes);
+// Transport is always available to staff holding the transport permissions
+// (MANAGE_TRANSPORT_TRIPS / fee-management for the transport billing roster).
+// It is intentionally NOT gated by the `transport` school_app_config row:
+// the sidebar and page access were un-gated in #296, and a school whose
+// transport toggle is off (e.g. Zawadi) still has live transport data. Leaving
+// requireApp('transport') here would return 403 APP_DISABLED for every
+// /api/transport/* request and break the module.
+router.use('/transport', transportRoutes);
 router.use('/driver-devices', driverDevicesAdminRoutes);
 router.use('/user-notifications', userNotificationRoutes);
 router.use('/changelogs', changelogRoutes);
