@@ -53,7 +53,6 @@ export const UserNotificationProvider = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
   const [lastBuzzAt, setLastBuzzAt] = useState(0);
   const [lastBuzzType, setLastBuzzType] = useState('');
-  const audioRef = useRef(null);
   const notificationIdsRef = useRef(new Set());
 
   // ── Derived state — always accurate, never drifts ────────────────────────
@@ -64,14 +63,98 @@ export const UserNotificationProvider = ({ children }) => {
   const unreadCount = unreadNotifications.length;
 
   // ── Audio ─────────────────────────────────────────────────────────────────
+  // Browsers block `audio.play()` until the page has had a user gesture.
+  // The old code called play() blindly and swallowed the rejection, which is
+  // why the "sound" the user expected on a scholarship approval never made a
+  // peep. We now:
+  //   * unlock the <audio> element on the first pointer/key gesture, and
+  //   * fall back to a short Web Audio chime when playback is blocked (or the
+  //     remote mp3 cannot load).
+  const audioCtxRef = useRef(null);
+  const audioUnlockedRef = useRef(false);
+  const audioRef = useRef(null);
+
+  const playWebAudioChime = useCallback(() => {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return false;
+      if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const now = ctx.currentTime;
+      // Two-tone "ding-dong" so the approval sound is recognisable.
+      [880, 660].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, now + i * 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.18 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.18 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.18);
+        osc.stop(now + i * 0.18 + 0.4);
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const playBeep = useCallback(() => {
     if ('vibrate' in navigator) {
       navigator.vibrate?.([80, 40, 80]);
     }
 
-    audioRef.current?.play().catch(() => {
-      // Autoplay policy — silent failure is acceptable
-    });
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.currentTime = 0;
+      } catch {}
+      const attempt = audio.play();
+      if (attempt && typeof attempt.catch === 'function') {
+        attempt.catch(() => {
+          // Autoplay policy or network — fall back to the Web Audio chime.
+          playWebAudioChime();
+        });
+      }
+      return;
+    }
+    playWebAudioChime();
+  }, [playWebAudioChime]);
+
+  // Unlock audio on the first user gesture (browser autoplay policy).
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const unlock = () => {
+      if (audioUnlockedRef.current) return;
+      audioUnlockedRef.current = true;
+      const audio = audioRef.current;
+      if (audio) {
+        audio.muted = true;
+        audio.play().then(() => {
+          audio.pause();
+          audio.muted = false;
+        }).catch(() => {
+          audio.muted = false;
+        });
+      }
+      try {
+        if (!audioCtxRef.current) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtxRef.current = new Ctx();
+        }
+      } catch {}
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
   }, []);
 
   // ── Browser Notification ──────────────────────────────────────────────────
