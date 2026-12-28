@@ -112,6 +112,13 @@ export const feeAPI = {
     if (!response.ok) throw new Error('Failed to export invoices');
     return response.blob();
   },
+  resetInvoices: async ({ academicYear, term, confirmToken } = {}) =>
+    fetchWithAuth('/fees/invoices/reset', {
+      method: 'POST',
+      body: JSON.stringify({ academicYear, term, confirmToken })
+    }),
+  resetAllAccounting: async (data) =>
+    fetchWithAuth('/fees/maintenance/reset-all', { method: 'POST', body: JSON.stringify(data) }),
   sendReminder: async (id, data) =>
     fetchWithAuth(`/fees/invoices/${id}/remind`, { method: 'POST', body: JSON.stringify(data) }),
   bulkSendReminders: async (data) =>

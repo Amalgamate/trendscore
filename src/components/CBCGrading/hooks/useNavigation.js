@@ -574,7 +574,11 @@ export const allNavSections = [
         id: 'transport',
         label: 'Transport',
         icon: Truck,
-        app: 'transport',
+        // Transport is always exposed in the sidebar for staff with the
+        // TRANSPORT_MANAGEMENT permission. It is intentionally NOT gated by
+        // the `transport` school_app_config row: the module toggle was flipped
+        // off on Zawadi and that silently removed the entire module from the
+        // sidebar even though its pages/routes still exist.
         permission: null,
         items: [
             {

@@ -135,15 +135,20 @@ const PAGE_APP_REQUIREMENTS = {
   'library-inventory': 'library',
   'library-members': 'library',
 
-  'transport-manager': 'transport',
-  'transport-vehicles': 'transport',
-  'transport-routes': 'transport',
-  'transport-tracking': 'transport',
-  'transport-drivers': 'transport',
-  'driver-app-devices': 'transport',
-  'transport-students': 'transport',
-  'hostel-fees': 'transport',
-  'transport-reports': 'transport',
+  // Transport — always available to staff with TRANSPORT_MANAGEMENT. The
+  // `transport` module toggle is NOT enforced here: it was disabled on a live
+  // tenant and removed the whole module from navigation. An inactive module
+  // row must not hide pages people are still meant to use.
+  'transport-manager': null,
+  'transport-vehicles': null,
+  'transport-routes': null,
+  'transport-tracking': null,
+  'transport-drivers': null,
+  'transport-runs': null,
+  'driver-app-devices': null,
+  'transport-students': null,
+  'hostel-fees': null,
+  'transport-reports': null,
 
   // Facility Management — classes, streams and hostel allocation. The
   // 'facilities' slug is checked only when the school has a module list;

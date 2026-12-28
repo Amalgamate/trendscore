@@ -16,12 +16,22 @@ describe('appAccess', () => {
     expect(getRequiredAppForPage('assess-summative-report')).toBe('exams');
     expect(getRequiredAppForPage('assess-summary-report')).toBe('gradebook');
     expect(getRequiredAppForPage('inventory-items')).toBe('inventory');
-    expect(getRequiredAppForPage('driver-app-devices')).toBe('transport');
+    expect(getRequiredAppForPage('driver-app-devices')).toBeNull();
   });
 
   it('treats unknown pages as unrestricted', () => {
     expect(getRequiredAppForPage('dashboard')).toBeNull();
     expect(hasPageAccess({ role: 'ADMIN' }, 'dashboard')).toBe(true);
+  });
+
+  it('keeps transport pages reachable even when the transport module is toggled off', () => {
+    const admin = { role: 'ADMIN', enabledApps: ['student-registry', 'attendance', 'fee-management'] };
+
+    expect(getRequiredAppForPage('transport-routes')).toBeNull();
+    expect(hasPageAccess(admin, 'transport-routes')).toBe(true);
+    expect(hasPageAccess(admin, 'transport-manager')).toBe(true);
+    expect(hasPageAccess(admin, 'driver-app-devices')).toBe(true);
+    expect(hasPageAccess(admin, 'transport-reports')).toBe(true);
   });
 
   it('keeps legacy app gates open for every user', () => {
