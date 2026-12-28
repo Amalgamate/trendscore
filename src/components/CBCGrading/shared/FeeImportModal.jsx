@@ -242,6 +242,11 @@ const FeeImportModal = ({ isOpen, onClose, onComplete }) => {
                     <span key={col} className="px-1.5 py-0.5 bg-white border border-gray-200 rounded text-[10px] font-medium text-gray-600 shadow-sm">{col}</span>
                   ))}
                 </div>
+                <p className="mt-2 text-[10px] text-gray-500">
+                  One row per payment. Importing a <strong>Fee Balances</strong> sheet (Adm No + Balance)?
+                  Use <strong>Import Balances</strong> instead — a balances file has no Amount/Date, so it
+                  cannot be imported as payments.
+                </p>
               </div>
 
               {error && (
