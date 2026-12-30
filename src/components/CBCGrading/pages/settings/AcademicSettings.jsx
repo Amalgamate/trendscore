@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Calendar, Save, BookOpen, Plus, Edit, Trash2, Users, Loader, X, UserPlus, Layers, Gauge, Hash } from 'lucide-react';
+import { Calendar, Save, BookOpen, Plus, Edit, Trash2, Users, Loader, X, UserPlus, Layers, Gauge, Hash, Receipt } from 'lucide-react';
 import ModuleTabNav from '../../shared/ModuleTabNav';
 import { toast } from 'react-hot-toast';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -269,6 +269,10 @@ const AcademicSettings = () => {
   const [admissionSequenceValue, setAdmissionSequenceValue] = useState(0);
   const [admissionBusy, setAdmissionBusy] = useState(false);
 
+  // One-off registration fee — charged once, on a learner's first invoice.
+  const [registrationFee, setRegistrationFee] = useState({ amount: '0', label: 'Registration Fee' });
+  const [registrationFeeBusy, setRegistrationFeeBusy] = useState(false);
+
   useEffect(() => {
     const currentIds = new Set((learningAreas || []).map((area) => area.id));
     setSelectedLearningAreas((prev) => prev.filter((id) => currentIds.has(id)));
@@ -302,6 +306,10 @@ const AcademicSettings = () => {
                 ? school.data.admissionNumberingLocked
                 : prev.lockAfterFirstAdmission
           }));
+          setRegistrationFee({
+            amount: String(school.data.registrationFeeAmount ?? 0),
+            label: school.data.registrationFeeLabel || 'Registration Fee'
+          });
         }
       } catch (e) {
         console.warn('Failed to load school admission settings', e);
@@ -366,6 +374,32 @@ const AcademicSettings = () => {
       showError('Failed to reset admission sequence');
     } finally {
       setAdmissionBusy(false);
+    }
+  };
+
+  const handleSaveRegistrationFee = async () => {
+    try {
+      setRegistrationFeeBusy(true);
+      const amount = Number(registrationFee.amount || 0);
+      if (!Number.isFinite(amount) || amount < 0) {
+        showError('Enter a valid registration fee amount (0 or more).');
+        return;
+      }
+      const label = String(registrationFee.label || '').trim() || 'Registration Fee';
+      await api.put('/schools', {
+        registrationFeeAmount: Math.round(amount * 100) / 100,
+        registrationFeeLabel: label
+      });
+      setRegistrationFee({ amount: String(Math.round(amount * 100) / 100), label });
+      notifySuccess(
+        amount > 0
+          ? 'Registration fee saved. It will be added to the first invoice of each new learner.'
+          : 'Registration fee set to 0 — no registration fee will be charged.'
+      );
+    } catch (e) {
+      showError('Failed to save registration fee');
+    } finally {
+      setRegistrationFeeBusy(false);
     }
   };
 
@@ -841,6 +875,7 @@ const AcademicSettings = () => {
     { id: 'streams',              label: 'Streams',                icon: <Users size={13} /> },
     { id: 'performance-levels',   label: 'Performance Levels',     icon: <Gauge size={13} /> },
     { id: 'admissions-numbering', label: 'Admissions Numbering',   icon: <Hash size={13} /> },
+    { id: 'registration-fee',     label: 'Registration Fee',       icon: <Receipt size={13} /> },
   ];
 
   return (
@@ -1397,6 +1432,63 @@ const AcademicSettings = () => {
               className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-60"
             >
               Reset Current Year Sequence
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'registration-fee' && (
+        <div className="border border-slate-200 bg-white p-4 space-y-6">
+          <div>
+            <h3 className="text-lg font-medium">Registration Fee</h3>
+            <p className="text-sm text-gray-600 mt-1">
+              A one-off fee charged when a learner joins the school. It is not part of any fee structure —
+              it is added once, to the learner&apos;s first invoice only.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Fee Label</label>
+              <input
+                type="text"
+                value={registrationFee.label}
+                onChange={(e) => setRegistrationFee((p) => ({ ...p, label: e.target.value }))}
+                placeholder="Registration Fee"
+                maxLength={120}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+              />
+              <p className="text-xs text-gray-500 mt-1">This is the name shown on the invoice.</p>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Amount</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={registrationFee.amount}
+                onChange={(e) => setRegistrationFee((p) => ({ ...p, amount: e.target.value }))}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+              />
+              <p className="text-xs text-gray-500 mt-1">Set to 0 to switch the registration fee off.</p>
+            </div>
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-blue-800 text-xs space-y-1">
+            <p><strong>How it is applied</strong></p>
+            <p>• Charged once, on the first invoice a learner receives.</p>
+            <p>• Later invoices for the same learner never include it.</p>
+            <p>• It is not part of the fee structure, so it does not appear in fee structure lists or term rolls.</p>
+          </div>
+
+          <div className="flex flex-wrap gap-3 pt-2">
+            <button
+              onClick={handleSaveRegistrationFee}
+              disabled={registrationFeeBusy}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-60 flex items-center gap-2"
+            >
+              <Save size={16} />
+              {registrationFeeBusy ? 'Saving...' : 'Save Registration Fee'}
             </button>
           </div>
         </div>

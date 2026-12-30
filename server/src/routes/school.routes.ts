@@ -74,7 +74,10 @@ const updateSchoolSchema = z.object({
   admissionSequenceWidth: z.number().int().min(1).max(12).optional(),
   admissionStartNumber: z.number().int().min(1).max(999999999).optional(),
   admissionResetRule: z.enum(['NEVER', 'YEARLY']).optional(),
-  admissionNumberingLocked: z.boolean().optional()
+  admissionNumberingLocked: z.boolean().optional(),
+  // One-off registration fee — school settings, not a fee-structure item.
+  registrationFeeAmount: z.number().min(0).max(100000000).optional(),
+  registrationFeeLabel: z.string().min(1).max(120).optional()
 });
 
 const configureInstitutionSchema = z.object({

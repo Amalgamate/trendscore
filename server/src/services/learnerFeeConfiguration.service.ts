@@ -33,6 +33,76 @@ async function resolveConfiguredTransportAmount(
   return assignment?.route ? Number(assignment.route.amount || 0) : 0;
 }
 
+export const REGISTRATION_FEE_CODE = 'REGISTRATION';
+export const REGISTRATION_FEE_FEE_TYPE_ID = 'REGISTRATION_FEE';
+export const DEFAULT_REGISTRATION_FEE_LABEL = 'Registration Fee';
+
+/**
+ * Read the school-level registration fee configuration.
+ *
+ * The registration fee is a one-off enrolment charge that lives in school
+ * settings — it is deliberately NOT a fee-structure item, so it never appears
+ * in the term's fee roll. Returns null when the school has not configured one
+ * (or has set it to zero), in which case no line item is ever added.
+ */
+export async function getRegistrationFeeConfig(client: any = prisma) {
+  const school = await client.school.findFirst({
+    where: { archived: false },
+    orderBy: [{ active: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }],
+    select: { id: true, registrationFeeAmount: true, registrationFeeLabel: true },
+  });
+  if (!school) return null;
+  const amount = money(Number(school.registrationFeeAmount || 0));
+  if (!(amount > 0)) return null;
+  const label = String(school.registrationFeeLabel || '').trim() || DEFAULT_REGISTRATION_FEE_LABEL;
+  return { amount, label, schoolId: school.id };
+}
+
+/**
+ * A learner's first invoice is the one that triggers the one-off registration
+ * fee. Cancelled invoices and imported opening-balance placeholders do not
+ * count as a "first invoice" — a learner whose only history is a B/F
+ * placeholder is still being billed for the first time.
+ */
+export async function isFirstInvoiceForLearner(learnerId: string, client: any = prisma): Promise<boolean> {
+  const priorInvoices = await client.feeInvoice.findMany({
+    where: {
+      learnerId,
+      archived: false,
+      status: { not: 'CANCELLED' as any },
+    },
+    select: {
+      invoiceNumber: true,
+      totalAmount: true,
+      carryForwardAmount: true,
+      paidAmount: true,
+      sponsorAmount: true,
+    },
+  });
+  return !priorInvoices.some((invoice: any) => !isPlaceholderInvoice(invoice));
+}
+
+/**
+ * Local mirror of the opening-balance placeholder test (fee.controller imports
+ * the canonical one from the bulk route). Kept here so this service does not
+ * depend on the route layer.
+ */
+function isPlaceholderInvoice(invoice: {
+  invoiceNumber?: string | null;
+  totalAmount?: unknown;
+  carryForwardAmount?: unknown;
+  paidAmount?: unknown;
+  sponsorAmount?: unknown;
+}): boolean {
+  const number = String(invoice?.invoiceNumber || '');
+  if (Number(invoice?.paidAmount || 0) !== 0) return false;
+  if (number.startsWith('OB-')) return true;
+  if (invoice?.totalAmount === undefined || invoice?.carryForwardAmount === undefined) return false;
+  const total = Number(invoice?.totalAmount || 0);
+  const carried = Number(invoice?.carryForwardAmount || 0);
+  return carried > 0 && Math.abs(total - carried) < 0.01 && Number(invoice?.sponsorAmount || 0) === 0;
+}
+
 export function applyFeeAdjustment(standardAmount: number, adjustment?: FeeAdjustment, fullExemption = false) {
   const standard = money(Math.max(0, Number(standardAmount) || 0));
   if (fullExemption || adjustment?.included === false) {
@@ -115,6 +185,13 @@ export async function calculateLearnerInvoice(input: {
   carryForwardAmount?: number;
   client?: any;
   configuration?: any;
+  /**
+   * Whether this invoice is the learner's FIRST invoice. When omitted the
+   * learner's invoice history is inspected automatically. Pass `false` when
+   * re-pricing an existing invoice (revision / placeholder conversion) so the
+   * one-off registration fee is not appended a second time.
+   */
+  includeRegistrationFee?: boolean;
 }) {
   const client = input.client || prisma;
   let configuration = input.configuration || await getApprovedLearnerFeeConfiguration(
@@ -274,6 +351,47 @@ export async function calculateLearnerInvoice(input: {
     }
   }
 
+  // ── Registration fee (one-off, first invoice only) ────────────────────────
+  // Sourced from school settings, never from the fee structure. It is billed
+  // once — on the learner's first invoice — and is deliberately placed before
+  // the scholarship caps so a full/half/partial scholarship applies to it the
+  // same way it applies to every other line item.
+  let registrationFeeAmount = 0;
+  let registrationFeeLabel: string | null = null;
+  if (!isFullScholarship) {
+    const registrationFee = await getRegistrationFeeConfig(client);
+    if (registrationFee) {
+      const alreadyBilled = await client.feeInvoice.findFirst({
+        where: {
+          learnerId: input.learner.id,
+          archived: false,
+          status: { not: 'CANCELLED' as any },
+          calculationSnapshot: { path: ['registrationFeeCharged'], equals: true },
+        },
+        select: { id: true },
+      }).catch(() => null);
+      const isFirstInvoice = input.includeRegistrationFee !== undefined
+        ? input.includeRegistrationFee
+        : (await isFirstInvoiceForLearner(input.learner.id, client));
+      if (isFirstInvoice && !alreadyBilled) {
+        const standardAmount = money(registrationFee.amount);
+        registrationFeeAmount = standardAmount;
+        registrationFeeLabel = registrationFee.label;
+        lineItems.push({
+          feeTypeId: REGISTRATION_FEE_FEE_TYPE_ID,
+          code: REGISTRATION_FEE_CODE,
+          name: registrationFee.label,
+          standardAmount,
+          mode: isHalfScholarship ? 'SCHOLARSHIP_HALF' : 'ONE_OFF_REGISTRATION',
+          value: isHalfScholarship ? money(standardAmount * 0.5) : 0,
+          studentAmount: isHalfScholarship ? money(standardAmount * 0.5) : standardAmount,
+          sponsorAmount: 0,
+          adjustmentAmount: isHalfScholarship ? money(standardAmount - standardAmount * 0.5) : 0,
+        });
+      }
+    }
+  }
+
   // ── Legacy partial scholarship cap (backward compat) ─────────────────────
   if (configuration?.legacyStudentTotal !== null && configuration?.legacyStudentTotal !== undefined) {
     let reduction = Math.max(
@@ -334,6 +452,9 @@ export async function calculateLearnerInvoice(input: {
       fullExemption: isFullScholarship,
       scholarshipType,
       scholarshipAmount: partialCap,
+      registrationFeeCharged: registrationFeeAmount > 0,
+      registrationFeeAmount,
+      registrationFeeLabel,
       lineItems,
       totals: { grossAmount, adjustmentAmount, sponsorAmount, studentAmount, carryForwardAmount, totalAmount },
     },
