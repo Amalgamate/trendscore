@@ -253,8 +253,18 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
       .reduce((acc, w) => acc + Number(w.amountWaived || 0), 0)
   ), []);
 
+  // A payment's `amount` is the TOTAL cash received (tuition + transport).
+  // `transportAmount` is only the transport PORTION of that same cash — it is
+  // not extra money on top of it. Subtracting it here (as this page used to)
+  // double-counted: an 18,000 payment carrying 5,000 of transport rendered as
+  // "Paid 13,000 / Balance 5,000" even though the invoice was fully settled
+  // (paidAmount 18,000, balance 0, status PAID).
+  //
+  // The backend already keeps the split denormalised on the invoice row
+  // (paidAmount / transportPaid / balance / transportBalance), so the fee
+  // portion of a payment is derivable from the invoice, not from the payment.
   const getPaymentFeeAmount = React.useCallback((payment) => (
-    Math.max(0, Number(payment?.amount || 0) - Number(payment?.transportAmount || 0))
+    Math.max(0, Number(payment?.amount || 0))
   ), []);
 
   const getInvoiceCashPaid = React.useCallback((invoice) => {
