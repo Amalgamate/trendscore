@@ -333,6 +333,12 @@ export const secondaryNavSections = [
     permission: 'TRANSPORT_MANAGEMENT',
     items: [
       {
+        id: 'transport-finance', label: 'Transport Manager', type: 'group', icon: Truck, items: [
+          { id: 'hostel-fees', label: 'Transport Fee Manager', path: 'hostel-fees', permission: 'TRANSPORT_MANAGEMENT' },
+          { id: 'transport-reports', label: 'Transport Reports', path: 'transport-reports', permission: 'TRANSPORT_MANAGEMENT' },
+        ],
+      },
+      {
         id: 'transport-driver-ops', label: 'Drivers & Runs', type: 'group', icon: Truck, items: [
           { id: 'transport-drivers', label: 'Driver Management', path: 'transport-drivers', permission: 'TRANSPORT_MANAGEMENT' },
           { id: 'transport-runs', label: 'Driver Run Planner', path: 'transport-runs', permission: 'TRANSPORT_MANAGEMENT' },
@@ -345,12 +351,6 @@ export const secondaryNavSections = [
           { id: 'transport-routes', label: 'Bus Routes & Roster', path: 'transport-routes', permission: 'TRANSPORT_MANAGEMENT' },
           { id: 'transport-tracking', label: 'GPS Tracking', path: 'transport-tracking', permission: 'TRANSPORT_MANAGEMENT' },
           { id: 'transport-students', label: 'Transport Students', path: 'transport-students', permission: 'TRANSPORT_MANAGEMENT' },
-        ],
-      },
-      {
-        id: 'transport-finance', label: 'Fees & Reports', type: 'group', icon: Truck, items: [
-          { id: 'hostel-fees', label: 'Transport Fee Manager', path: 'hostel-fees', permission: 'TRANSPORT_MANAGEMENT' },
-          { id: 'transport-reports', label: 'Transport Reports', path: 'transport-reports', permission: 'TRANSPORT_MANAGEMENT' },
         ],
       },
     ],
