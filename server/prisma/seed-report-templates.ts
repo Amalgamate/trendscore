@@ -35,6 +35,23 @@ export async function seedReportTemplates(): Promise<void> {
   });
   console.log(`   ✅ Upserted Template: ${modern.name} (key: ${modern.key})`);
 
+  // Studio designs (renderer v1): every layout in every palette. Keys must match
+  // STUDIO_TEMPLATES in StudioReportTemplate.v1.jsx.
+  const layouts = { band: 'Banner', spine: 'Spine', crest: 'Heritage Crest', editorial: 'Editorial', cards: 'Soft Cards', ledger: 'Ledger', mirror: 'Mirror Spine', masthead: 'Masthead', frame: 'Gallery Frame', arch: 'Arch', wash: 'Colour Wash', minimal: 'Minimal' };
+  const palettes = { indigo: 'Indigo', savanna: 'Savanna', forest: 'Forest', maroon: 'Maroon', ocean: 'Ocean', plum: 'Plum', slate: 'Slate', royal: 'Royal', teal: 'Teal', crimson: 'Crimson', midnight: 'Midnight Gold', olive: 'Olive', terracotta: 'Terracotta', charcoal: 'Charcoal', berry: 'Berry', emerald: 'Emerald', school: 'School Colours' };
+  for (const [layout, layoutName] of Object.entries(layouts)) {
+    for (const [palette, paletteName] of Object.entries(palettes)) {
+      const key = `studio1-${layout}-${palette}`;
+      const name = `${layoutName} · ${paletteName}`;
+      await prisma.template.upsert({
+        where: { key },
+        create: { key, name, version: 1, isActive: true },
+        update: { name },
+      });
+    }
+  }
+  console.log('   ✅ Upserted 204 studio templates');
+
   console.log('✨ Report templates seeded!');
 }
 
