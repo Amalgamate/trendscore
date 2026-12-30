@@ -22,6 +22,7 @@ import ModuleTabNav from '../../shared/ModuleTabNav';
 import { ApprovalDashboard }      from './ApprovalDashboard';
 import { ApprovalRequestDetail }  from './ApprovalRequestDetail';
 import { FinanceApprovalQueue }    from './FinanceApprovalQueue';
+import { PERMISSIONS } from '../../../../config/permissions';
 
 // WorkflowsManager and ApprovalHistoryPage are created in tasks 12 and 13.
 // Stub files exist so these imports always resolve; when the real components
@@ -59,6 +60,8 @@ export function ApprovalsPage() {
   const currentUserRoles = getRoles(user);
   const currentUserId    = user?.id ?? '';
   const isAdmin          = currentUserRoles.some((r) => ADMIN_ROLES.includes(r));
+  const canApproveScholarship = currentUserRoles.some((r) =>
+    (PERMISSIONS.FEE_CONFIGURATION_APPROVERS || ['ADMIN']).includes(r));
 
   // If the store carries a requestId, show the detail view directly
   const requestId = pageParams?.requestId ?? null;
@@ -111,7 +114,7 @@ export function ApprovalsPage() {
             {/* Finance approvers see the four finance queues that live outside
                 the Approval Engine in one list on the central Approvals page. */}
             {currentUserRoles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(r)) && (
-              <FinanceApprovalQueue />
+              <FinanceApprovalQueue canApproveScholarship={canApproveScholarship} />
             )}
             <ApprovalDashboard
               currentUserId={currentUserId}

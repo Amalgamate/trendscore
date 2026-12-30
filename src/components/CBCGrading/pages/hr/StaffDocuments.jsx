@@ -47,6 +47,7 @@ const StaffDocuments = () => {
             const formData = new FormData();
             Array.from(files).forEach(f => formData.append('files', f));
             formData.append('entityType', 'STAFF');
+            formData.append('category', 'staff');
             await documentsAPI.uploadMultiple(formData);
             await fetchDocuments();
         } catch (error) {

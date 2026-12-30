@@ -378,6 +378,22 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
 
   // User Context removed schoolId for single-tenant mode
   const { user } = useAuth();
+
+  const [releasingResults, setReleasingResults] = useState(false);
+  const releaseResults = async () => {
+    if (!selectedTestId || !window.confirm('Release the saved results to families now?')) return;
+    setReleasingResults(true);
+    try {
+      await assessmentAPI.releaseResults(selectedTestId);
+      setTests(current => current.map(test => String(test.id) === String(selectedTestId)
+        ? { ...test, resultsReleasedAt: new Date().toISOString(), locked: true } : test));
+      showSuccess('Results released to families');
+    } catch (error) {
+      showError(error.message || 'Could not release results');
+    } finally {
+      setReleasingResults(false);
+    }
+  };
   const isSecondaryPortal = String(user?.institutionType || '').toUpperCase() === 'SECONDARY';
   const schoolId = null;
 
@@ -1674,6 +1690,13 @@ const SummativeAssessment = ({ learners, initialTestId, defaultTestType = null, 
 
                 {/* Actions */}
                 <div className="flex items-center">
+                  {['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(user?.role) && (
+                    <button type="button" onClick={releaseResults}
+                      disabled={releasingResults || !!selectedTest?.resultsReleasedAt || isDraft || assessmentProgress.percentage < 100 || !(selectedTest?._count?.results > 0)}
+                      className="mr-3 rounded bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                      {selectedTest?.resultsReleasedAt ? 'Results released' : 'Release results to families'}
+                    </button>
+                  )}
                   <button
                     onClick={() => setShowPDFPreview(true)}
                     disabled={generatingPDF || filteredLearners.length === 0}

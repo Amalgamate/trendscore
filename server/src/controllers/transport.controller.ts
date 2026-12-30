@@ -6,6 +6,7 @@ import { ApiError } from '../utils/error.util';
 import logger from '../utils/logger';
 import { accountingService } from '../services/accounting.service';
 import { assertLearnerRecordAccess } from '../services/learner-record-access.service';
+import { notifyParentsOfLearners, notifyUsers } from '../services/audience-notification.service';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -423,6 +424,10 @@ export class TransportController {
                 },
             });
 
+            if (linked && linked.id !== vehicle.driverId) {
+                void notifyUsers([linked.id], 'Vehicle assigned to you', `You are now the driver for ${updated.registrationNumber}.`, 'TRANSPORT');
+            }
+
             res.json({
                 success: true,
                 data: updated,
@@ -732,6 +737,10 @@ export class TransportController {
                 return assignment;
             });
 
+            if (passengerType === 'LEARNER') {
+                void notifyParentsOfLearners([passengerId], 'Transport route assigned', `Your child has been added to the ${route.name} route.`, 'TRANSPORT');
+            }
+
             res.status(201).json({ success: true, data: result });
         } catch (error: any) {
             logger.error('[TransportController] createAssignment:', error);
@@ -790,6 +799,10 @@ export class TransportController {
                     }
                 }
             });
+
+            if (passengerType === 'LEARNER') {
+                void notifyParentsOfLearners([passengerId], 'Transport route removed', 'Your child has been removed from a transport route. Contact the school if this is unexpected.', 'TRANSPORT');
+            }
 
             res.json({ success: true, message: 'Assignment removed' });
         } catch (error: any) {
@@ -1358,6 +1371,7 @@ export class TransportController {
             // Do not report transport billing as complete until the invoice
             // revenue and receivable changes are posted to the ledger.
             await accountingService.postFeeInvoiceToLedger(invoice);
+            void notifyParentsOfLearners([learnerId], 'Transport fee billed', `A transport fee of KES ${billAmount.toLocaleString()} has been billed.`, 'FEES');
 
             res.json({
                 success: true,
@@ -1495,6 +1509,8 @@ export class TransportController {
             for (const inv of updatedInvoices) {
                 await accountingService.postFeeInvoiceToLedger(inv);
             }
+
+            void notifyParentsOfLearners(updatedInvoices.map((i) => i.learnerId), 'Transport fee billed', 'A transport fee has been added to your child\'s invoice. Open school fees to see it.', 'FEES');
 
             res.json({
                 success: true,

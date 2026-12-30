@@ -7,6 +7,9 @@ import {
 import { chatAPI } from '../../../services/api/chat.api';
 import api, { communicationAPI } from '../../../services/api';
 import { useChat } from '../../../contexts/ChatContext';
+import { useUserNotifications } from '../../../contexts/UserNotificationContext';
+import { isUnreadReceipt } from '../../../utils/messageReadState';
+import { resolveNotificationTarget } from '../../../utils/notificationTargets';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FOLDERS / FILTERS
@@ -14,6 +17,7 @@ import { useChat } from '../../../contexts/ChatContext';
 const FILTERS = [
   { id: 'all',           label: 'All messages',    icon: Inbox,          color: 'text-blue-800',    selected: 'bg-blue-50 text-blue-950' },
   { id: 'unread',        label: 'Unread',          icon: Mail,           color: 'text-indigo-700',  selected: 'bg-indigo-50 text-indigo-950' },
+  { id: 'alerts',        label: 'Alerts',          icon: Inbox,          color: 'text-violet-700',  selected: 'bg-violet-50 text-violet-950' },
   { id: 'starred',       label: 'Starred',         icon: Star,           color: 'text-amber-700',   selected: 'bg-amber-50 text-amber-950' },
   { id: 'in_app',        label: 'In-app chat',     icon: MessageCircle,  color: 'text-violet-700',  selected: 'bg-violet-50 text-violet-950' },
   { id: 'sms',           label: 'SMS',             icon: Mail,           color: 'text-teal-700',    selected: 'bg-teal-50 text-teal-950' },
@@ -747,9 +751,23 @@ function ThreadPane({ selected, user, messages, detailLoading, onBack, onUpdate,
 // ═══════════════════════════════════════════════════════════════════════════════
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
-export default function UnifiedInboxPage({ user, onNavigate }) {
+export default function UnifiedInboxPage({ user, onNavigate, initialFilter = 'all' }) {
   const { conversations, fetchInbox, openConversation, sendMessage, messagesByConv } = useChat();
-  const [filter, setFilter] = useState('all');
+  const { notifications, markAsRead } = useUserNotifications();
+  // Bell alerts are listed here too, so nothing exists in one place only.
+  const alertItems = useMemo(() => notifications.map(n => ({
+    id: n.id,
+    kind: 'alert',
+    channel: 'IN_APP',
+    name: n.title,
+    subtitle: '',
+    preview: n.message,
+    timestamp: n.createdAt,
+    unreadCount: n.isRead ? 0 : 1,
+    raw: n,
+  })), [notifications]);
+  const [filter, setFilter] = useState(initialFilter);
+  useEffect(() => { setFilter(initialFilter); }, [initialFilter]);
   const [search, setSearch] = useState('');
   const [receipts, setReceipts] = useState([]);
   const [deliveryItems, setDeliveryItems] = useState([]);
@@ -795,7 +813,7 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
         channel,
         status: receipt.status || 'SENT',
         timestamp: receipt.createdAt || receipt.message?.createdAt,
-        unreadCount: !receipt.readAt && receipt.status !== 'READ' ? 1 : 0,
+        unreadCount: isUnreadReceipt(receipt) ? 1 : 0,
         archivedAt: receipt.archivedAt,
         hasAttachment: Boolean(receipt.message?.attachments?.length),
         attachmentName: receipt.message?.attachments?.[0]?.filename,
@@ -990,7 +1008,9 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
   const visibleItems = useMemo(() => {
     const samples = showSamplePreview ? SAMPLE_MESSAGES : [];
     let source;
-    if (filter === 'archived') source = [...chatItems, ...receipts.filter(item => item.archivedAt)];
+    if (filter === 'alerts') source = alertItems;
+    else if (filter === 'unread') source = [...alertItems, ...chatItems, ...receipts.filter(item => !item.archivedAt), ...deliveryItems];
+    else if (filter === 'archived') source = [...chatItems, ...receipts.filter(item => item.archivedAt)];
     else if (filter === 'outbox') source = [...sentChatItems, ...deliveryItems.filter(item => item.raw?.sentByUserId === user?.id || item.raw?.senderId === user?.id || item.raw?.campaign?.senderId === user?.id || item.raw?.sentBy?.id === user?.id), ...receipts.filter(item => item.raw?.message?.senderId === user?.id && item.status !== 'DRAFT')];
     else if (filter === 'announcements') source = [...receipts.filter(item => item.kind === 'announcement' && !item.archivedAt), ...samples.filter(item => item.kind === 'announcement')];
     else if (filter === 'starred') source = [...chatItems, ...receipts, ...deliveryItems, ...samples].filter(item => !item.archivedAt && isStarred(item));
@@ -1000,7 +1020,7 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
       const channel = filter.toUpperCase();
       source = [...receipts, ...deliveryItems, ...samples].filter(item => item.channel === channel && !item.archivedAt);
     } else if (filter === 'birthdays') source = [...deliveryItems, ...samples].filter(item => item.category === 'birthday');
-    else source = [...chatItems, ...receipts.filter(item => !item.archivedAt), ...deliveryItems, ...samples];
+    else source = [...alertItems, ...chatItems, ...receipts.filter(item => !item.archivedAt), ...deliveryItems, ...samples];
 
     // Apply advanced filters
     let filtered = source
@@ -1040,13 +1060,14 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
     });
 
     return filtered;
-  }, [chatItems, deliveryItems, filter, receipts, search, sentChatItems, showSamplePreview, user?.id, advancedFilters, isStarred]);
+  }, [alertItems, chatItems, deliveryItems, filter, receipts, search, sentChatItems, showSamplePreview, user?.id, advancedFilters, isStarred]);
 
   const filterCounts = useMemo(() => {
     const all = [...chatItems, ...receipts.filter(item => !item.archivedAt), ...deliveryItems, ...(showSamplePreview ? SAMPLE_MESSAGES : [])];
     return {
       all: all.length,
       unread: chatItems.reduce((c, i) => c + Number(i.unreadCount || 0), 0) + receipts.reduce((c, i) => c + (!i.archivedAt ? Number(i.unreadCount || 0) : 0), 0),
+      alerts: alertItems.filter(i => i.unreadCount).length,
       starred: all.filter(i => isStarred(i)).length,
       in_app: chatItems.length + (showSamplePreview ? SAMPLE_MESSAGES.filter(i => i.kind === 'delivery' && i.channel === 'IN_APP').length : 0),
       sms: [...receipts, ...deliveryItems].filter(i => i.channel === 'SMS' && !i.archivedAt).length,
@@ -1058,10 +1079,16 @@ export default function UnifiedInboxPage({ user, onNavigate }) {
       outbox: sentChatItems.length + deliveryItems.filter(i => i.raw?.sentByUserId === user?.id || i.raw?.senderId === user?.id).length,
       archived: chatItems.filter(i => i.archivedAt).length + receipts.filter(i => i.archivedAt).length,
     };
-  }, [chatItems, deliveryItems, receipts, sentChatItems, showSamplePreview, user?.id, isStarred]);
+  }, [alertItems, chatItems, deliveryItems, receipts, sentChatItems, showSamplePreview, user?.id, isStarred]);
 
   // ── Actions ─────────────────────────────────────────────────────────────────
   const selectItem = async (item) => {
+    if (item.kind === 'alert') {
+      if (item.unreadCount) markAsRead(item.id);
+      const { page, params } = resolveNotificationTarget(item.raw, user?.role);
+      onNavigate?.(page, params);
+      return;
+    }
     setSelected(item);
     setDraft('');
     if (item.kind === 'conversation') {

@@ -20,6 +20,7 @@ import { useUIStore } from '../../../../store/useUIStore';
 import { ApprovalDashboard } from './ApprovalDashboard';
 import { ApprovalRequestDetail } from './ApprovalRequestDetail';
 import { FinanceApprovalQueue } from './FinanceApprovalQueue';
+import { PERMISSIONS } from '../../../../config/permissions';
 
 function getRoles(user) {
   if (!user) return [];
@@ -36,6 +37,8 @@ export function FeeApprovalsPage() {
   const currentUserRoles = getRoles(user);
   const currentUserId = user?.id ?? '';
   const requestId = pageParams?.requestId ?? null;
+  const canApproveScholarship = currentUserRoles.some((r) =>
+    (PERMISSIONS.FEE_CONFIGURATION_APPROVERS || ['ADMIN']).includes(r));
 
   const handleBack = () => setCurrentPage('fees-approvals', {});
   const handleViewDetail = (id) => setCurrentPage('fees-approvals', { requestId: id });
@@ -58,7 +61,7 @@ export function FeeApprovalsPage() {
       {/* Everything waiting on a finance decision, including the queues that
           live outside the Approval Engine (scholarships, waivers, refunds,
           mark-paid reviews). */}
-      <FinanceApprovalQueue />
+      <FinanceApprovalQueue canApproveScholarship={canApproveScholarship} />
 
       <ApprovalDashboard
         currentUserId={currentUserId}

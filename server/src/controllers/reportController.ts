@@ -16,6 +16,8 @@ import * as reportEngineService from '../services/reportEngine.service';
 import * as learnerProfileReportService from '../services/learnerProfileReport.service';
 
 import logger from '../utils/logger';
+import { NotificationService, NotificationType } from '../services/notification.service';
+import { resolveCurrentSchool } from '../services/school-resolver.service';
 const CATEGORY_BUCKETS = ['STEM', 'SOCIAL', 'ARTS'] as const;
 
 /**
@@ -236,7 +238,8 @@ export const reportController = {
           learnerId,
           test: {
             term: term as Term,
-            academicYear: parseInt(academicYear as string)
+            academicYear: parseInt(academicYear as string),
+            ...(['PARENT', 'STUDENT'].includes(req.user?.role || '') ? { resultsReleasedAt: { not: null } } : {}),
           }
         },
         include: {
@@ -289,6 +292,56 @@ export const reportController = {
     }
   },
 
+  /** Issue the exact report and template selected at this moment. */
+  issueTermlyReport: async (req: AuthRequest, res: Response) => {
+    try {
+      const { learnerId } = req.params;
+      const { term, academicYear } = req.body;
+      const year = Number(academicYear);
+      const userId = req.user?.userId;
+      if (!userId || !['TERM_1', 'TERM_2', 'TERM_3'].includes(term) || !Number.isInteger(year) || year < 2020 || year > 2100) {
+        return res.status(400).json({ success: false, message: 'Valid term and academic year required' });
+      }
+      const learner = await prisma.learner.findUnique({
+        where: { id: learnerId }, select: { parentId: true, firstName: true, lastName: true },
+      });
+      if (!learner) return res.status(404).json({ success: false, message: 'Learner not found' });
+      const key = { learnerId, term: term as Term, academicYear: year };
+      const existing = await prisma.issuedReport.findUnique({ where: { learnerId_term_academicYear: key } });
+      if (existing) return res.json({ success: true, alreadyIssued: true });
+      const report = await reportEngineService.generateReport(learnerId, key.term, year, userId);
+      if (report.templateVersion && report.templateVersion !== 1) {
+        return res.status(400).json({ success: false, message: 'This template version is not available for issuing yet' });
+      }
+      const school = await resolveCurrentSchool();
+      const branding = school ? {
+        schoolName: school.name, schoolAddress: school.address, schoolPhone: school.phone,
+        schoolEmail: school.email, logoUrl: school.logoUrl, schoolStamp: school.stampUrl,
+        brandColor: school.brandColor, schoolColor: school.primaryColor,
+      } : null;
+      try {
+        await prisma.issuedReport.create({
+          data: { ...key, issuedBy: userId, payload: JSON.parse(JSON.stringify({ ...report, branding })) },
+        });
+      } catch (error: any) {
+        if (error?.code === 'P2002') return res.json({ success: true, alreadyIssued: true });
+        throw error;
+      }
+      if (learner.parentId) {
+        await NotificationService.createNotification({
+          userId: learner.parentId, title: 'Report card issued',
+          message: `The ${term.replace('_', ' ')} report card for ${learner.firstName} ${learner.lastName} is available.`,
+          type: NotificationType.SUCCESS, link: '/app/parent-portal-results',
+          metadata: { module: 'REPORTS', event: 'REPORT_ISSUED', learnerId, term, academicYear: year },
+        }).catch(error => logger.error('Report issue notification failed:', error));
+      }
+      return res.json({ success: true, alreadyIssued: false });
+    } catch (error: any) {
+      logger.error('Report issue failed:', error);
+      return res.status(500).json({ success: false, message: 'Failed to issue report' });
+    }
+  },
+
   /**
    * Get Complete Termly Report for a Learner
    */
@@ -303,7 +356,14 @@ export const reportController = {
 
       await assertLearnerAccess(req, learnerId);
 
-      const result = await reportEngineService.generateReport(
+      const issued = await prisma.issuedReport.findUnique({
+        where: { learnerId_term_academicYear: { learnerId, term: term as Term, academicYear: parseInt(academicYear as string) } },
+      });
+      const family = req.user?.role === 'PARENT' || req.user?.role === 'STUDENT';
+      if (family && !issued) throw new ApiError(404, 'This report has not been issued yet');
+      const result = issued
+        ? issued.payload as unknown as reportEngineService.EngineReportResult
+        : await reportEngineService.generateReport(
         learnerId,
         term as Term,
         parseInt(academicYear as string),
@@ -318,6 +378,7 @@ export const reportController = {
           templateId: result.templateId,
           templateKey: result.templateKey,
           templateVersion: result.templateVersion,
+          ...(issued ? { reportBranding: (issued.payload as any).branding, issuedAt: issued.issuedAt } : {}),
         }
       });
 

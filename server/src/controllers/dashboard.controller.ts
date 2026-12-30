@@ -234,8 +234,8 @@ export class DashboardController {
         }).slice(0, take);
     }
 
-    private async getLearnerRiskSignals(options: { classIds?: string[]; take?: number; schoolWide?: boolean } = {}) {
-        const { classIds = [], take = 50, schoolWide = false } = options;
+    private async getLearnerRiskSignals(options: { classIds?: string[]; take?: number; schoolWide?: boolean; learnerScope?: Prisma.LearnerWhereInput } = {}) {
+        const { classIds = [], take = 50, schoolWide = false, learnerScope } = options;
         if (!schoolWide && classIds.length === 0) return [];
 
         const thirtyDaysAgo = new Date();
@@ -244,7 +244,7 @@ export class DashboardController {
 
         const enrollments = await prisma.classEnrollment.findMany({
             where: schoolWide
-                ? { active: true, archived: false, learner: { archived: false } }
+                ? { active: true, archived: false, learner: { archived: false, ...learnerScope } }
                 : { classId: { in: classIds }, active: true, archived: false, learner: { archived: false } },
             include: {
                 class: { select: { name: true, grade: true, stream: true } },
@@ -1008,10 +1008,10 @@ export class DashboardController {
                         ],
                     },
                 };
-            const cacheKey = `dashboard:admin:v5:${req.school?.id}:${institutionType}:${filter}`;
+            const cacheKey = `dashboard:admin:v6:${req.school?.id}:${institutionType}:${filter}`;
 
             // ── Serve from cache unless caller explicitly bypassed it ──────────
-            if (!fresh) {
+            if (!fresh && !req.query.preview) {
                 const cached = await redisCacheService.get<any>(cacheKey);
                 if (cached) {
                     console.timeEnd('🚀 [DASHBOARD] getAdminMetrics');
@@ -1264,6 +1264,8 @@ export class DashboardController {
             ] = resultStage1 as any[];
 
             // ── Stage 2: Assessment-series detail ─────────────────────────────
+            const riskSignals = await this.getLearnerRiskSignals({ schoolWide: true, take: 1000, learnerScope: { ...learnerScope, status: 'ACTIVE' } });
+            let unassessedLearners: any[] = [];
             let totalMissedExams    = 0;
             let currentTestSeries   = 'CURRENT SERIES';
             let unAssessedBreakdown: any[] = [];
@@ -1285,6 +1287,17 @@ export class DashboardController {
                 if (testsInSeries.length > 0) {
                     const testIds = testsInSeries.map(t => t.id);
                     const grades  = [...new Set(testsInSeries.map(t => t.grade))];
+
+                    if (req.query.preview === 'unassessed') {
+                        unassessedLearners = await prisma.learner.findMany({
+                            where: {
+                                ...learnerScope, status: 'ACTIVE', grade: { in: grades as any },
+                                summativeResults: { none: { testId: { in: testIds }, archived: false } },
+                            },
+                            select: { id: true, firstName: true, lastName: true, admissionNumber: true, grade: true, stream: true },
+                            orderBy: [{ grade: 'asc' }, { lastName: 'asc' }],
+                        });
+                    }
 
                     const [totalPerGrade, assessedPerGrade] = await Promise.all([
                         prisma.learner.groupBy({
@@ -1609,7 +1622,7 @@ export class DashboardController {
             // ── Stage 4: Planner rollup ───────────────────────────────────────
             // The dashboard's year strip and scheme tiles read from here, so the
             // planner's most useful number is not stranded in its own module.
-            const planner = await this.getPlannerSummary(activeAcademicYear, activeTerm, now);
+            const planner = await this.getPlannerSummary(activeAcademicYear, activeTerm, now, req.query.preview === 'clashes');
 
             const payload = {
                 context: {
@@ -1622,6 +1635,7 @@ export class DashboardController {
                     totalTeachers: teacherCount, activeTeachers,
                     totalClasses: classCount,
                     totalAssessedClasses: assessedClassCount,
+                    atRiskStudents: riskSignals.length,
                     totalMissedExams, currentTestSeries,
                     presentToday: attendanceMap.PRESENT, absentToday: attendanceMap.ABSENT, lateToday: attendanceMap.LATE,
                     avgAttendance: parseFloat(avgAttendance.toFixed(1)),
@@ -1653,6 +1667,8 @@ export class DashboardController {
                         : 0,
                 },
                 unAssessedBreakdown,
+                ...(req.query.preview === 'unassessed' ? { unassessedLearners } : {}),
+                ...(req.query.preview === 'risk' ? { atRiskLearners: riskSignals.map(r => ({ name: r.name, grade: r.grade, stream: r.stream, riskFactors: r.riskFactors })) } : {}),
                 distributions: {
                     studentsByGrade: studentsByGradeData.map((item: any) => ({
                         label: item.grade.replace('_', ' '), value: item._count, color: this.getGradeColor(item.grade),
@@ -1716,7 +1732,7 @@ export class DashboardController {
                 })),
             };
 
-            await redisCacheService.set(cacheKey, payload, ADMIN_CACHE_TTL);
+            if (!req.query.preview) await redisCacheService.set(cacheKey, payload, ADMIN_CACHE_TTL);
             console.timeEnd('🚀 [DASHBOARD] getAdminMetrics');
             res.json({ success: true, data: payload });
 
@@ -2319,7 +2335,7 @@ export class DashboardController {
                     throw error;
                 }),
                 prisma.summativeResult.findMany({
-                    where: { learnerId: learner.id, archived: false },
+                    where: { learnerId: learner.id, archived: false, test: { resultsReleasedAt: { not: null }, active: true, archived: false } },
                     include: { test: { select: { title: true, learningArea: true, testDate: true } } },
                     orderBy: { createdAt: 'desc' },
                     take: 12,
@@ -2557,7 +2573,7 @@ export class DashboardController {
                         formativeAssessments: { where: { archived: false }, orderBy: { createdAt: 'desc' }, take: 10 },
                         attendances: { where: { archived: false }, orderBy: { date: 'desc' }, take: 30 },
                         summativeResults: {
-                            where: { archived: false },
+                            where: { archived: false, test: { resultsReleasedAt: { not: null }, active: true, archived: false } },
                             include: { test: { select: { title: true, learningArea: true } } },
                             orderBy: { createdAt: 'desc' },
                             take: 20
@@ -2804,7 +2820,7 @@ export class DashboardController {
      * Deliberately tolerant: any planner table that is missing or empty
      * degrades to zeros rather than failing the whole dashboard.
      */
-    private async getPlannerSummary(academicYear: number, activeTerm: string, now: Date) {
+    private async getPlannerSummary(academicYear: number, activeTerm: string, now: Date, includeAllClashes = false) {
         const MS_DAY = 24 * 60 * 60 * 1000;
 
         const [terms, schemes, events] = await Promise.all([
@@ -2944,7 +2960,7 @@ export class DashboardController {
             },
             clashes: {
                 count: clashes.length,
-                items: clashes.slice(0, 5),
+                items: includeAllClashes ? clashes : clashes.slice(0, 5),
             },
             upcomingEvents: upcoming,
         };

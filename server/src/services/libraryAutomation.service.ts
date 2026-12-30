@@ -207,18 +207,36 @@ export class LibraryAutomationService {
 
         for (const [, loans] of byMember) {
             const member = loans[0].member;
+            const totalFine = member.fines.reduce((sum, f) => sum + Number(f.amount), 0);
+            const bookList = loans.map(l => `"${l.book.title}"`).join(', ');
+            const fineText = totalFine > 0 ? ` Accrued fine: KES ${totalFine.toFixed(0)}.` : '';
+
+            // Bell delivery is independent of SMS availability and throttling.
+            const now = new Date();
+            const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+            try {
+                const existing = await prisma.userNotification.findFirst({
+                    where: { userId: member.userId, title: 'Library Books Overdue', createdAt: { gte: dayStart } },
+                    select: { id: true },
+                });
+                if (!existing) await NotificationService.createNotification({
+                    userId: member.userId,
+                    title: 'Library Books Overdue',
+                    message: `You have ${loans.length} overdue book(s) at ${schoolName}: ${bookList}.${fineText} Please return them to avoid further fines.`,
+                    type: NotificationType.WARNING,
+                    link: '/app/library',
+                    metadata: { module: 'LIBRARY', event: 'BOOKS_OVERDUE_BATCH', bookCount: loans.length },
+                });
+            } catch (err) {
+                logger.warn({ err, memberId: member.id }, '[LibraryAutomation] In-app notification failed');
+            }
+
             const phone  = member.user.phone;
             if (!phone) continue;
 
             // Throttle: skip if already messaged in the last 24 h
             const match = member.notes?.match(/LAST_LIB_REMINDER:([\d-]+)/);
             if (match && new Date(match[1]) > yesterday) continue;
-
-            const totalFine = member.fines.reduce((sum, f) => sum + Number(f.amount), 0);
-            const bookList  = loans.map(l => `"${l.book.title}"`).join(', ');
-            const fineText  = totalFine > 0
-                ? ` Accrued fine: KES ${totalFine.toFixed(0)}.`
-                : '';
 
             const message =
                 `Dear ${member.user.firstName}, you have ${loans.length} overdue ` +
@@ -244,25 +262,7 @@ export class LibraryAutomationService {
                 logger.error({ err, memberId: member.id }, '[LibraryAutomation] SMS failed');
             }
 
-            // ── In-app notification ──
-            try {
-                await NotificationService.createNotification({
-                    userId: member.userId,
-                    title: 'Library Books Overdue',
-                    message: `You have ${loans.length} overdue book(s) at ${schoolName}: ${bookList}.${fineText} Please return them to avoid further fines (KES ${FINE_RATE_PER_DAY}/day).`,
-                    type: NotificationType.WARNING,
-                    link: '/app/library',
-                    metadata: {
-                        module: 'LIBRARY',
-                        event: 'BOOKS_OVERDUE_BATCH',
-                        bookCount: loans.length,
-                        bookTitles: loans.map(l => l.book.title),
-                        totalFine,
-                    },
-                });
-            } catch (appErr: any) {
-                logger.warn({ err: appErr, memberId: member.id }, '[LibraryAutomation] In-app notification failed');
-            }
+
         }
 
         logger.info(

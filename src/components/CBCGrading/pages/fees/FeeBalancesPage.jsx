@@ -40,13 +40,13 @@ const SUBTITLE = {
   all: 'Every learner with an invoice in the selected period.',
 };
 
-const FeeBalancesPage = ({ bucket: initialBucket = 'owing' }) => {
+const FeeBalancesPage = ({ bucket: initialBucket = 'owing', initialAcademicYear }) => {
   const [bucket, setBucket] = useState(initialBucket);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [grade, setGrade] = useState('all');
   const [term, setTerm] = useState('all');
-  const [academicYear, setAcademicYear] = useState('all');
+  const [academicYear, setAcademicYear] = useState(initialAcademicYear ? String(initialAcademicYear) : 'all');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, pages: 1, limit: 50 });
@@ -55,6 +55,8 @@ const FeeBalancesPage = ({ bucket: initialBucket = 'owing' }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [detail, setDetail] = useState(null);
+
+  useEffect(() => { setAcademicYear(initialAcademicYear ? String(initialAcademicYear) : 'all'); setPage(1); }, [initialAcademicYear]);
 
   // The sidebar entry fixes the initial bucket; navigating between the
   // "Cleared Students" and "Fee Balances" menu items must reset it.

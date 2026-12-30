@@ -426,6 +426,7 @@ export class AttendanceController {
         lte: new Date(Date.UTC(e.getFullYear(), e.getMonth(), e.getDate(), 23, 59, 59, 999)),
       };
     }
+    if (req.query.activeOnly === 'true') whereClause.learner = { status: 'ACTIVE', archived: false };
     if (learnerId) whereClause.learnerId = learnerId;
     if (classId && currentUserRole !== 'TEACHER') whereClause.classId = classId;
     if (status) whereClause.status = status as AttendanceStatus;

@@ -238,10 +238,11 @@ const ActionModal = ({ loan, action, onClose, onSaved }) => {
 };
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-const CirculationDesk = () => {
+const CirculationDesk = ({ initialStatus = 'ACTIVE' }) => {
   const [loans, setLoans] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('ACTIVE');
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  useEffect(() => { setStatusFilter(initialStatus); }, [initialStatus]);
   const [search, setSearch] = useState('');
   const [showBorrow, setShowBorrow] = useState(false);
   const [actionModal, setActionModal] = useState(null); // { loan, action }

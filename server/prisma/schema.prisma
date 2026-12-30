@@ -1266,6 +1266,8 @@ model SummativeTest {
   instructions    String?
   createdBy       String
   published       Boolean            @default(false)
+  resultsReleasedAt DateTime?
+  resultsReleasedBy String?
   active          Boolean            @default(true)
   status          AssessmentStatus   @default(DRAFT)
   curriculum      CurriculumType     @default(CBC_AND_EXAM)
@@ -5032,6 +5034,25 @@ enum NotificationType {
   APPROVAL
 }
 
+/// Outgoing message queue, drained slowly by the one process that owns WhatsApp.
+/// Accessed with raw SQL in services/message-outbox.service.ts.
+model MessageOutbox {
+  id        String    @id
+  channel   String
+  recipient String
+  body      String
+  status    String    @default("PENDING")
+  attempts  Int       @default(0)
+  lastError String?
+  dedupeKey String?   @unique
+  sendAfter DateTime  @default(now())
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([status, sendAfter])
+  @@map("message_outbox")
+}
+
 model UserNotification {
   id          String           @id @default(uuid())
   userId      String
@@ -6620,4 +6641,18 @@ model CurriculumOutcome {
   @@unique([subStrandId, letter])
   @@index([subStrandId, sortOrder])
   @@map("curriculum_outcomes")
+}
+
+// Immutable copy of a report explicitly issued to a family.
+model IssuedReport {
+  id           String   @id @default(uuid())
+  learnerId    String
+  term         Term
+  academicYear Int
+  payload      Json
+  issuedAt     DateTime @default(now())
+  issuedBy     String
+
+  @@unique([learnerId, term, academicYear])
+  @@map("issued_reports")
 }

@@ -146,7 +146,7 @@ function SummaryBar({ summary, onSelectTab }) {
     const cards = [
         { id: 'vehicles', label: 'Vehicles',           value: summary.vehicleCount, icon: Bus },
         { id: 'routes',   label: 'Routes',             value: summary.routeCount, icon: MapPin },
-        { id: 'routes',   label: 'Assignments',        value: summary.assignmentCount, icon: UserPlus },
+        { id: 'assignments', label: 'Assignments',        value: summary.assignmentCount, icon: UserPlus },
         { id: 'students', label: 'Transport Students', value: summary.transportStudentCount, icon: Users },
     ];
     return (
@@ -735,6 +735,7 @@ const TransportManager = ({ initialTab = 'vehicles' }) => {
             <SummaryBar 
                 summary={summary} 
                 onSelectTab={(tab) => {
+                    if (tab === 'assignments') { navigateTo('transport-manager', { dashboardPreview: 'assignments' }); return; }
                     setActiveTab(tab);
                     if (tab === 'vehicles') navigateTo('transport-vehicles');
                     else if (tab === 'routes') navigateTo('transport-routes');

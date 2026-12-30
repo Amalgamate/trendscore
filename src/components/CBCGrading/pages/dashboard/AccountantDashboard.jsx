@@ -290,7 +290,7 @@ const AccountantDashboard = ({ user, onNavigate, brandingSettings }) => {
               subvalue: 'This term',
               icon: <Receipt size={26} />,
               tone: 'indigo',
-              onClick: () => onNavigate('fees-structure'),
+              onClick: () => onNavigate('fees-collection', { dashboardPreview: 'expected' }),
             },
             {
               label: 'Collected',
@@ -298,7 +298,7 @@ const AccountantDashboard = ({ user, onNavigate, brandingSettings }) => {
               subvalue: 'Payments received',
               icon: <CreditCard size={26} />,
               tone: 'emerald',
-              onClick: () => onNavigate('fees-collection'),
+              onClick: () => onNavigate('fees-collection', { dashboardPreview: 'collected' }),
             },
             {
               label: 'Collection Rate',
@@ -306,7 +306,7 @@ const AccountantDashboard = ({ user, onNavigate, brandingSettings }) => {
               subvalue: rate >= 80 ? 'On track' : 'Below target',
               icon: <TrendingUp size={26} />,
               tone: rate >= 80 ? 'teal' : 'amber',
-              onClick: () => onNavigate('fees-collection'),
+              onClick: () => onNavigate('fees-collection', { dashboardPreview: 'collected' }),
             },
             {
               label: 'Overdue',
@@ -314,7 +314,7 @@ const AccountantDashboard = ({ user, onNavigate, brandingSettings }) => {
               subvalue: 'Past due invoices',
               icon: <AlertTriangle size={26} />,
               tone: 'orange',
-              onClick: () => onNavigate('fees-collection'),
+              onClick: () => onNavigate('fees-collection', { dashboardPreview: 'overdue' }),
             },
           ]}
         />

@@ -19,11 +19,18 @@ jest.mock('../config/database', () => ({
       update:     jest.fn(),
     },
     transportRoute: { findMany: jest.fn() },
+    transportAssignment: { findUnique: jest.fn() },
+    $transaction: jest.fn(),
     user: { findUnique: jest.fn() },
     termConfig: { findFirst: jest.fn() },
     feeInvoice: { count: jest.fn(), findUnique: jest.fn() },
     feeStructure: { findFirst: jest.fn(), create: jest.fn() },
   },
+}));
+
+jest.mock('../services/audience-notification.service', () => ({
+  notifyUsers: jest.fn().mockResolvedValue(undefined),
+  notifyParentsOfLearners: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../utils/logger', () => ({
@@ -36,6 +43,7 @@ jest.mock('../services/accounting.service', () => ({
 }));
 
 import prisma from '../config/database';
+import { notifyUsers, notifyParentsOfLearners } from '../services/audience-notification.service';
 import { TransportController } from './transport.controller';
 
 const db = prisma as any;
@@ -85,6 +93,7 @@ describe('TransportController.assignVehicleDriver()', () => {
 
     await callAssign({ driverId: 'driver-1' });
 
+    expect(notifyUsers).toHaveBeenCalledWith(['driver-1'], 'Vehicle assigned to you', expect.any(String), 'TRANSPORT');
     const data = db.transportVehicle.update.mock.calls[0][0].data;
     expect(data).toEqual({
       driverId:    'driver-1',
@@ -201,5 +210,18 @@ describe('TransportController.deleteVehicle()', () => {
       archived: true,
       driverId: null,
     });
+  });
+});
+describe('TransportController.deleteAssignment() notifications', () => {
+  it('notifies the parent after removing a learner assignment', async () => {
+    db.transportAssignment.findUnique.mockResolvedValue({ passengerId: 'learner-1', passengerType: 'LEARNER' });
+    db.$transaction.mockImplementation(async (fn: any) => fn({
+      transportAssignment: { update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
+      learner: { update: jest.fn() },
+    }));
+    const res: any = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+    await new TransportController().deleteAssignment({ params: { id: 'assignment-1' } } as any, res);
+    expect(notifyParentsOfLearners).toHaveBeenCalledWith(['learner-1'], 'Transport route removed', expect.any(String), 'TRANSPORT');
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
   });
 });

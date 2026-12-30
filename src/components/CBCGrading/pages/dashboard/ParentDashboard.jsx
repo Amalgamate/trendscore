@@ -70,7 +70,7 @@ function ChildCard({ child, showFees, onViewChild, onEditChild, onNavigate }) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
       <div className="flex items-center gap-2.5 px-3 py-2.5">
-        <button type="button" onClick={() => onViewChild(child)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-700">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
         <div className="relative flex-shrink-0">
           {photoSrc ? (
             <img
@@ -90,7 +90,7 @@ function ChildCard({ child, showFees, onViewChild, onEditChild, onNavigate }) {
           {onNavigate && (
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); onNavigate('parent-portal-school-today'); }}
+              onClick={(e) => { e.stopPropagation(); onViewChild(child, 'attendance'); }}
               aria-label="View school today"
               className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${isPresent ? 'bg-emerald-500' : 'bg-gray-300'} hover:scale-125 transition-transform`}
             />
@@ -101,13 +101,13 @@ function ChildCard({ child, showFees, onViewChild, onEditChild, onNavigate }) {
         </div>
 
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-gray-900 truncate">{child.name}</p>
+          <button type="button" onClick={() => onViewChild(child)} className="block max-w-full truncate text-left text-sm font-bold text-gray-900 hover:underline">{child.name}</button>
           <p className="text-xs text-slate-600">{child.grade} · {child.className || 'Class'}</p>
           {/* Tappable presence label */}
           {onNavigate ? (
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); onNavigate('parent-portal-school-today'); }}
+              onClick={(e) => { e.stopPropagation(); onViewChild(child, 'attendance'); }}
               className={`mt-0.5 text-[10px] font-semibold flex items-center gap-1 ${isPresent ? 'text-emerald-800' : 'text-slate-600'} hover:underline`}
             >
               {isPresent ? '● Present today — tap for schedule' : '○ Not marked — tap to check'}
@@ -118,8 +118,8 @@ function ChildCard({ child, showFees, onViewChild, onEditChild, onNavigate }) {
             </p>
           )}
         </div>
-        <ChevronRight size={17} className="shrink-0 text-slate-600" />
-        </button>
+        <button type="button" aria-label={`Open ${child.name} profile`} onClick={() => onViewChild(child)}><ChevronRight size={17} className="shrink-0 text-slate-600" /></button>
+        </div>
 
         <button
           type="button"
@@ -132,26 +132,26 @@ function ChildCard({ child, showFees, onViewChild, onEditChild, onNavigate }) {
       </div>
 
       <div className={`grid border-t border-slate-100 divide-x divide-slate-100 ${showFees ? 'grid-cols-3' : 'grid-cols-2'}`}>
-        <div className="px-2 py-2 text-center">
+        <button type="button" onClick={() => onViewChild(child, 'attendance')} className="px-2 py-2 text-center hover:bg-slate-50">
           <p className="text-[9px] font-bold text-slate-600">Attendance</p>
           <p className={`mt-0.5 text-sm font-extrabold ${hasAttendance ? attendanceColor(attendance) : 'text-slate-400'}`}>
             {hasAttendance ? `${attendance}%` : '—'}
           </p>
-        </div>
+        </button>
         {showFees && (
-          <div className="px-2 py-2 text-center">
+          <button type="button" onClick={() => onNavigate('parent-portal-fees', { childId: child.id })} className="px-2 py-2 text-center hover:bg-slate-50">
             <p className="text-[9px] font-bold text-slate-600">Balance</p>
             <p className={`mt-0.5 text-sm font-extrabold ${balanceColor(balance)}`}>
               {balance > 0 ? `KES ${fmt(balance)}` : 'Cleared'}
             </p>
-          </div>
+          </button>
         )}
-        <div className="px-2 py-2 text-center">
+        <button type="button" onClick={() => onViewChild(child, 'results')} className="px-2 py-2 text-center hover:bg-slate-50">
           <p className="text-[9px] font-bold text-slate-600">Term average</p>
           <p className={`mt-0.5 text-sm font-extrabold ${termAvg != null ? attendanceColor(termAvg) : 'text-slate-600'}`}>
             {termAvg != null ? `${termAvg}%` : '—'}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Pathway recommendation prompt for Grade 7-9 children */}
@@ -308,6 +308,7 @@ const ParentDashboard = ({ user, onNavigate, onLogout, brandingSettings }) => {
   const [apiError, setApiError]   = useState(null);
   const [editingChild, setEditingChild] = useState(null);
   const [selectedChild, setSelectedChild] = useState(null);
+  const [childTab, setChildTab] = useState('diary');
   const userId = user?.id || user?.userId;
 
   const loadMetrics = useCallback(async () => {
@@ -352,7 +353,7 @@ const ParentDashboard = ({ user, onNavigate, onLogout, brandingSettings }) => {
           onSelectChild={setSelectedChild}
           onNavigate={onNavigate}
           onBack={() => setSelectedChild(null)}
-          initialTab="diary"
+          initialTab={childTab}
         />
       </React.Suspense>
     );
@@ -412,7 +413,7 @@ const ParentDashboard = ({ user, onNavigate, onLogout, brandingSettings }) => {
           children={children}
           loading={loading}
           showFees={showFees}
-          onViewChild={setSelectedChild}
+          onViewChild={(child, tab = 'diary') => { setChildTab(tab); setSelectedChild(child); }}
           onEditChild={setEditingChild}
           onNavigate={onNavigate}
         />

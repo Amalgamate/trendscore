@@ -326,7 +326,7 @@ const SecondaryAdminDashboard = ({ learners = [], pagination, teachers = [], use
           { value: Math.max(0, stats.totalStudents - stats.totalMissedExams), label: 'Assessed', dot: '#86efac' },
         ],
         icon: AlertCircle,
-        onClick: () => setShowUnAssessedSheet(true),
+        onClick: () => onNavigate('assess-summary-report', { dashboardPreview: 'unassessed' }),
       },
       {
         title: 'Assessed Classes', value: stats.totalAssessedClasses,

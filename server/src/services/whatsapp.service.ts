@@ -9,6 +9,7 @@ import { PRODUCT_DISPLAY_NAME } from '../config/productIdentity';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as pino from 'pino';
+import { enqueueWhatsApp, startOutboxDispatcher, whatsappOwner } from './message-outbox.service';
 
 /**
  * Baileys ships ESM only, so a top-level `import` makes this module (and every
@@ -116,7 +117,7 @@ class WhatsAppService {
   constructor() {
     console.log('[WhatsApp] Baileys service ready. Call initialize() to connect.');
     // Auto-connect on startup if auth already exists
-    if (fs.existsSync(path.join(AUTH_FOLDER, 'creds.json'))) {
+    if (whatsappOwner && fs.existsSync(path.join(AUTH_FOLDER, 'creds.json'))) {
       console.log('[WhatsApp] Found existing session — reconnecting...');
       this.initialize().catch(err => console.error('[WhatsApp] Auto-reconnect failed:', err));
     }
@@ -162,6 +163,7 @@ class WhatsAppService {
   }
 
   private async initializeInternal(): Promise<void> {
+    if (!whatsappOwner) return; // a second socket would knock the first one off
     if (process.env.DISABLE_WHATSAPP === 'true') {
       console.log('[WhatsApp] Service disabled via environment variable.');
       return;
@@ -281,6 +283,10 @@ class WhatsAppService {
             this.qrCode = null;
             this.manualLogout = false;
             console.log('[WhatsApp] ✅ Connected and authenticated!');
+            startOutboxDispatcher(
+              (to, message) => this.sendMessage({ to, message }),
+              () => this.getStatus().status === 'authenticated',
+            );
           }
         } catch (eventErr) {
           console.error('[WhatsApp] Error in connection.update listener:', eventErr);
@@ -488,6 +494,15 @@ class WhatsAppService {
     mediaFileName?: string;
     mediaBase64?: string;
   }): Promise<{ success: boolean; message: string; messageId?: string; error?: string }> {
+    // Processes without the socket queue text for the owner to send. Media is not queued.
+    if (!whatsappOwner && process.env.DISABLE_WHATSAPP !== 'true' && !params.mediaBuffer && !params.mediaBase64) {
+      try {
+        await enqueueWhatsApp(params.to, params.message);
+        return { success: true, message: 'Queued' };
+      } catch (err: any) {
+        return { success: false, message: err.message, error: err.message };
+      }
+    }
     if (!this.sock || this.status !== 'authenticated') {
       return { success: false, message: 'WhatsApp is not connected. Please scan the QR code first.' };
     }

@@ -29,6 +29,7 @@ import { useUserNotifications } from '../../../contexts/UserNotificationContext'
 import { useChat } from '../../../contexts/ChatContext';
 import { aiAPI } from '../../../services/api/ai.api';
 import api from '../../../services/api';
+import { withSafeLink } from '../../../utils/notificationTargets';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -408,7 +409,7 @@ export default function NotificationCenter({ user, onNavigate }) {
         type:   typeParam,
       });
 
-      const items = resp?.data ?? [];
+      const items = (resp?.data ?? []).map((n) => withSafeLink(n, user?.role));
       if (isInitial) {
         setPagedItems(items);
       } else {
@@ -424,7 +425,7 @@ export default function NotificationCenter({ user, onNavigate }) {
       setInitialLoading(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [user?.role]);
 
   // Load on mount and filter change
   useEffect(() => {

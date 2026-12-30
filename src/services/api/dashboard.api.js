@@ -22,6 +22,7 @@ export const dashboardAPI = {
   getAdminMetrics: async (filter = 'today', options = {}) => {
     const query = new URLSearchParams({ filter });
     if (options.fresh) query.set('fresh', '1');
+    if (options.preview) query.set('preview', options.preview);
     return fetchWithAuth(`/dashboard/admin?${query.toString()}`);
   },
   getPulse: async (limit = 100) =>

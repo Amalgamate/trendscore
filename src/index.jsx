@@ -1,9 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import { installNumericInputInteractions } from './utils/numericInputInteractions';
 import App from './App.jsx';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { ImpersonationProvider } from './contexts/ImpersonationContext.jsx';
+
+installNumericInputInteractions();
 
 const isLocalDevHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const shouldRegisterServiceWorker = import.meta.env.PROD && 'serviceWorker' in navigator;

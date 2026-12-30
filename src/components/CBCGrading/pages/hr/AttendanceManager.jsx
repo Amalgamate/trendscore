@@ -70,6 +70,7 @@ const AttendanceManager = () => {
     const [endDate, setEndDate] = useState(todayISO());
     const [query, setQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
+    const [cardFilter, setCardFilter] = useState('ALL');
     const [staff, setStaff] = useState([]);
     const [reportRows, setReportRows] = useState([]);
     const [reportSummary, setReportSummary] = useState([]);
@@ -161,10 +162,11 @@ const AttendanceManager = () => {
             const name = formatName(row).toLowerCase();
             const role = String(row.role || '').toLowerCase();
             const matchesSearch = !text || name.includes(text) || role.includes(text) || String(row.email || '').toLowerCase().includes(text);
-            const matchesStatus = statusFilter === 'ALL' || row.status === statusFilter;
+            const matchesCard = cardFilter === 'ALL' || (cardFilter === 'PRESENT' && PRESENT_STATUSES.has(row.status)) || (cardFilter === 'EXCUSED' && ['ON_LEAVE', 'OFF_DUTY', 'HOLIDAY'].includes(row.status)) || row.status === cardFilter;
+            const matchesStatus = (statusFilter === 'ALL' || row.status === statusFilter) && matchesCard;
             return matchesSearch && matchesStatus;
         });
-    }, [isSingleDay, query, registerRows, reportRows, statusFilter]);
+    }, [isSingleDay, query, registerRows, reportRows, statusFilter, cardFilter]);
 
     const counts = useMemo(() => {
         const present = registerRows.filter((row) => PRESENT_STATUSES.has(row.status)).length;
@@ -228,11 +230,13 @@ const AttendanceManager = () => {
 
             {/* Attendance summary — shared KpiCard, same palette as every module. */}
             <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
-                <KpiCard tone="navy"   icon={<Clock size={18} strokeWidth={2.2} />}     label="Active Staff"      value={counts.total}   subvalue="On the register" />
-                <KpiCard tone="forest" icon={<UserCheck size={18} strokeWidth={2.2} />} label="Present"           value={counts.present} subvalue="Clocked in today" />
-                <KpiCard tone="crimson" icon={<UserX size={18} strokeWidth={2.2} />}    label="Absent by default" value={counts.absent}  subvalue="No clock-in recorded" />
-                <KpiCard tone="teal"   icon={<Calendar size={18} strokeWidth={2.2} />}  label="Excused / Off Duty" value={counts.excused} subvalue="Approved absence" />
+                <button type="button" className="text-left" onClick={() => { setStatusFilter('ALL'); setCardFilter('ALL'); setQuery(''); }}><KpiCard tone="navy"   icon={<Clock size={18} strokeWidth={2.2} />}     label="Active Staff"      value={counts.total}   subvalue="On the register" /></button>
+                <button type="button" className="text-left" onClick={() => { setStatusFilter('ALL'); setCardFilter('PRESENT'); setQuery(''); }}><KpiCard tone="forest" icon={<UserCheck size={18} strokeWidth={2.2} />} label="Present"           value={counts.present} subvalue="Clocked in today" /></button>
+                <button type="button" className="text-left" onClick={() => { setStatusFilter('ALL'); setCardFilter('ABSENT'); setQuery(''); }}><KpiCard tone="crimson" icon={<UserX size={18} strokeWidth={2.2} />}    label="Absent by default" value={counts.absent}  subvalue="No clock-in recorded" /></button>
+                <button type="button" className="text-left" onClick={() => { setStatusFilter('ALL'); setCardFilter('EXCUSED'); setQuery(''); }}><KpiCard tone="teal"   icon={<Calendar size={18} strokeWidth={2.2} />}  label="Excused / Off Duty" value={counts.excused} subvalue="Approved absence" /></button>
             </div>
+
+            {cardFilter !== 'ALL' && <div className="flex items-center justify-between rounded border border-slate-200 bg-white p-3"><span className="text-sm font-semibold">{cardFilter === 'EXCUSED' ? 'Excused / Off Duty' : cardFilter === 'ABSENT' ? 'Absent staff' : 'Present staff'} · Today</span><button type="button" onClick={() => setCardFilter('ALL')} className="text-sm text-blue-700">Clear filter</button></div>}
 
             {/* ── Live feed — shown when admin has the feed toggled on ── */}
             {canMark && showFeed && (
@@ -291,7 +295,7 @@ const AttendanceManager = () => {
                         <span className="text-xs font-medium uppercase tracking-widest text-gray-500">Status</span>
                         <select
                             value={statusFilter}
-                            onChange={(event) => setStatusFilter(event.target.value)}
+                            onChange={(event) => { setCardFilter('ALL'); setStatusFilter(event.target.value); }}
                             className="w-full rounded-[4px] border border-gray-200 px-3 py-2 text-sm focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/10"
                         >
                             <option value="ALL">All</option>

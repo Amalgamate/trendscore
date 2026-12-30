@@ -5,7 +5,7 @@
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { FileText, Printer, Edit3, User, ArrowRight, MessageSquarePlus } from 'lucide-react';
-import { generatePDFWithLetterhead } from '../../../utils/simplePdfGenerator';
+import { generatePDFWithLetterhead, printWindow } from '../../../utils/simplePdfGenerator';
 import { useNotifications } from '../hooks/useNotifications';
 import api from '../../../services/api';
 import DownloadReportButton from '../shared/DownloadReportButton';
@@ -47,6 +47,7 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
   const initializedFromParamsRef = useRef(false);
 
   const [viewMode, setViewMode] = useState('setup'); // 'setup' | 'report'
+  const [issuing, setIssuing] = useState(false);
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showCommentsForm, setShowCommentsForm] = useState(false);
@@ -75,6 +76,22 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
       setup.setSelectedAcademicYear(Number(pageParams.academicYear));
     }
   }, [grades, pageParams, setSelectedGrade, setSelectedTerm, setup, terms]);
+
+  const issueReport = async () => {
+    if (!selectedLearnerId || !window.confirm('Issue this report card to the family? The issued copy will be preserved.')) return;
+    setIssuing(true);
+    try {
+      await api.reports.issueTermlyReport(selectedLearnerId, {
+        term: selectedTerm, academicYear: setup.academicYear,
+      });
+      showSuccess('Report card issued');
+      await fetchReportData();
+    } catch (error) {
+      showError(error.message || 'Could not issue report card');
+    } finally {
+      setIssuing(false);
+    }
+  };
 
   const fetchReportData = useCallback(async () => {
     if (!selection.selectedLearnerId) return;
@@ -170,8 +187,15 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    // Studio designs are full A4 pages, so they print through the shared print
+    // window. Classic, Modern and Legacy keep their original print behaviour.
+    if (!reportData?.templateKey?.startsWith('studio1-')) {
+      window.print();
+      return;
+    }
+    const result = await printWindow('termly-report-content', { title: 'Termly Report Card' });
+    if (!result.success) showError(result.error || 'Could not open the print preview');
   };
 
   // Resolve which template component renders this report (Phase 6 —
@@ -179,7 +203,7 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
   // the default 'classic' key inside resolveReportTemplateComponent, which
   // is the same TermlyReportTemplate component this page always rendered —
   // so existing schools see no change.
-  const TermlyReportTemplateComponent = resolveReportTemplateComponent(reportData?.templateKey);
+  const TermlyReportTemplateComponent = resolveReportTemplateComponent(reportData?.templateKey, reportData?.templateVersion);
 
 
   return (
@@ -304,6 +328,13 @@ const TermlyReport = ({ learners, brandingSettings, user, pageParams = {} }) => 
                 <MessageSquarePlus size={16} />
                 Comments
               </button>
+
+              {['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(user?.role) && (
+                <button type="button" onClick={issueReport} disabled={issuing}
+                  className="px-4 py-2 rounded-lg bg-emerald-700 text-white font-semibold text-sm disabled:opacity-50">
+                  Issue report card
+                </button>
+              )}
 
               <DownloadReportButton
                 onDownload={handleDownloadPDF}

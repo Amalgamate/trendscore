@@ -201,8 +201,13 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
   const [preview,        setPreview]        = useState(null);
   const [openGroup,      setOpenGroup]      = useState(null);
 
-  const canApprove = ['ADMIN', 'SUPER_ADMIN', 'HEAD_TEACHER'].includes(user?.role);
-  const canEdit    = ['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN'].includes(user?.role);
+  // Fee configuration (scholarship / fee setup) approvals belong to the SCHOOL
+  // ADMIN (role ADMIN) only — mirrors server PERMISSIONS.FEE_CONFIGURATION_APPROVERS.
+  // SUPER_ADMIN is a submitter role here, HEAD_TEACHER is not in the money chain.
+  const approverRoles = (user?.roles && user.roles.length ? user.roles : [user?.role]).filter(Boolean);
+  const canApprove = approverRoles.some((r) => ['ADMIN'].includes(r));
+  const canEdit    = approverRoles.some((r) => ['ACCOUNTANT', 'ADMIN', 'SUPER_ADMIN'].includes(r));
+  const isOwnSubmission = (cfg) => Boolean(user?.id && cfg?.createdById && cfg.createdById === user.id);
   const scholarshipLock = form.scholarshipType === 'FULL' || form.scholarshipType === 'HALF';
 
   // ── Seed form with the active term from the server ────────────────────────
@@ -916,11 +921,16 @@ export default function LearnerFeeConfigurator({ learner, user, onChanged }) {
                           <Edit3 size={14} />
                         </button>
                       )}
-                      {!isFinal && canApprove && (
+                      {!isFinal && canApprove && !isOwnSubmission(cfg) && (
                         <button title="Approve" onClick={() => approve(cfg.id)}
                           className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50">
                           <ShieldCheck size={15} />
                         </button>
+                      )}
+                      {!isFinal && canApprove && isOwnSubmission(cfg) && (
+                        <span title="Another approver must action this" className="px-1.5 text-[9px] font-black uppercase tracking-wide text-slate-400">
+                          Awaiting admin
+                        </span>
                       )}
                       {isRevokable && canApprove && (
                         <button title="Revoke scholarship" onClick={() => revoke(cfg.id, cfg.name)}

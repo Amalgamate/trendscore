@@ -29,6 +29,7 @@
 import prisma from '../config/database';
 import { ApiError } from '../utils/error.util';
 import logger from '../utils/logger';
+import { PERMISSIONS, Role, hasPermission } from '../config/permissions';
 
 // ─── Normalized row ──────────────────────────────────────────────────────────
 
@@ -420,6 +421,13 @@ export class FinanceApprovalsService {
   }): Promise<{ kind: FinanceApprovalKind; sourceId: string; message: string }> {
     const { kind, sourceId, actorId, actorRole, comment } = params;
 
+    // SCHOLARSHIP (fee configuration) approvals are reserved for the SCHOOL
+    // ADMIN only. The controller re-checks this too; guarding here gives the
+    // queue a clear 403 instead of a half-run handler.
+    if (kind === 'SCHOLARSHIP' && !hasPermission(actorRole as Role, 'FEE_CONFIGURATION_APPROVERS')) {
+      throw new ApiError(403, 'Only the school administrator can approve or reject fee configurations.');
+    }
+
     switch (kind) {
       case 'SCHOLARSHIP': {
         // Delegates to the same transaction the controller runs.
@@ -497,13 +505,17 @@ export class FinanceApprovalsService {
     const { kind, sourceId, actorId, actorRole, reason } = params;
     const rejectionReason = (reason || '').trim();
 
+    if (kind === 'SCHOLARSHIP' && !hasPermission(actorRole as Role, 'FEE_CONFIGURATION_APPROVERS')) {
+      throw new ApiError(403, 'Only the school administrator can approve or reject fee configurations.');
+    }
+
     switch (kind) {
       case 'SCHOLARSHIP': {
         // Pending configurations have no reject endpoint. Transition to
         // REJECTED with a guard so a concurrent approve cannot be overwritten.
         const config = await prisma.learnerFeeConfiguration.findUnique({
           where: { id: sourceId },
-          select: { id: true, status: true, createdById: true },
+          select: { id: true, status: true, createdById: true, learnerId: true },
         });
         if (!config) throw new ApiError(404, 'Fee configuration not found');
         if (config.status !== 'PENDING_APPROVAL') {
@@ -522,6 +534,42 @@ export class FinanceApprovalsService {
         });
         if (claimed.count !== 1) {
           throw new ApiError(409, 'This configuration was already actioned. Refresh and try again.');
+        }
+        // Close the live "waiting for approval" notifications (mirrors what
+        // approve() does after its transaction) and tell the submitter the outcome.
+        try {
+          const link = `/app/learner-profile?learnerId=${config.learnerId || ''}&tab=financials`;
+          const pending = await prisma.userNotification.findMany({
+            where: { isRead: false, type: 'APPROVAL' },
+            select: { id: true, metadata: true },
+            take: 200,
+          });
+          const staleIds = pending
+            .filter((n) => {
+              const meta = (n.metadata || {}) as Record<string, any>;
+              return meta.kind === 'FEE_CONFIGURATION_APPROVAL' && meta.configurationId === sourceId;
+            })
+            .map((n) => n.id);
+          if (staleIds.length > 0) {
+            await prisma.userNotification.updateMany({
+              where: { id: { in: staleIds }, isRead: false },
+              data: { isRead: true, readAt: new Date() },
+            });
+          }
+          const { NotificationService, NotificationType } = await import('./notification.service');
+          if (config.createdById) {
+            await NotificationService.createNotification({
+              userId: config.createdById,
+              title: 'Fee configuration rejected',
+              message: rejectionReason
+                ? `Your fee configuration was rejected: ${rejectionReason}`
+                : 'Your fee configuration was rejected.',
+              type: NotificationType.APPROVAL,
+              link,
+            }).catch(() => {});
+          }
+        } catch {
+          // best-effort — the rejection itself is already committed
         }
         return { kind, sourceId, message: 'Scholarship rejected' };
       }

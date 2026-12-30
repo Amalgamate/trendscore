@@ -19,6 +19,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import { MOBILE_MEDIA_QUERY } from '../../../constants/breakpoints';
 import { buildLearnerQueryParams } from './learnersListQuery';
 import { useNotifications } from '../hooks/useNotifications';
+import usePageNavigation from '../../../hooks/usePageNavigation';
 
 const LearnersList = ({
   learners,
@@ -33,9 +34,10 @@ const LearnersList = ({
   onRefresh,
   onBulkDelete
 }) => {
+  const navigateTo = usePageNavigation();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterGrade, setFilterGrade] = useState('all');
-  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('ACTIVE');
   const [filterStream, setFilterStream] = useState('all');
   const [availableStreams, setAvailableStreams] = useState([]);
   const [fallbackGrades, setFallbackGrades] = useState([]);
@@ -48,8 +50,8 @@ const LearnersList = ({
   const [learnerStats, setLearnerStats] = useState(null);
   const statsRequestIdRef = useRef(0);
 
-  const activeFilterCount = (filterGrade !== 'all' ? 1 : 0) + (filterStatus !== 'all' ? 1 : 0) + (filterStream !== 'all' ? 1 : 0);
-  const clearAllFiltersLearners = () => { setFilterGrade('all'); setFilterStatus('all'); setFilterStream('all'); };
+  const activeFilterCount = (filterGrade !== 'all' ? 1 : 0) + (filterStream !== 'all' ? 1 : 0);
+  const clearAllFiltersLearners = () => { setFilterGrade('all'); setFilterStatus('ACTIVE'); setFilterStream('all'); };
   const [isDeleting, setIsDeleting] = useState(false);
   const [transportTogglingId, setTransportTogglingId] = useState(null);
   const [localTransportState, setLocalTransportState] = useState({});
@@ -97,11 +99,6 @@ const LearnersList = ({
     if (s.startsWith('GRADE') && /^\d+$/.test(s.replace('GRADE', ''))) return `Grade ${s.replace('GRADE', '')}`;
     return s.replace(/_/g, ' ');
   };
-
-  const formatStatusLabel = (status) => String(status || '')
-    .toLowerCase()
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   const selectedInstitutionType = String(getSelectedInstitutionType() || user?.institutionType || '').toUpperCase();
   const isSecondaryPortal = selectedInstitutionType === 'SECONDARY' || selectedInstitutionType === 'HIGH_SCHOOL';
@@ -265,11 +262,15 @@ const LearnersList = ({
       if (onFetchLearners) {
         onFetchLearners(queryParams);
       }
-      learnerAPI.getStats(queryParams)
+      // Keep both status totals available when switching between the two lists.
+      const { status: _status, ...statsParams } = queryParams;
+      learnerAPI.getStats(statsParams)
         .then((stats) => {
           if (requestId !== statsRequestIdRef.current) return;
           const data = stats?.data;
-          const total = data?.active ?? data?.totalActive ?? data?.total;
+          const total = filterStatus === 'INACTIVE'
+            ? Math.max(0, (data?.total ?? 0) - (data?.active ?? 0))
+            : data?.active ?? data?.totalActive ?? data?.total;
           if (Number.isFinite(total)) {
             setTotalStudentsCount(total);
           }
@@ -356,7 +357,7 @@ const LearnersList = ({
   const handleReset = () => {
     setSearchTerm('');
     setFilterGrade('all');
-    setFilterStatus('all');
+    setFilterStatus('ACTIVE');
     setFilterStream('all');
     setSelectedLearners([]);
     setSelectAllDatabase(false);
@@ -685,23 +686,28 @@ const LearnersList = ({
   };
 
   // ── KPI card data derived from learnerStats ─────────────────────────────
-  const kpiActive   = learnerStats?.active   ?? totalStudentsCount ?? pagination?.total ?? visibleStudentsCount;
+  const kpiActive   = learnerStats?.active ?? 0;
   const kpiMale     = learnerStats?.byGender?.MALE   ?? 0;
   const kpiFemale   = learnerStats?.byGender?.FEMALE ?? 0;
-  const kpiTotal    = learnerStats?.total ?? kpiActive;
-  const hasKpiFilters = searchTerm.trim() || filterGrade !== 'all' || filterStatus !== 'all' || filterStream !== 'all';
+  const kpiInactive = Math.max(0, (learnerStats?.total ?? 0) - kpiActive);
+  const hasKpiFilters = searchTerm.trim() || filterGrade !== 'all' || filterStream !== 'all';
+  const openStudentPreview = (segment) => navigateTo('learners-list', {
+    segment, filters: { grade: filterGrade, stream: filterStream, search: searchTerm.trim() },
+  });
   const kpiScope = hasKpiFilters ? 'Matching current filters' : 'All students';
-  const kpiEnrollmentLabel = hasKpiFilters ? 'Filtered enrolment' : 'Total Enrolled';
-  const kpiActiveLabel = filterStatus !== 'all' ? `${formatStatusLabel(filterStatus)} students` : 'Active Students';
 
   return (
     <div className="space-y-4">
       {/* ── KPI Cards ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <MetricCard tone="navy"    icon={<Users size={80} strokeWidth={1} />}     label={kpiEnrollmentLabel} value={kpiTotal}   sub={kpiScope} />
-        <MetricCard tone="teal"    icon={<UserCheck size={80} strokeWidth={1} />} label={kpiActiveLabel}     value={kpiActive}  sub={hasKpiFilters ? kpiScope : 'Currently enrolled'} />
-        <MetricCard tone="forest"  icon={<Users2 size={80} strokeWidth={1} />}    label="Boys"                 value={kpiMale}    sub={kpiTotal > 0 ? `${Math.round((kpiMale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
-        <MetricCard tone="crimson" icon={<UserCheck size={80} strokeWidth={1} />} label="Girls"                value={kpiFemale}  sub={kpiTotal > 0 ? `${Math.round((kpiFemale / kpiTotal) * 100)}% of enrolment` : kpiScope} />
+        <button type="button" className="text-left" onClick={() => openStudentPreview('active')}>
+          <MetricCard tone="teal" icon={<UserCheck size={80} strokeWidth={1} />} label="Active Students" value={kpiActive} sub="Current active students" />
+        </button>
+        <button type="button" className="text-left" onClick={() => openStudentPreview('boys')}><MetricCard tone="forest" icon={<Users2 size={80} strokeWidth={1} />} label="Boys" value={kpiMale} sub={kpiActive > 0 ? `${Math.round((kpiMale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
+        <button type="button" className="text-left" onClick={() => openStudentPreview('girls')}><MetricCard tone="crimson" icon={<UserCheck size={80} strokeWidth={1} />} label="Girls" value={kpiFemale} sub={kpiActive > 0 ? `${Math.round((kpiFemale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
+        <button type="button" className="text-left" onClick={() => openStudentPreview('inactive')}>
+          <MetricCard tone="navy" icon={<UserX size={80} strokeWidth={1} />} label="Inactive Students" value={kpiInactive} sub="Transferred, graduated, dropped out or suspended" />
+        </button>
       </div>
       {/* Compact Quick Actions Toolbar */}
       <div className="toolbar-card rounded-2xl border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">

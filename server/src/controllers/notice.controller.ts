@@ -3,6 +3,7 @@ import prisma from '../config/database';
 import { AuthRequest } from '../middleware/permissions.middleware';
 import { hasPermission, type Role } from '../config/permissions';
 import { getCanonicalRoles, hasAnyRole } from '../utils/roleNormalizer';
+import { notifyNoticePublished } from '../services/audience-notification.service';
 
 /** Roles that author and manage notices (drafts, scheduled and archived included). */
 const canManageNotices = (user: AuthRequest['user']) =>
@@ -257,6 +258,8 @@ export class NoticeController {
         }
       });
 
+      void notifyNoticePublished(notice);
+
       return res.status(201).json({ success: true, message: 'Notice created', data: notice });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: error.message || 'Failed to create notice' });
@@ -322,6 +325,9 @@ export class NoticeController {
           ...(expiresAt !== undefined ? { expiresAt: expiresAt ? new Date(expiresAt) : null } : {})
         }
       });
+
+      // Notify only when a draft becomes published, not on every edit.
+      if (String(existing.status).toUpperCase() !== 'PUBLISHED') void notifyNoticePublished(updated);
 
       return res.json({ success: true, message: 'Notice updated', data: updated });
     } catch (error: any) {

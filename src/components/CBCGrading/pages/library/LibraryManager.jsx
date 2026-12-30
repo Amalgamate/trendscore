@@ -18,12 +18,12 @@ const Placeholder = ({ title, description }) => (
   </div>
 );
 
-const LibraryManager = ({ currentPage }) => {
+const LibraryManager = ({ currentPage, pageParams }) => {
   switch (currentPage) {
     case 'library-catalog':
       return <BookCatalog />;
     case 'library-circulation':
-      return <CirculationDesk />;
+      return <CirculationDesk initialStatus={pageParams?.status} />;
     case 'library-fees':
       return <LateFeeAutomation />;
     case 'library-inventory':

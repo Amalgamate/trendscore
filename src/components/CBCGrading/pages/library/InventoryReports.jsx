@@ -1,3 +1,4 @@
+import usePageNavigation from '../../../../hooks/usePageNavigation';
 /**
  * InventoryReports.jsx — Library Phase 4 Frontend
  *
@@ -187,6 +188,7 @@ const SummaryTab = ({ stats }) => {
 const InventoryReports = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const navigateTo = usePageNavigation();
   const [tab, setTab] = useState('summary');
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -233,10 +235,10 @@ const InventoryReports = () => {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
-          <MetricCard tone="navy"    icon={<BookOpen size={80} strokeWidth={1} />}   label="Total Books"   value={stats?.totalBooks}   sub={`${stats?.totalCopies ?? 0} copies total`} />
-          <MetricCard tone="teal"    icon={<TrendingUp size={80} strokeWidth={1} />} label="Active Loans"  value={stats?.activeLoans}  sub="Currently borrowed" />
-          <MetricCard tone="crimson" icon={<Clock size={80} strokeWidth={1} />}      label="Overdue Loans" value={stats?.overdueLoans} sub="Need follow-up" />
-          <MetricCard tone="forest"  icon={<Users size={80} strokeWidth={1} />}      label="Members"       value={stats?.totalMembers} sub={`${stats?.activeMembers ?? 0} active`} />
+          <button type="button" className="text-left rounded-lg focus-visible:outline focus-visible:outline-2" onClick={() => navigateTo('library-catalog', {})}><MetricCard tone="navy"    icon={<BookOpen size={80} strokeWidth={1} />}   label="Total Books"   value={stats?.totalBooks}   sub={`${stats?.totalCopies ?? 0} copies total`} /></button>
+          <button type="button" className="text-left rounded-lg focus-visible:outline focus-visible:outline-2" onClick={() => navigateTo('library-circulation', { status: 'ACTIVE' })}><MetricCard tone="teal"    icon={<TrendingUp size={80} strokeWidth={1} />} label="Active Loans"  value={stats?.activeLoans}  sub="Currently borrowed" /></button>
+          <button type="button" className="text-left rounded-lg focus-visible:outline focus-visible:outline-2" onClick={() => navigateTo('library-circulation', { status: 'OVERDUE' })}><MetricCard tone="crimson" icon={<Clock size={80} strokeWidth={1} />}      label="Overdue Loans" value={stats?.overdueLoans} sub="Need follow-up" /></button>
+          <button type="button" className="text-left rounded-lg focus-visible:outline focus-visible:outline-2" onClick={() => navigateTo('library-members', {})}><MetricCard tone="forest"  icon={<Users size={80} strokeWidth={1} />}      label="Members"       value={stats?.totalMembers} sub={`${stats?.activeMembers ?? 0} active`} /></button>
         </div>
       )}
 

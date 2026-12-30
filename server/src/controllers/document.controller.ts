@@ -10,14 +10,16 @@ import { default as prisma } from '../config/database'; // Fixed import
 import { ApiError } from '../utils/error.util'; // Fixed import
 
 import logger from '../utils/logger';
+import { isLeadership, uploadTarget, visibleDocuments } from '../utils/documentAccess';
+import { notifyDocumentShared } from '../services/audience-notification.service';
 export class DocumentController {
     /**
      * Upload a document
      */
     async uploadDocument(req: AuthRequest, res: Response) {
         try {
-            const { category, name, userId: bodyUserId } = req.body;
-            const userId = bodyUserId || req.user?.userId;
+            const { name } = req.body;
+            const { category, ownerId: userId } = uploadTarget(req.user, req.body.category, req.body.userId);
 
             if (!req.file) {
                 throw new ApiError(400, 'No file uploaded');
@@ -46,6 +48,8 @@ export class DocumentController {
                 }
             });
 
+            void notifyDocumentShared({ label: document.name, category, ownerId: userId, uploaderId: req.user?.userId });
+
             res.status(201).json({
                 success: true,
                 message: 'Document uploaded successfully',
@@ -72,8 +76,7 @@ export class DocumentController {
      */
     async uploadMultipleDocuments(req: AuthRequest, res: Response) {
         try {
-            const { category, userId: bodyUserId } = req.body;
-            const userId = bodyUserId || req.user?.userId;
+            const { category, ownerId: userId } = uploadTarget(req.user, req.body.category, req.body.userId);
 
             if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
                 throw new ApiError(400, 'No files uploaded');
@@ -105,6 +108,8 @@ export class DocumentController {
                 )
             );
 
+            void notifyDocumentShared({ label: `${documents.length} file(s)`, category, ownerId: userId, uploaderId: req.user?.userId });
+
             res.status(201).json({
                 success: true,
                 message: `${documents.length} documents uploaded successfully`,
@@ -135,7 +140,8 @@ export class DocumentController {
 
             const skip = (Number(page) - 1) * Number(limit);
 
-            const where: any = {};
+            // Visibility is ANDed in, so no query parameter can widen it.
+            const where: any = { AND: [visibleDocuments(req.user)] };
 
             if (category) {
                 where.category = category;
@@ -161,13 +167,13 @@ export class DocumentController {
                                 id: true,
                                 firstName: true,
                                 lastName: true,
-                                email: true
+                                email: isLeadership(req.user)
                             }
                         }
                     },
                     orderBy: { createdAt: 'desc' },
                     skip,
-                    take: Number(limit)
+                    take: Math.min(Number(limit) || 20, 100)
                 }),
                 prisma.document.count({ where })
             ]);
@@ -207,7 +213,8 @@ export class DocumentController {
 
             const document = await prisma.document.findFirst({
                 where: {
-                    id
+                    id,
+                    AND: [visibleDocuments(req.user)]
                 },
                 include: {
                     uploadedBy: {
@@ -215,7 +222,7 @@ export class DocumentController {
                             id: true,
                             firstName: true,
                             lastName: true,
-                            email: true
+                            email: isLeadership(req.user)
                         }
                     }
                 }
@@ -264,7 +271,8 @@ export class DocumentController {
 
             // Delete from Cloudinary
             if (document.key) {
-                await documentService.deleteFile(document.key, 'raw');
+                const kind = /\/(image|video)\/upload\//.exec(document.url)?.[1] || 'raw';
+                await documentService.deleteFile(document.key, kind);
             }
 
             // Delete from database
@@ -346,7 +354,7 @@ export class DocumentController {
         try {
 
             const categories = await prisma.document.findMany({
-                where: { },
+                where: visibleDocuments(req.user),
                 select: { category: true },
                 distinct: ['category']
             });

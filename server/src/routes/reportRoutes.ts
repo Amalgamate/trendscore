@@ -6,6 +6,7 @@
 import express from 'express';
 import { reportController } from '../controllers/reportController';
 import { authenticate } from '../middleware/auth.middleware';
+import { requireRole } from '../middleware/permissions.middleware';
 import { rateLimit } from '../middleware/enhanced-rateLimit.middleware';
 
 const router = express.Router();
@@ -64,6 +65,14 @@ router.get(
  * Get complete termly report combining all assessments
  * GET /api/reports/termly/:learnerId?term=TERM_1&academicYear=2026
  */
+router.post(
+  '/termly/:learnerId/issue',
+  authenticate,
+  requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']),
+  rateLimit({ windowMs: 60_000, maxRequests: 30 }),
+  reportController.issueTermlyReport
+);
+
 router.get(
   '/termly/:learnerId',
   authenticate,

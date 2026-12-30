@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import { notifyUsers } from './audience-notification.service';
 
 // Using local types to bypass IDE caching issues with Prisma Client
 type InventoryItemType = 'CONSUMABLE' | 'ASSET';
@@ -199,7 +200,8 @@ export class InventoryService {
     }
 
     async updateRequisitionStatus(id: string, status: RequisitionStatus, approvedById?: string) {
-        return (prisma as any).stockRequisition.update({
+        const previous = await prisma.stockRequisition.findUnique({ where: { id }, select: { status: true } });
+        const updated = await prisma.stockRequisition.update({
             where: { id },
             data: {
                 status,
@@ -207,6 +209,11 @@ export class InventoryService {
                 approvedAt: status === 'APPROVED' ? new Date() : undefined
             }
         });
+        if (previous?.status !== status && ['APPROVED', 'REJECTED', 'FULFILLED'].includes(status)) {
+            void notifyUsers([updated.requestedById], 'Stock requisition update',
+                `${updated.requisitionNo} has been ${status.toLowerCase()}.`, 'INVENTORY');
+        }
+        return updated;
     }
 
     async getRequisitions() {

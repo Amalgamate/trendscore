@@ -9,6 +9,7 @@
  */
 
 import { whatsappService } from '../../services/whatsapp.service';
+import { whatsappOwner } from '../../services/message-outbox.service';
 import logger from '../../utils/logger';
 
 export interface WhatsAppChannelResult {
@@ -17,8 +18,9 @@ export interface WhatsAppChannelResult {
   error?: string;
 }
 
-/** True when the Baileys socket is paired and connected. */
+/** True when a send will be accepted: queued by non-owners, sent directly by the owner. */
 export function isWhatsAppChannelReady(): boolean {
+  if (!whatsappOwner) return process.env.DISABLE_WHATSAPP !== 'true';
   return whatsappService.getStatus().status === 'authenticated';
 }
 

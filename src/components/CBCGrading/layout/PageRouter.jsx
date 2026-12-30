@@ -17,6 +17,8 @@ import RoleDashboard from '../pages/dashboard/RoleDashboard';
 import StudentWorkspacePage from '../pages/student/StudentWorkspacePage';
 import FeeCollectionPage from '../pages/FeeCollectionPage';
 const LearnersList = lazy(() => import('../pages/LearnersList'));
+const DashboardListPreview = lazy(() => import('../pages/DashboardListPreview'));
+const StudentListPreview = lazy(() => import('../pages/StudentListPreview'));
 const StudentOverviewPage = lazy(() => import('../pages/StudentOverviewPage'));
 const StudentReportsPage = lazy(() => import('../pages/StudentReportsPage'));
 const StudentProfileReportPage = lazy(() => import('../pages/StudentProfileReportPage'));
@@ -515,6 +517,9 @@ const PageRouter = ({
   return (
     <Suspense fallback={<LoadingOverlay />}>
       {(() => {
+        if (pageParams?.dashboardPreview && ['fees-collection', 'presence-dashboard', 'assess-summary-report', 'learners-list', 'planner-schemes', 'planner-calendar', 'teachers-list', 'transport-manager', 'hr-portal'].includes(resolvedPage)) {
+          return <ErrorBoundary><DashboardListPreview key={pageParams.dashboardPreview} view={pageParams.dashboardPreview} onBack={() => handleNavigate(resolvedPage === 'transport-manager' ? 'transport-routes' : resolvedPage === 'hr-portal' ? 'hr-portal' : 'dashboard')} /></ErrorBoundary>;
+        }
         switch (resolvedPage) {
           case 'dashboard':
             if (effectiveRole === 'STUDENT') return <StudentWorkspacePage user={user} onNavigate={handleNavigate} />;
@@ -563,6 +568,9 @@ const PageRouter = ({
               </ErrorBoundary>
             );
           case 'learners-list':
+            if (['active', 'boys', 'girls', 'inactive'].includes(pageParams.segment)) {
+              return <ErrorBoundary><StudentListPreview segment={pageParams.segment} filters={pageParams.filters} onBack={() => handleNavigate('learners-list')} /></ErrorBoundary>;
+            }
             return (
               <ErrorBoundary>
                 <LearnersList
@@ -678,9 +686,9 @@ const PageRouter = ({
           case 'parent-portal-children':
             return renderParentPortalShell(<ParentPortalChildren user={user} onNavigate={handleNavigate} />);
           case 'parent-portal-fees':
-            return renderParentPortalShell(<ParentPortalFees user={user} onNavigate={handleNavigate} />);
+            return renderParentPortalShell(<ParentPortalFees user={user} onNavigate={handleNavigate} initialChildId={pageParams?.childId} initialYear={pageParams?.academicYear} initialTerm={pageParams?.term} />);
           case 'parent-portal-messages':
-            return renderParentPortalShell(<UnifiedInboxPage user={user} onNavigate={handleNavigate} />, { edgeToEdge: true });
+            return renderParentPortalShell(<UnifiedInboxPage user={user} onNavigate={handleNavigate} initialFilter={pageParams?.initialFilter} />, { edgeToEdge: true });
           case 'parent-portal-more':
             return renderParentPortalShell(<ParentPortalMore user={user} onNavigate={handleNavigate} onLogout={handlers?.onLogout} />);
           case 'parent-portal-results':
@@ -711,7 +719,7 @@ const PageRouter = ({
             // Merged into parent-portal-results — redirect there
             return renderParentPortalShell(<ParentPortalResults onNavigate={handleNavigate} />);
           case 'parent-portal-communication':
-            return renderParentPortalShell(<UnifiedInboxPage user={user} onNavigate={handleNavigate} />, { hideBack: false, edgeToEdge: true });
+            return renderParentPortalShell(<UnifiedInboxPage user={user} onNavigate={handleNavigate} initialFilter={pageParams?.initialFilter} />, { hideBack: false, edgeToEdge: true });
 
           case 'parent-portal-school-today':
             return renderParentPortalShell(<ParentPortalSchoolToday onNavigate={handleNavigate} />, { hideBack: false });
@@ -892,7 +900,7 @@ const PageRouter = ({
           case 'library-fees':
           case 'library-inventory':
           case 'library-members':
-            return <LibraryManager currentPage={currentPage} />;
+            return <LibraryManager currentPage={currentPage} pageParams={pageParams} />;
 
           // Transport Module
           case 'transport-manager':
@@ -939,13 +947,13 @@ const PageRouter = ({
 
           case 'comm-notices':
             return user?.role === 'PARENT'
-              ? <UnifiedInboxPage user={user} onNavigate={handleNavigate} />
+              ? <UnifiedInboxPage user={user} onNavigate={handleNavigate} initialFilter={pageParams?.initialFilter} />
               : <NoticesPage initialTab={pageParams.activeTab} onNavigate={handleNavigate} />;
-          case 'comm-messages': return <UnifiedInboxPage user={user} onNavigate={handleNavigate} />;
+          case 'comm-messages': return <UnifiedInboxPage user={user} onNavigate={handleNavigate} initialFilter={pageParams?.initialFilter} />;
           case 'comm-broadcasts': return <BroadcastMessagesPage onNavigate={handleNavigate} />;
           case 'comm-history':
             return user?.role === 'PARENT'
-              ? <UnifiedInboxPage user={user} onNavigate={handleNavigate} />
+              ? <UnifiedInboxPage user={user} onNavigate={handleNavigate} initialFilter={pageParams?.initialFilter} />
               : <MessageHistoryPage />;
 
           case 'inventory-items': return <InventoryItems />;
@@ -973,7 +981,7 @@ const PageRouter = ({
           // ── Fee Management ───────────────────────────────────────────────
           // One balances screen serves six sidebar entries; the bucket picks
           // the population. Same for the three payment-tracking ledgers.
-          case 'fees-balances': return <FeeBalancesPage bucket="owing" />;
+          case 'fees-balances': return <FeeBalancesPage bucket="owing" initialAcademicYear={pageParams?.academicYear} />;
           case 'fees-cleared': return <FeeBalancesPage bucket="cleared" />;
           case 'fees-overpay-students': return <FeeBalancesPage bucket="overpaid" />;
           case 'fees-sponsored': return <FeeBalancesPage bucket="sponsored" />;

@@ -32,28 +32,55 @@ const describeLearner = (metadata) => {
 };
 
 // Maker-checker is enforced server-side: approve() rejects a configuration the
-// same user submitted. Surfacing that here stops a SUPER_ADMIN (who is now in
-// the notification audience) clicking Approve on their own scholarship and
-// getting a 403 they cannot act on.
+// same user submitted. The banner is never shown for own submissions anyway —
+// the server excludes the submitter from the audience and we hide it here as a
+// second line of defence (e.g. if a role was changed after the notification
+// was written).
 const isOwnSubmission = (metadata, currentUserId) =>
   Boolean(currentUserId && metadata.submittedById && metadata.submittedById === currentUserId);
+
+// Only the school administrator (role ADMIN) is the fee-configuration approver.
+// Everyone else (SUPER_ADMIN, HEAD_TEACHER, accountants) must not see the green
+// approval banner / popup even if a stale notification row exists for them.
+const isFeeConfigurationApprover = (user) => {
+  if (!user) return false;
+  const roles = Array.isArray(user.roles) && user.roles.length ? user.roles : [user.role];
+  return roles.filter(Boolean).includes('ADMIN');
+};
 
 export default function FeeApprovalReminder() {
   const { unreadNotifications, markAsRead, fetchNotifications } = useUserNotifications();
   const { user } = useAuth();
   const currentUserId = user?.id || null;
+  const canApprove = isFeeConfigurationApprover(user);
   const [showOverlay, setShowOverlay] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [cycle, setCycle] = useState(0);
 
-  const pendingApprovals = useMemo(
-    () => unreadNotifications.filter(isFeeApprovalNotification),
-    [unreadNotifications]
+  // Pending = unread fee-approval tasks addressed to THIS approver, excluding
+  // anything they submitted themselves. The list is derived from the unread
+  // flags so it survives navigation; it only disappears once the task is
+  // actually approved/rejected/marked handled (server also closes the task on
+  // approve/reject/revoke).
+  const pendingApprovals = useMemo(() => {
+    if (!canApprove) return [];
+    return unreadNotifications.filter((notification) => {
+      if (!isFeeApprovalNotification(notification)) return false;
+      const metadata = parseMetadata(notification);
+      return !isOwnSubmission(metadata, currentUserId);
+    });
+  }, [unreadNotifications, canApprove, currentUserId]);
+
+  // Effect dependency: the identity of the live task list, so a new task
+  // restarts the 60s escalation timer and an emptied list closes the modal.
+  const liveIds = useMemo(
+    () => pendingApprovals.map((n) => n.id).join(','),
+    [pendingApprovals]
   );
 
   useEffect(() => {
-    if (pendingApprovals.length === 0) {
+    if (!liveIds) {
       setShowOverlay(false);
       setError('');
       return undefined;
@@ -64,7 +91,7 @@ export default function FeeApprovalReminder() {
     }, ESCALATION_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [pendingApprovals.length, cycle]);
+  }, [liveIds, cycle]);
 
   const approveNotification = useCallback(
     async (notification) => {
@@ -142,20 +169,14 @@ export default function FeeApprovalReminder() {
               >
                 Review now
               </button>
-              {isOwnSubmission(primaryMetadata, currentUserId) ? (
-                <span className="border border-white/50 px-3 py-1.5 text-xs font-black uppercase tracking-[0.14em] text-emerald-50">
-                  Waiting on another approver
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => approveNotification(primaryApproval)}
-                  disabled={busyId === primaryApproval.id}
-                  className="border border-white/50 px-3 py-1.5 text-xs font-black uppercase tracking-[0.14em] text-white hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
-                >
-                  {busyId === primaryApproval.id ? 'Approving...' : 'Approve first'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => approveNotification(primaryApproval)}
+                disabled={busyId === primaryApproval.id}
+                className="border border-white/50 px-3 py-1.5 text-xs font-black uppercase tracking-[0.14em] text-white hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
+              >
+                {busyId === primaryApproval.id ? 'Approving...' : 'Approve first'}
+              </button>
             </div>
           </div>
         </div>
@@ -218,22 +239,15 @@ export default function FeeApprovalReminder() {
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap gap-2">
-                        {isOwnSubmission(metadata, currentUserId) ? (
-                          <span className="inline-flex items-center gap-2 border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-black uppercase tracking-[0.14em] text-amber-800">
-                            <Clock size={15} />
-                            You submitted this
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => approveNotification(notification)}
-                            disabled={busyId === notification.id}
-                            className="inline-flex items-center gap-2 bg-emerald-600 px-4 py-2 text-xs font-black uppercase tracking-[0.14em] text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
-                          >
-                            <CheckCircle2 size={15} />
-                            {busyId === notification.id ? 'Approving...' : 'Approve'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => approveNotification(notification)}
+                          disabled={busyId === notification.id}
+                          className="inline-flex items-center gap-2 bg-emerald-600 px-4 py-2 text-xs font-black uppercase tracking-[0.14em] text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                        >
+                          <CheckCircle2 size={15} />
+                          {busyId === notification.id ? 'Approving...' : 'Approve'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => markNotificationRead(notification)}

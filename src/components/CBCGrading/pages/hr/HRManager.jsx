@@ -81,13 +81,13 @@ const HRManager = ({ onNavigate }) => {
                 other module. HR used to hand-roll a pale card with text-2xl,
                 which is why it looked like a different product. */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                <KpiCard tone="navy"    icon={<Briefcase size={18} strokeWidth={2.2} />}  label="Total Staff"      value={stats?.staffCount ?? '—'}           subvalue="Active employees" />
-                <KpiCard tone="teal"    icon={<Calendar size={18} strokeWidth={2.2} />}   label="Pending Leave"    value={stats?.pendingLeaveCount ?? '—'}    subvalue="Awaiting approval" />
+                <button type="button" className="text-left" onClick={() => onNavigate('hr-portal', { dashboardPreview: 'staff' })}><KpiCard tone="navy"    icon={<Briefcase size={18} strokeWidth={2.2} />}  label="Total Staff"      value={stats?.staffCount ?? '—'}           subvalue="Active employees" /></button>
+                <button type="button" className="text-left" onClick={() => onNavigate('hr-leave')}><KpiCard tone="teal"    icon={<Calendar size={18} strokeWidth={2.2} />}   label="Pending Leave"    value={stats?.pendingLeaveCount ?? '—'}    subvalue="Awaiting approval" /></button>
                 {/* Payroll is a status, not a count — "Up to date" at the display
                     size wraps and breaks the row's baseline, so it steps down a
                     level and carries its period as the descriptor. */}
-                <KpiCard tone="amber"   icon={<Clock size={18} strokeWidth={2.2} />}      label="Payroll Status"   value={payrollLabel}                       subvalue={payrollSub} figureSize="body-lg" />
-                <KpiCard tone="forest"  icon={<CheckCircle size={18} strokeWidth={2.2} />} label="Recent Requests"  value={stats?.recentRequests?.length ?? 0} subvalue="This month" />
+                <button type="button" className="text-left" onClick={() => onNavigate('hr-portal', { dashboardPreview: stats?.payrollDraftsCount > 0 ? 'payrollDraft' : stats?.payrollGeneratedCount > 0 ? 'payrollGenerated' : 'payroll' })}><KpiCard tone="amber"   icon={<Clock size={18} strokeWidth={2.2} />}      label="Payroll Status"   value={payrollLabel}                       subvalue={payrollSub} figureSize="body-lg" /></button>
+                <button type="button" className="text-left" onClick={() => onNavigate('hr-portal', { dashboardPreview: 'requests' })}><KpiCard tone="forest"  icon={<CheckCircle size={18} strokeWidth={2.2} />} label="Recent pending requests" value={stats?.recentRequests?.length ?? 0} subvalue="Latest five" /></button>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

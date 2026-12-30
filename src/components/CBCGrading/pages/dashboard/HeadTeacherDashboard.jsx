@@ -170,7 +170,7 @@ const HeadTeacherDashboard = ({ learners = [], teachers = [], user, onNavigate }
             subvalue: 'Active teaching staff',
             icon: <Users size={26} />,
             tone: 'purple',
-            onClick: () => onNavigate('teachers-list'),
+            onClick: () => onNavigate('teachers-list', { dashboardPreview: 'teachers' }),
           },
           {
             label: 'Assessment Rate',
@@ -178,7 +178,7 @@ const HeadTeacherDashboard = ({ learners = [], teachers = [], user, onNavigate }
             subvalue: 'Completion',
             icon: <CheckCircle size={26} />,
             tone: 'emerald',
-            onClick: () => onNavigate('assess-summative-assessment'),
+            onClick: () => onNavigate('assess-summary-report', { dashboardPreview: 'coverage' }),
           },
           {
             label: 'At-Risk',
@@ -186,7 +186,7 @@ const HeadTeacherDashboard = ({ learners = [], teachers = [], user, onNavigate }
             subvalue: 'Requiring support',
             icon: <AlertTriangle size={26} />,
             tone: 'orange',
-            onClick: () => onNavigate('learners-list'),
+            onClick: () => onNavigate('learners-list', { dashboardPreview: 'risk' }),
           },
         ]}
       />

@@ -10,7 +10,9 @@ import {
   ChevronRight, Eye,
   AlertCircle, FileText, Pencil, BookOpen, Compass,
 } from 'lucide-react';
-import { dashboardAPI } from '../../../../services/api';
+import { dashboardAPI, communicationAPI } from '../../../../services/api';
+import { useChat } from '../../../../contexts/ChatContext';
+import { isUnreadReceipt } from '../../../../utils/messageReadState';
 import { useModuleAccess } from '../../../../contexts/ModuleAccessContext';
 import { hasPageAccess } from '../../utils/appAccess';
 import ParentChildProfile from '../parent/ParentChildProfile';
@@ -28,8 +30,16 @@ const getChildPhoto = (child) => child?.photoUrl || child?.profilePicture || chi
 function FamilyOverviewCard({ metrics, loading, onNavigate, showFees }) {
   const children     = metrics?.children || [];
   const stats        = metrics?.stats    || {};
-  const messages     = metrics?.messages || [];
-  const unread       = messages.filter((m) => m.unread || m.isUnread).length;
+  const { unreadTotal = 0 } = useChat();
+  const [unreadReceipts, setUnreadReceipts] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    communicationAPI.getInboxMessages().then(response => {
+      if (!cancelled) setUnreadReceipts((response?.data || []).filter(isUnreadReceipt).length);
+    }).catch(() => { if (!cancelled) setUnreadReceipts(null); });
+    return () => { cancelled = true; };
+  }, []);
+  const unread = unreadReceipts === null ? null : unreadReceipts + Number(unreadTotal || 0);
   const totalBalance = Number(stats.totalBalance || 0);
   const [balVisible, setBalVisible] = useState(true);
 
@@ -70,9 +80,11 @@ function FamilyOverviewCard({ metrics, loading, onNavigate, showFees }) {
       <div className="grid grid-cols-2 gap-3 mb-5">
         {[
           { label: 'Attendance (Avg)', value: loading ? null : (stats.avgAttendance !== null && stats.avgAttendance !== undefined ? fmtPct(stats.avgAttendance) : 'No data'), delta: stats.attendanceDelta },
-          { label: 'Unread Messages',  value: loading ? null : String(stats.unreadMessages ?? unread ?? 0), delta: null },
+          { label: 'Unread Messages',  value: loading ? null : unread === null ? '—' : String(unread), delta: null },
         ].map((s) => (
-          <div key={s.label}>
+          <button key={s.label} type="button" onClick={() => s.label === 'Unread Messages'
+            ? onNavigate('parent-portal-messages', { initialFilter: 'unread' })
+            : onNavigate('parent-portal-attendance')} className="text-left hover:underline">
             {loading
               ? <Skeleton className="h-5 w-12 bg-white/20 mb-1" />
               : (
@@ -86,7 +98,7 @@ function FamilyOverviewCard({ metrics, loading, onNavigate, showFees }) {
                 </p>
               )}
             <p className="text-[10px] text-white/60 leading-tight">{s.label}</p>
-          </div>
+          </button>
         ))}
       </div>
 

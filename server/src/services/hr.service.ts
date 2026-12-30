@@ -736,7 +736,7 @@ export class HRService {
             );
         }
 
-        return prisma.leaveRequest.create({
+        const request = await prisma.leaveRequest.create({
             data: {
                 userId,
                 leaveTypeId: data.leaveTypeId,
@@ -746,6 +746,15 @@ export class HRService {
                 status: 'PENDING'
             }
         });
+
+        NotificationService.notifyRoles(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'], {
+            title: 'Leave request waiting',
+            message: `A ${leaveType.name} leave request for ${daysRequested} day(s) needs a decision.`,
+            link: '/app/hr-leave',
+            metadata: { module: 'HR' }
+        }, { excludeUserIds: [userId] }).catch(err => logger.warn({ err }, '[HR] leave request alert failed'));
+
+        return request;
     }
 
     /**
@@ -786,7 +795,10 @@ export class HRService {
             }
         });
 
-        // ── SMS notification to the staff member ──────────────────────────────
+        this.tellStaff(updated.userId, approved ? 'Leave approved' : 'Leave rejected',
+            `Your ${updated.leaveType.name} leave request was ${approved ? 'approved' : 'rejected'}.`);
+
+        // ── SMS notification to the staff member ─
         if (updated.user?.phone) {
             const start = new Date(updated.startDate).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' });
             const end   = new Date(updated.endDate).toLocaleDateString('en-KE',   { day: '2-digit', month: 'short', year: 'numeric' });
@@ -1003,7 +1015,9 @@ export class HRService {
             }
         });
 
-        // ── SMS notification to the staff member ──────────────────────────────
+        this.tellStaff(record.userId, 'Salary paid', `Your salary for ${record.month}/${record.year} has been marked as paid.`);
+
+        // ── SMS notification to the staff member ──
         if (record.user?.phone) {
             const monthName = new Date(record.year, record.month - 1)
                 .toLocaleString('en-KE', { month: 'long', year: 'numeric' });
@@ -1038,6 +1052,8 @@ export class HRService {
                 paymentReference: paymentReference || null
             }
         });
+
+        generated.forEach((rec) => this.tellStaff(rec.userId, 'Salary paid', `Your salary for ${month}/${year} has been marked as paid.`));
 
         // ── Bulk SMS notifications ────────────────────────────────────────────
         const monthName = new Date(year, month - 1).toLocaleString('en-KE', { month: 'long', year: 'numeric' });
@@ -1963,35 +1979,8 @@ export class HRService {
                 // Socket not ready — non-fatal
             }
 
-            // 3. Push notification to admins / head teachers
-            const isClockin = params.eventType === 'CLOCK_IN';
-            const statusTag  = isClockin
-                ? (params.isLate ? `⚠️ Late — ${params.lateMinutes} min` : '✅ On time')
-                : `🏁 Out — ${Math.floor(params.workedMinutes / 60)}h ${params.workedMinutes % 60}m worked`;
-
-            const notifTitle   = isClockin ? '🏫 Staff clocked in' : '🏫 Staff clocked out';
-            const notifMessage = `${fullName} (${role}) clocked ${isClockin ? 'in' : 'out'} at ${timeStr}. ${statusTag}`;
-
-            // The notification row is PERSISTED, one per recipient, forever. The
-            // socket payload above carries the staff member's profile picture as
-            // a base64 data URI (multi-MB for a phone photo) and must NOT be
-            // copied into metadata: 537 such rows grew user_notifications to
-            // 1.75 GB, ~528 KB per row, for 70-character messages. The bell UI
-            // never reads profilePicture from metadata — only the live socket
-            // toast does — so drop it here and keep the write small.
-            const { profilePicture: _pic, ...notificationMeta } = payload;
-
-            NotificationService.notifyRoles(
-                ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
-                {
-                    title:       notifTitle,
-                    message:     notifMessage,
-                    type:        params.isLate ? NotificationType.WARNING : NotificationType.INFO,
-                    showAsPopup: true,
-                    link:        '/app#/app#hr-attendance',
-                    metadata:    { ...notificationMeta, source: 'clock_event' }
-                }
-            ).catch(() => { /* non-critical */ });
+            // The live attendance feed remains immediate. Bell notifications are
+            // delivered in the daily staff attendance summary instead.
 
         } catch (err: any) {
             logger.warn({ err }, '[HR] emitClockEvent failed (non-fatal)');
@@ -2150,8 +2139,14 @@ export class HRService {
         });
     }
 
+    /** Bell and push alert to one staff member. Never throws. */
+    private tellStaff(userId: string, title: string, message: string) {
+        NotificationService.createNotification({ userId, title, message, type: NotificationType.INFO, metadata: { module: 'HR' } })
+            .catch(err => logger.warn({ err }, '[HR] staff alert failed'));
+    }
+
     async createPerformanceReview(data: any) {
-        return prisma.performanceReview.create({
+        const review = await prisma.performanceReview.create({
             data: {
                 userId: data.userId,
                 reviewerId: data.reviewerId,
@@ -2171,6 +2166,8 @@ export class HRService {
                 reviewer: { select: { firstName: true, lastName: true } }
             }
         });
+        this.tellStaff(data.userId, 'Performance review recorded', 'A performance review has been added for you. Please speak to HR to go through it.');
+        return review;
     }
 
     async updatePerformanceReview(id: string, data: any) {

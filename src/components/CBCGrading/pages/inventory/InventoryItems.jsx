@@ -18,6 +18,13 @@ const InventoryItems = () => {
     const [stores, setStores] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
+    const [quickFilter, setQuickFilter] = useState('all');
+    const visibleItems = items.filter(item => {
+        const term = searchTerm.trim().toLowerCase();
+        const matchesSearch = !term || [item.name, item.sku, item.barcode].some(value => String(value || '').toLowerCase().includes(term));
+        const matchesFilter = ['all', 'items', 'value'].includes(quickFilter) || (quickFilter === 'low' && (item.quantity || 0) <= (item.minimumStock || 5)) || (quickFilter === 'assets' && item.type === 'ASSET');
+        return matchesSearch && matchesFilter;
+    });
 
     // Modal State
     const [showModal, setShowModal] = useState(false);
@@ -103,7 +110,7 @@ const InventoryItems = () => {
             </div>
 
             {/* Stats Overview — the reference KPI row for the whole app. */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+            {quickFilter === 'all' ? <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
                 {[
                     { label: 'Total Items', value: items.length, icon: Package, color: 'blue' },
                     { label: 'Low Stock', value: items.filter(i => (i.quantity || 0) <= (i.minimumStock || 5)).length, icon: AlertTriangle, color: 'amber' },
@@ -113,9 +120,10 @@ const InventoryItems = () => {
                     const tones = { blue: 'sky', amber: 'amber', green: 'emerald', purple: 'violet' };
                     const orbs = ['top-right', 'bottom-left', 'bottom-right', 'top-center'];
                     const Icon = stat.icon;
-                    return <KpiCard key={stat.label} label={stat.label} value={stat.value} icon={<Icon size={20} />} tone={tones[stat.color]} orbPosition={orbs[i]} />;
+                    const filter = ['items', 'low', 'value', 'assets'][i];
+                    return <button key={stat.label} type="button" className="text-left" disabled={!filter} onClick={() => filter && setQuickFilter(filter)}><KpiCard label={stat.label} value={stat.value} icon={<Icon size={20} />} tone={tones[stat.color]} orbPosition={orbs[i]} /></button>;
                 })}
-            </div>
+            </div> : <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-semibold">{quickFilter === 'items' ? 'Inventory items' : quickFilter === 'low' ? 'Low stock items' : quickFilter === 'value' ? 'Stock value by item' : 'Asset items'}</h2><button type="button" onClick={() => { setQuickFilter('all'); setSearchTerm(''); }} className="text-sm text-blue-700">Back to inventory</button></div>}
 
             {/* Filter Bar */}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border border-slate-200 bg-white p-4">
@@ -148,7 +156,7 @@ const InventoryItems = () => {
                 <div className="flex justify-center items-center h-64">
                     <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
                 </div>
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
                 <div className="border border-slate-200 bg-white p-12 text-center text-gray-500">
                     <Package size={48} className="mx-auto mb-4 opacity-20" />
                     <p>No inventory items found. Add your first item to get started.</p>
@@ -156,7 +164,7 @@ const InventoryItems = () => {
             ) : isMobile ? (
                 // ******************** MOBILE CARDS VIEW ********************
                 <div className="grid grid-cols-1 gap-4 pb-10">
-                    {items.map((item) => (
+                    {visibleItems.map((item) => (
                         <DataCard
                             key={item.id}
                             icon={
@@ -177,7 +185,8 @@ const InventoryItems = () => {
                             }
                             stats={{
                                 "Quantity": `${item.quantity || 0} ${item.unitOfMeasure || ''}`,
-                                "Unit Price": `KES ${item.unitPrice || 0}`
+                                "Unit Price": `KES ${item.unitPrice || 0}`,
+                                "Stock value": `KES ${((item.quantity || 0) * (item.unitPrice || 0)).toLocaleString()}`
                             }}
                             actions={
                                 <button className="p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 transition-all">
@@ -199,11 +208,12 @@ const InventoryItems = () => {
                                 <th className="px-6 py-4 text-sm font-semibold text-[color:var(--table-header-fg)]">Type</th>
                                 <th className="px-6 py-4 text-sm font-semibold text-[color:var(--table-header-fg)] text-right">Stock Level</th>
                                 <th className="px-6 py-4 text-sm font-semibold text-[color:var(--table-header-fg)]">Status</th>
+                                {quickFilter === 'value' && <th className="px-6 py-4 text-sm font-semibold">Stock value</th>}
                                 <th className="px-6 py-4 text-sm font-semibold text-[color:var(--table-header-fg)]"></th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                            {items.map((item) => (
+                            {visibleItems.map((item) => (
                                 <tr key={item.id} className="hover:bg-gray-50 transition-colors">
                                     <td className="px-6 py-4">
                                         <div className="font-medium text-gray-800">{item.name}</div>
@@ -244,6 +254,7 @@ const InventoryItems = () => {
                                             <MoreVertical size={18} />
                                         </button>
                                     </td>
+                                {quickFilter === 'value' && <td className="px-6 py-4 text-sm font-semibold">KES {((item.quantity || 0) * (item.unitPrice || 0)).toLocaleString()}</td>}
                                 </tr>
                             ))}
                         </tbody>
