@@ -1,13 +1,12 @@
 import prisma from '../config/database';
 
 /**
- * Generates a unique, human-readable admission number
- * 
- * Format depends on school's admissionFormatType:
- * - NO_BRANCH:           ADM-{YEAR}-{SEQUENCE}
- * - BRANCH_PREFIX_START: {BRANCH_CODE}-ADM-{YEAR}-{SEQUENCE}
- * - BRANCH_PREFIX_MIDDLE: ADM-{BRANCH_CODE}-{YEAR}-{SEQUENCE}
- * - BRANCH_PREFIX_END:   ADM-{YEAR}-{SEQUENCE}-{BRANCH_CODE}
+ * Generates a unique, human-readable admission number.
+ *
+ * Admission numbers are plain numeric (sequence only) — no alpha prefix and
+ * no year. The school's settings decide the width, starting number and
+ * reset rule; any legacy {YEAR}/{BRANCH} pattern is ignored so the stored
+ * number always stays numeric-only.
  */
 export async function generateAdmissionNumber(
   branchCode: string = 'MC',
@@ -91,13 +90,20 @@ export async function resetSequence(academicYear: number, newValue: number = 0):
 
 export function extractSequenceNumber(
   admissionNumber: string,
-  formatType: string = 'BRANCH_PREFIX_START',
+  formatType: string = 'NUMERIC',
   separator: string = '-'
 ): number | null {
+  // Current format: plain digits only.
+  if (/^\d+$/.test(String(admissionNumber || '').trim())) {
+    return parseInt(String(admissionNumber).trim(), 10);
+  }
+
   const escapedSeparator = separator === '.' ? '\\.' : separator;
   let pattern: RegExp;
 
   switch (formatType) {
+    case 'NUMERIC':
+      return null;
     case 'NO_BRANCH':
       pattern = new RegExp(`^ADM${escapedSeparator}\\d{4}${escapedSeparator}(\\d{3})$`);
       break;
@@ -151,21 +157,21 @@ async function getAdmissionSettings(db: any): Promise<AdmissionSettings> {
 function formatAdmissionNumber(
   settings: AdmissionSettings,
   value: number,
-  academicYear: number,
-  branchCode: string
+  _academicYear: number,
+  _branchCode: string
 ): string {
+  // Always the plain sequence — no alpha prefix, no year.
   const seq = String(value).padStart(settings.width, '0');
-  if (!settings.pattern || settings.pattern.trim() === '') return seq;
-  return settings.pattern
-    .replace(/\{YEAR\}/g, String(academicYear))
-    .replace(/\{SEQ\}/g, seq)
-    .replace(/\{BRANCH\}/g, String(branchCode || '').toUpperCase());
+  return seq;
 }
 
 async function highestIssuedSequence(db: any): Promise<number> {
   const learners = await db.learner.findMany({ select: { admissionNumber: true } });
   return learners.reduce((highest: number, learner: { admissionNumber: string }) => {
-    const match = String(learner.admissionNumber).match(/(?:^|[-/.])(\d{1,9})$/);
+    const value = String(learner.admissionNumber || '').trim();
+    if (/^\d{1,9}$/.test(value)) return Math.max(highest, Number(value));
+    // Legacy forms: "ADM-2026-1005", "MC-ADM-2026-1005", "ADM-2026-1005-MC"
+    const match = value.match(/(?:^|[-/.])(\d{1,9})$/);
     return match ? Math.max(highest, Number(match[1])) : highest;
   }, 0);
 }
@@ -183,10 +189,10 @@ async function findNextAvailableAdmissionNumber(
   });
 
   let nextValue = sequence.currentValue > 0 ? sequence.currentValue + 1 : settings.startNumber;
-  // First digits-only number: carry on after the highest number already issued
-  // (including older ADM-2026-1005 style ones), so a new "1005" can never be
-  // mistaken for an existing learner's "ADM-2026-1005".
-  if (settings.pattern.trim() === '{SEQ}' && sequence.currentValue === 0) {
+  // Numbers are plain numeric now: on a fresh counter, carry on after the
+  // highest number already issued (including legacy "ADM-2026-1005" style
+  // ones) so a new "1005" can never collide with an existing learner.
+  if (sequence.currentValue === 0) {
     nextValue = Math.max(nextValue, (await highestIssuedSequence(db)) + 1);
   }
   // A caller-supplied floor (e.g. "start this import batch at 1500") always wins,
@@ -213,40 +219,38 @@ async function findNextAvailableAdmissionNumber(
 }
 
 /**
- * normalizeAdmissionNumber
- * -----------------------
- * Resolves any admission number format variation to a canonical DB record.
+ * stripAdmissionPrefix
+ * --------------------
+ * Normalises an admission number to its plain numeric form — the alpha
+ * prefix and the year are dropped. "ADM-2026-1100" → "1100",
+ * "MC-ADM-2026-0969" → "0969", "1100" → "1100".
  *
- * Handles the two populations that co-exist in JRN/zawadi:
- *  - Legacy short numerics:   "1100", "969"
- *  - Auto-generated prefixed: "ADM-2026-1100", "ADM-2026-0969"
- *
- * Strategy (in order):
- *  1. Exact match on the raw value (fastest, covers 99% of cases)
- *  2. If the raw value is purely numeric, try endsWith match (file has "1100", DB has "ADM-2026-1100")
- *  3. If the raw value has a prefix, extract trailing digits and try exact numeric match
- *     (file has "ADM-2026-1100", DB has "1100")
- *
- * Returns the matched Learner row, or null if no match.
- *
- * @param admNo  - raw value from spreadsheet / API input
- * @param db     - optional Prisma client (defaults to the module-level prisma instance)
+ * Returns the original value unchanged when it holds no trailing digits.
  */
+export function stripAdmissionPrefix(admissionNumber: string): string {
+  const raw = String(admissionNumber || '').trim();
+  if (!raw) return raw;
+  if (/^\d+$/.test(raw)) return raw;
+  const match = raw.match(/(\d+)$/);
+  return match ? match[1] : raw;
+}
+
 /**
- * normalizeAdmissionNumber
- * -----------------------
+ * resolveAdmissionNumber
+ * ----------------------
  * Resolves any admission number format variation to a canonical DB record.
  *
- * Handles the two populations that co-exist in JRN/zawadi:
- *  - Legacy short numerics:   "1100", "969"  (now migrated to prefixed in DB)
- *  - Auto-generated prefixed: "ADM-2026-1100", "ADM-2026-0969"
+ * Handles the two populations that co-exist:
+ *  - Plain numeric:           "1100", "0969"      (current format)
+ *  - Legacy prefixed:         "ADM-2026-1100", "ADM-2026-0969"
  *
  * Strategy (in order):
  *  1. Exact match on the raw value (fastest, covers 99% of cases)
- *  2. If the raw value is purely numeric, try ADM-{YEAR}-{padded} expansions
- *     for current year and the 2 preceding years (handles year ambiguity)
- *  3. If the raw value has a prefix, extract trailing digits and try
- *     ADM-{YEAR}-{padded} expansions as above (normalises variant prefixes)
+ *  2. If the raw value is purely numeric, try the legacy ADM-{YEAR}-{padded}
+ *     expansions for the current year and the 2 preceding years
+ *  3. If the raw value has a prefix, extract the trailing digits and try the
+ *     plain numeric form and the same year expansions
+ *  4. endsWith fallback for any other prefix pattern
  *
  * Returns the matched Learner row, or null if no match.
  */
@@ -270,7 +274,15 @@ export async function resolveAdmissionNumber(
   const padded = numericSuffix.padStart(4, '0');
   const currentYear = new Date().getFullYear();
 
-  // 2. Try ADM-{YEAR}-{padded} for current year and 2 prior years
+  // 2. Plain numeric form first — "ADM-2026-1100" input finds a "1100" row.
+  const plain = await db.learner.findMany({
+    where: { admissionNumber: { in: Array.from(new Set([numericSuffix, padded])) } },
+    select,
+    take: 1
+  });
+  if (plain.length > 0) return plain[0];
+
+  // 3. Legacy ADM-{YEAR}-{padded} expansions
   const candidates = [currentYear, currentYear - 1, currentYear - 2]
     .map(y => `ADM-${y}-${padded}`);
 
@@ -281,7 +293,7 @@ export async function resolveAdmissionNumber(
   });
   if (hits.length > 0) return hits[0];
 
-  // 3. endsWith fallback for any other prefix pattern
+  // 4. endsWith fallback for any other prefix pattern
   const suffix = await db.learner.findMany({
     where: { admissionNumber: { endsWith: `-${padded}` } },
     select,
@@ -309,7 +321,8 @@ export async function buildLearnerMapFromAdmNos(
   const years = [currentYear, currentYear - 1, currentYear - 2];
 
   // Build the full candidate set:
-  // For each raw value, add: exact, ADM-YYYY-NNNN (for 3 years), endsWith variant
+  // For each raw value, add: exact, plain numeric (unpadded + padded),
+  // legacy ADM-YYYY-NNNN (for 3 years).
   const exactCandidates = new Set<string>(unique);
   const numericMap = new Map<string, string>(); // padded → raw (for reverse lookup)
 
@@ -317,6 +330,8 @@ export async function buildLearnerMapFromAdmNos(
     const numPart = raw.replace(/^.*?(\d+)$/, '$1');
     if (!numPart) continue;
     const padded = numPart.padStart(4, '0');
+    exactCandidates.add(numPart);
+    exactCandidates.add(padded);
     for (const y of years) {
       const candidate = `ADM-${y}-${padded}`;
       exactCandidates.add(candidate);
@@ -343,9 +358,20 @@ export async function buildLearnerMapFromAdmNos(
       result.set(raw, byAdmNo.get(raw));
       continue;
     }
-    // Try year expansions
     const numPart = raw.replace(/^.*?(\d+)$/, '$1');
     const padded = numPart.padStart(4, '0');
+
+    // Plain numeric form — "ADM-2026-1100" input finds a "1100" row.
+    if (byAdmNo.has(numPart)) {
+      result.set(raw, byAdmNo.get(numPart));
+      continue;
+    }
+    if (byAdmNo.has(padded)) {
+      result.set(raw, byAdmNo.get(padded));
+      continue;
+    }
+
+    // Try year expansions
     let found = false;
     for (const y of years) {
       const candidate = `ADM-${y}-${padded}`;

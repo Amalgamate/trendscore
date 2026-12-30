@@ -171,7 +171,7 @@ export class DocumentController {
                             }
                         }
                     },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { updatedAt: 'desc' },
                     skip,
                     take: Math.min(Number(limit) || 20, 100)
                 }),

@@ -186,7 +186,8 @@ async function resolveLearningAreaWithContext(input: LearningAreaContext): Promi
       ...(grade ? { gradeLevel: grade } : {}),
     },
     select: { id: true, name: true },
-    orderBy: { createdAt: 'desc' },
+    // Lookup, not a record list: the most recently touched definition wins.
+    orderBy: { updatedAt: 'desc' },
   });
 
   areaNameCache.set(cacheKey, byName || null);
@@ -256,7 +257,7 @@ export const getFormativeAssessments = async (req: AuthRequest, res: Response) =
           select: { firstName: true, lastName: true }
         }
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { updatedAt: 'desc' }
     });
 
     res.json({
@@ -853,7 +854,7 @@ export const getFormativeByLearner = async (req: AuthRequest, res: Response) => 
           },
         },
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { updatedAt: 'desc' }
     });
 
     res.json({
@@ -1364,7 +1365,8 @@ export const getSummativeTests = async (req: AuthRequest, res: Response) => {
             select: { results: true }
           }
         },
-        orderBy: { testDate: 'desc' }
+        // Most recently created / edited test first.
+        orderBy: { updatedAt: 'desc' }
       });
     } catch (error: any) {
       // Temporary compatibility fallback for partially-migrated production schemas.

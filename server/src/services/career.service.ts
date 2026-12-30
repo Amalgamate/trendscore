@@ -349,7 +349,7 @@ export const careerService = {
   getSavedCareers: async (learnerId: string) => {
     return prisma.learnerCareerSave.findMany({
       where:   { learnerId },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
       include: {
         career: {
           include: {

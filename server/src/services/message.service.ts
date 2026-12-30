@@ -194,7 +194,10 @@ export class MessageService {
     return prisma.messageReceipt.findMany({
       where: { recipientId: userId, ...(includeArchived ? {} : { archivedAt: null }) },
       include: { message: true },
-      orderBy: { createdAt: 'desc' }
+      // Newest message first. MessageReceipt itself has no updatedAt, and the
+      // thing that changes when mail arrives is the message's sentAt — sorting
+      // on it means a message sent now lands at the top of the inbox.
+      orderBy: { message: { sentAt: 'desc' } }
     });
   }
 

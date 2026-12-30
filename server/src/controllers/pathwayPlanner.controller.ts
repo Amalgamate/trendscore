@@ -188,7 +188,7 @@ export const getCounsellorNotes = async (req: AuthRequest, res: Response) => {
   const [notes, total] = await Promise.all([
     prisma.counsellorNote.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       skip,
       take: pageSize,
       include: { author: { select: { firstName: true, lastName: true, role: true } } },
@@ -526,7 +526,7 @@ export const getCounsellorSummary = async (req: AuthRequest, res: Response) => {
     }),
     prisma.learnerPathwayRecommendation.findFirst({
       where:   { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     }),
     prisma.learnerPathwaySelection.findFirst({
       where:   { learnerId },
@@ -547,7 +547,7 @@ export const getCounsellorSummary = async (req: AuthRequest, res: Response) => {
     }),
     prisma.counsellorNote.findMany({
       where:   { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       include: { author: { select: { firstName: true, lastName: true, role: true } } },
     }),
     prisma.pathwaySelectionUnlock.findUnique({ where: { learnerId } }),
@@ -568,7 +568,7 @@ export const getCounsellorSummary = async (req: AuthRequest, res: Response) => {
     prisma.learnerSchoolSearchCriteria.findUnique({ where: { learnerId } }),
     prisma.parentComment.findMany({
       where: { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       include: { author: { select: { firstName: true, lastName: true } } },
     }),
   ]);
@@ -620,7 +620,7 @@ export const getClassPathwayDistribution = async (req: AuthRequest, res: Respons
     prisma.learnerPathwayRecommendation.findMany({
       where:   { learnerId: { in: learnerIds } },
       select:  { learnerId: true, recommendedPathway: true, confidenceScore: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       distinct: ['learnerId'],
     }),
     prisma.learnerPathwaySelection.findMany({
@@ -901,7 +901,7 @@ export const listSchoolCorrections = async (req: AuthRequest, res: Response) => 
   const [rows, total] = await Promise.all([
     prisma.schoolCorrection.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       skip: (pageNumber - 1) * pageSize,
       take: pageSize,
       include: { school: true },
@@ -1031,7 +1031,7 @@ export const getClassLearners = async (req: AuthRequest, res: Response) => {
         parentPreference: true,
         teacherRecommendation: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       distinct: ['learnerId'],
     }),
     prisma.learnerPathwaySelection.findMany({

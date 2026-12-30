@@ -49,7 +49,7 @@ export const getScaleGroups = async (req: AuthRequest, res: Response) => {
         }
       },
       orderBy: {
-        createdAt: 'desc'
+        updatedAt: 'desc'
       }
     });
 

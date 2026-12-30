@@ -57,20 +57,20 @@ async function getOrCreateFeeStructure(academicYear: number, term: string, grade
             archived: false,
             ...(grade ? { grade: grade as any } : {})
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { updatedAt: 'desc' }
     });
 
     if (!feeStructure) {
         feeStructure = await prisma.feeStructure.findFirst({
             where: { academicYear, archived: false },
-            orderBy: { createdAt: 'desc' }
+            orderBy: { updatedAt: 'desc' }
         });
     }
 
     if (!feeStructure) {
         feeStructure = await prisma.feeStructure.findFirst({
             where: { archived: false },
-            orderBy: { createdAt: 'desc' }
+            orderBy: { updatedAt: 'desc' }
         });
     }
 
@@ -290,7 +290,7 @@ export class TransportController {
                         select: { id: true, firstName: true, lastName: true, phone: true, email: true },
                     },
                 },
-                orderBy: { createdAt: 'desc' }
+                orderBy: { updatedAt: 'desc' }
             });
             res.json({ success: true, data: vehicles });
         } catch (error: any) {
@@ -475,7 +475,7 @@ export class TransportController {
                     vehicle: true,
                     _count: { select: { assignments: { where: { archived: false } } } }
                 },
-                orderBy: { createdAt: 'desc' }
+                orderBy: { updatedAt: 'desc' }
             });
             res.json({ success: true, data: routes });
         } catch (error: any) {
@@ -577,7 +577,7 @@ export class TransportController {
             const assignments = await prisma.transportAssignment.findMany({
                 where: { routeId, archived: false },
                 include: { route: { include: { vehicle: true } } },
-                orderBy: { createdAt: 'asc' }
+                orderBy: { updatedAt: 'desc' }
             });
 
             const learnerIds = assignments
@@ -1108,7 +1108,8 @@ export class TransportController {
                     guardianPhone: true,
                     primaryContactName: true
                 },
-                orderBy: [{ grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }]
+                // Most recently added / edited learner first (product rule).
+                orderBy: [{ updatedAt: 'desc' }, { grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }]
             });
 
             // 3. Invoices for these learners for the term/academicYear

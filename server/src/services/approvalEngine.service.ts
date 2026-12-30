@@ -548,7 +548,7 @@ export class ApprovalEngineService {
 
     return prisma.approvalRequest.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       include: {
         requestedBy: { select: { id: true, firstName: true, lastName: true } },
         workflow: { select: { id: true, name: true, approvalMode: true, minApprovals: true } },

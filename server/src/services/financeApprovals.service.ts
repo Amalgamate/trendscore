@@ -198,7 +198,7 @@ export class FinanceApprovalsService {
     const configs = await prisma.learnerFeeConfiguration.findMany({
       where: { status: 'PENDING_APPROVAL' },
       include: { learner: true },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       take: 200,
     });
 
@@ -265,7 +265,7 @@ export class FinanceApprovalsService {
         },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       take: 200,
     });
 
@@ -366,6 +366,7 @@ export class FinanceApprovalsService {
         invoice: { include: { learner: true } },
         recorder: { select: { id: true, firstName: true, lastName: true } },
       },
+      // FeePayment has no updatedAt — creation time is the only ordering key.
       orderBy: { createdAt: 'desc' },
       take: 200,
     });

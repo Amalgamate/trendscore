@@ -151,7 +151,7 @@ const METRIC_TONES: Record<KpiTone, string> = {
 export const MetricCard: React.FC<MetricCardProps> = ({
   label, value, sub, icon, chips, tone = 'navy', figureSize = 'display', className = '',
 }) => (
-  <div className={`relative overflow-hidden rounded-[4px] p-4 text-white select-none sm:p-5 ${METRIC_TONES[tone]} ${className}`}>
+  <div className={`relative flex h-full flex-col overflow-hidden rounded-[4px] p-4 text-white select-none sm:p-5 ${METRIC_TONES[tone]} ${className}`}>
     {icon && <div className="pointer-events-none absolute -bottom-4 -right-4 text-white/10">{icon}</div>}
     <p className="text-caption font-semibold uppercase tracking-[0.15em] text-white/80">{label}</p>
     <div className="mt-2 flex items-end justify-between gap-2">

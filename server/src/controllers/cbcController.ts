@@ -637,7 +637,7 @@ export const getCoCurricularByLearner = async (req: AuthRequest, res: Response) 
         learner: { select: { firstName: true, lastName: true, admissionNumber: true } },
         recorder: { select: { firstName: true, lastName: true } }
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { updatedAt: 'desc' }
     });
 
     res.json({ success: true, data: activities, count: activities.length });

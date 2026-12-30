@@ -86,7 +86,7 @@ export class FeeCommentsController {
     const pledges = await prisma.feePledge.findMany({
       where,
       take,
-      orderBy: [{ pledgeDate: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [{ pledgeDate: 'asc' }, { updatedAt: 'desc' }],
       include: {
         createdBy: { select: { id: true, firstName: true, lastName: true, role: true } },
         invoice: {
@@ -185,14 +185,14 @@ export class FeeCommentsController {
         include: {
           createdBy: { select: { id: true, firstName: true, lastName: true, role: true } }
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { updatedAt: 'desc' }
       }),
       prisma.feePledge.findMany({
         where: { invoiceId: id, archived: false },
         include: {
           createdBy: { select: { id: true, firstName: true, lastName: true } }
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { updatedAt: 'desc' }
       }),
       prisma.feePayment.findMany({
         where: { invoiceId: id, archived: false },

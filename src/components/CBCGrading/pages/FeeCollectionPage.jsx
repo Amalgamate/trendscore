@@ -80,7 +80,10 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
   const [showWaiverModal, setShowWaiverModal] = useState(false);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [showPledgeModal, setShowPledgeModal] = useState(false);
-  const [sortConfig, setSortConfig] = useState({ key: 'createdAt', direction: 'desc' });
+  // Default order: most recently touched invoice first. Recording a payment or
+  // editing an invoice bumps `updatedAt`, so it rises to the top. "Date Issue"
+  // remains an explicit column sort (createdAt) when the user clicks it.
+  const [sortConfig, setSortConfig] = useState({ key: 'updatedAt', direction: 'desc' });
   const [downloadingId, setDownloadingId] = useState(null);
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
@@ -427,7 +430,7 @@ const FeeCollectionPage = ({ learnerId, grade: gradeParam, initialTab = 'invoice
         const dir = sortConfig.direction === 'asc' ? 1 : -1;
         const av = a?.[key];
         const bv = b?.[key];
-        if (key.toLowerCase().includes('date') || key === 'createdAt') {
+        if (key.toLowerCase().includes('date') || key === 'createdAt' || key === 'updatedAt') {
           return ((new Date(av).getTime() || 0) - (new Date(bv).getTime() || 0)) * dir;
         }
         if (typeof av === 'number' || typeof bv === 'number') {

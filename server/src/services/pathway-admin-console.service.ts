@@ -165,6 +165,8 @@ export const pathwayAdminConsoleService = {
   },
 
   listVersions: async (rawType?: string, entityId?: string) => prisma.pathwayContentVersion.findMany({
+    // PathwayContentVersion is append-only (no updatedAt) — createdAt is the
+    // only ordering key and already means "newest version first".
     where: { ...(rawType ? { entityType: assertType(rawType) } : {}), ...(entityId ? { entityId } : {}) }, orderBy: { createdAt: 'desc' }, take: 100,
   }),
 
@@ -228,7 +230,7 @@ export const pathwayAdminConsoleService = {
     const idempotencyKey = data.idempotencyKey || createHash('sha256').update(`${domain}:${data.csv}`).digest('hex');
     return prisma.pathwayImportJob.create({ data: { domain, fileName: data.fileName || `${domain.toLowerCase()}.csv`, status: errors.length ? 'VALIDATION_FAILED' : 'READY_FOR_REVIEW', payload: rows as any, preview: { rows: rows.slice(0, 20), impact } as any, errors: errors as any, totalRows: rows.length, failedRows: impact.invalidRows, idempotencyKey, createdById: actorId } });
   },
-  listImports: async () => prisma.pathwayImportJob.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }),
+  listImports: async () => prisma.pathwayImportJob.findMany({ orderBy: { updatedAt: 'desc' }, take: 100 }),
   approveImport: async (id: string, actorId?: string) => {
     const job = await prisma.pathwayImportJob.findUnique({ where: { id } });
     if (!job) throw new ApiError(404, 'Import not found');

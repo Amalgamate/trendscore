@@ -905,7 +905,7 @@ export class AccountingService {
         return prisma.bankStatement.findMany({
             where: { accountId: accountId || undefined },
             include: { lines: true },
-            orderBy: { createdAt: 'desc' },
+            orderBy: { updatedAt: 'desc' },
         });
     }
 

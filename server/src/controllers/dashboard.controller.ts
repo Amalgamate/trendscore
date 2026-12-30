@@ -130,7 +130,9 @@ export class DashboardController {
             prisma.messageReceipt.findMany({
                 where: { recipientId: userId },
                 include: { message: true },
-                orderBy: { createdAt: 'desc' },
+                // MessageReceipt has no updatedAt — order on the message's sentAt
+                // so the newest mail sits at the top of the dashboard inbox.
+                orderBy: { message: { sentAt: 'desc' } },
                 take,
             }),
             prisma.userNotification.findMany({
@@ -201,7 +203,7 @@ export class DashboardController {
                     select: { enrollmentId: true, completed: true, lastAccessedAt: true },
                 },
             },
-            orderBy: [{ createdAt: 'desc' }, { order: 'asc' }],
+            orderBy: [{ updatedAt: 'desc' }, { order: 'asc' }],
             take,
         });
 
@@ -261,7 +263,7 @@ export class DashboardController {
                         },
                         summativeResults: {
                             where: { archived: false, percentage: { not: null } },
-                            orderBy: { createdAt: 'desc' },
+                            orderBy: { updatedAt: 'desc' },
                             take: 5,
                             select: { percentage: true },
                         },
@@ -1055,15 +1057,15 @@ export class DashboardController {
                 // [10] recent records
                 prisma.learner.findMany({
                     where: learnerScope,
-                    orderBy: { createdAt: 'desc' }, take: 5,
+                    orderBy: { updatedAt: 'desc' }, take: 5,
                     select: { firstName: true, lastName: true, admissionNumber: true, grade: true, createdAt: true }
                 }),
                 prisma.formativeAssessment.findMany({
-                    orderBy: { createdAt: 'desc' }, take: 5,
+                    orderBy: { updatedAt: 'desc' }, take: 5,
                     select: { title: true, learningArea: true, learner: { select: { firstName: true, lastName: true } }, createdAt: true }
                 }),
                 prisma.summativeResult.findMany({
-                    orderBy: { createdAt: 'desc' }, take: 5,
+                    orderBy: { updatedAt: 'desc' }, take: 5,
                     select: { marksObtained: true, test: { select: { title: true, learningArea: true } }, learner: { select: { firstName: true, lastName: true } }, createdAt: true }
                 }),
                 // [13] upcoming events (guarded for missing allDay column)
@@ -1092,7 +1094,7 @@ export class DashboardController {
                         term: activeTerm as any,
                         ...summativeTestScope,
                     },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { updatedAt: 'desc' },
                     select: { testType: true, term: true, academicYear: true }
                 }),
                 // [17-20] financials + performance aggregates
@@ -1805,7 +1807,7 @@ export class DashboardController {
                 prisma.formativeAssessment.count({ where: { teacherId: userId, status: 'DRAFT', archived: false } }),
                 prisma.formativeAssessment.findMany({
                     where: { teacherId: userId, status: 'DRAFT', archived: false },
-                    orderBy: [{ date: 'asc' }, { createdAt: 'desc' }],
+                    orderBy: [{ date: 'asc' }, { updatedAt: 'desc' }],
                     take: 10,
                     select: {
                         id: true,
@@ -1819,12 +1821,12 @@ export class DashboardController {
                 }),
                 prisma.formativeAssessment.findMany({
                     where: { teacherId: userId },
-                    orderBy: { createdAt: 'desc' }, take: 10,
+                    orderBy: { updatedAt: 'desc' }, take: 10,
                     select: { id: true, title: true, learningArea: true, createdAt: true },
                 }),
                 prisma.message.findMany({
                     where: { senderId: userId },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { updatedAt: 'desc' },
                     take: 6,
                     select: { id: true, subject: true, body: true, createdAt: true, status: true, recipientType: true },
                 }),
@@ -2337,12 +2339,12 @@ export class DashboardController {
                 prisma.summativeResult.findMany({
                     where: { learnerId: learner.id, archived: false, test: { resultsReleasedAt: { not: null }, active: true, archived: false } },
                     include: { test: { select: { title: true, learningArea: true, testDate: true } } },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { updatedAt: 'desc' },
                     take: 12,
                 }),
                 prisma.formativeAssessment.findMany({
                     where: { learnerId: learner.id, archived: false },
-                    orderBy: { createdAt: 'desc' },
+                    orderBy: { updatedAt: 'desc' },
                     take: 8,
                     select: { id: true, title: true, learningArea: true, type: true, percentage: true, overallRating: true, createdAt: true },
                 }),
@@ -2568,14 +2570,14 @@ export class DashboardController {
                                 status: { notIn: ['CANCELLED', 'WAIVED'] },
                             },
                             select: { id: true, balance: true, totalAmount: true, invoiceNumber: true, createdAt: true, term: true, academicYear: true, status: true },
-                            orderBy: { createdAt: 'desc' },
+                            orderBy: { updatedAt: 'desc' },
                         },
-                        formativeAssessments: { where: { archived: false }, orderBy: { createdAt: 'desc' }, take: 10 },
+                        formativeAssessments: { where: { archived: false }, orderBy: { updatedAt: 'desc' }, take: 10 },
                         attendances: { where: { archived: false }, orderBy: { date: 'desc' }, take: 30 },
                         summativeResults: {
                             where: { archived: false, test: { resultsReleasedAt: { not: null }, active: true, archived: false } },
                             include: { test: { select: { title: true, learningArea: true } } },
-                            orderBy: { createdAt: 'desc' },
+                            orderBy: { updatedAt: 'desc' },
                             take: 20
                         },
                         // Class teacher + subject teachers so the parent diary can

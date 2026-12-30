@@ -62,7 +62,7 @@ export async function saveTransitionDecision(input: SaveDecisionInput) {
 export async function getTransitionDecisionHistory(learnerId: string) {
   return prisma.learnerPathwayRecommendation.findMany({
     where:   { learnerId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { updatedAt: 'desc' },
     take:    30,
   });
 }
@@ -75,7 +75,7 @@ export async function hasFinalizedTransitionDecision(learnerId: string): Promise
       // Also exclude empty strings that may have been written by the old raw-SQL path
       NOT: { finalApprovedPathway: '' },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { updatedAt: 'desc' },
     select:  { id: true },
   });
   return row !== null;

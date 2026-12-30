@@ -117,7 +117,7 @@ export class NoticeController {
             }
           }
         },
-        orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }]
+        orderBy: [{ updatedAt: 'desc' }, { publishedAt: 'desc' }, { createdAt: 'desc' }]
       });
 
       const visibleNotices = isManager

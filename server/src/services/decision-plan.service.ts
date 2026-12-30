@@ -16,7 +16,7 @@ export interface RevisionInput {
 const decisionPlanInclude = {
   submissions: { orderBy: { version: 'desc' as const } },
   revisions: { orderBy: { createdAt: 'desc' as const } },
-  comments: { orderBy: { createdAt: 'desc' as const } },
+  comments: { orderBy: { updatedAt: 'desc' as const } },
   actionPlan: { include: { items: { orderBy: { createdAt: 'asc' as const } } } },
 } satisfies Prisma.DecisionPlanInclude;
 
@@ -98,7 +98,7 @@ export async function getDecisionPlan(
       ...decisionPlanInclude,
       comments: {
         where: commentWhere,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
       },
     },
   });
@@ -155,7 +155,7 @@ export async function submitDecisionPlan(params: {
         }),
         tx.learnerPathwayRecommendation.findFirst({
           where: { learnerId: params.learnerId },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { updatedAt: 'desc' },
           select: {
             id: true,
             recommendedPathway: true,

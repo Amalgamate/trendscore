@@ -83,7 +83,7 @@ export class PathwayService {
   ) {
     const latest = await prisma.learnerPathwayRecommendation.findFirst({
       where: { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     if (latest?.finalApprovedPathway) return latest;
@@ -249,7 +249,7 @@ export class PathwayService {
     await this.assertDecisionIsEditable(learnerId);
     const existing = await prisma.learnerPathwayRecommendation.findFirst({
       where: { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     if (!existing) {
@@ -300,7 +300,7 @@ export class PathwayService {
         finalApprovedPathway: { not: null },
         NOT: { finalApprovedPathway: '' },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     if (finalized) {
@@ -310,7 +310,7 @@ export class PathwayService {
 
     const existing = await prisma.learnerPathwayRecommendation.findFirst({
       where: { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     if (!existing) {
@@ -350,7 +350,7 @@ export class PathwayService {
         finalApprovedPathway: { not: null },
         NOT: { finalApprovedPathway: '' },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
     if (!existing) throw new ApiError(409, 'No finalized pathway exists to override');
     if (existing.finalApprovedPathway === opts.finalApprovedPathway) {
@@ -405,7 +405,7 @@ export class PathwayService {
   static async getDecisionContext(learnerId: string): Promise<PathwayDecisionContext> {
     const current = await prisma.learnerPathwayRecommendation.findFirst({
       where: { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     if (!current) {
@@ -531,7 +531,7 @@ export class PathwayService {
 
     const decisions = await prisma.learnerPathwayRecommendation.findMany({
       where: { learnerId: { in: learnerIds } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       distinct: ['learnerId'],
     });
 

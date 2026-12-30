@@ -304,7 +304,7 @@ export class LMSResourceService {
     const [items, total] = await Promise.all([
       prisma.learningResource.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         skip,
         take: limit,
       }),

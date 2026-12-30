@@ -388,10 +388,10 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
     try {
       const res = await axiosInstance.put(`/learners/${id}`, data);
       if (res.data?.success) {
-        setLearners(prev => prev.map(l => l.id === id ? { ...l, ...res.data.data } : l));
-        storeRefreshLearners(() => Promise.resolve(
-          learners.map(l => l.id === id ? { ...l, ...res.data.data } : l)
-        ));
+        // An edited learner must jump to the top of the register, so re-fetch
+        // (the API orders by updatedAt desc) instead of patching in place.
+        cacheDelPrefix('learners:');
+        await fetchLearnersFromApi();
         return { success: true, data: res.data.data };
       }
       return { success: false, error: res.data?.message };
@@ -402,7 +402,7 @@ export default function CBCGradingSystem({ user, onLogout, brandingSettings, set
       }
       return { success: false, error: extractApiErrorMessage(err, 'Failed to update learner') };
     }
-  }, [learners, storeRefreshLearners]);
+  }, [fetchLearnersFromApi]);
 
   const deleteLearner = useCallback(async (id) => {
     try {

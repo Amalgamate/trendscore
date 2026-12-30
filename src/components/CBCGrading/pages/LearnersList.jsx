@@ -699,14 +699,14 @@ const LearnersList = ({
   return (
     <div className="space-y-4">
       {/* ── KPI Cards ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <button type="button" className="text-left" onClick={() => openStudentPreview('active')}>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 items-stretch">
+        <button type="button" className="text-left h-full" onClick={() => openStudentPreview('active')}>
           <MetricCard tone="teal" icon={<UserCheck size={80} strokeWidth={1} />} label="Active Students" value={kpiActive} sub="Current active students" />
         </button>
-        <button type="button" className="text-left" onClick={() => openStudentPreview('boys')}><MetricCard tone="forest" icon={<Users2 size={80} strokeWidth={1} />} label="Boys" value={kpiMale} sub={kpiActive > 0 ? `${Math.round((kpiMale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
-        <button type="button" className="text-left" onClick={() => openStudentPreview('girls')}><MetricCard tone="crimson" icon={<UserCheck size={80} strokeWidth={1} />} label="Girls" value={kpiFemale} sub={kpiActive > 0 ? `${Math.round((kpiFemale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
-        <button type="button" className="text-left" onClick={() => openStudentPreview('inactive')}>
-          <MetricCard tone="navy" icon={<UserX size={80} strokeWidth={1} />} label="Inactive Students" value={kpiInactive} sub="Transferred, graduated, dropped out or suspended" />
+        <button type="button" className="text-left h-full" onClick={() => openStudentPreview('boys')}><MetricCard tone="forest" icon={<Users2 size={80} strokeWidth={1} />} label="Boys" value={kpiMale} sub={kpiActive > 0 ? `${Math.round((kpiMale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
+        <button type="button" className="text-left h-full" onClick={() => openStudentPreview('girls')}><MetricCard tone="crimson" icon={<UserCheck size={80} strokeWidth={1} />} label="Girls" value={kpiFemale} sub={kpiActive > 0 ? `${Math.round((kpiFemale / kpiActive) * 100)}% of active students` : kpiScope} /></button>
+        <button type="button" className="text-left h-full" onClick={() => openStudentPreview('inactive')}>
+          <MetricCard tone="navy" icon={<UserX size={80} strokeWidth={1} />} label="Inactive Students" value={kpiInactive} sub="Transferred or graduated" />
         </button>
       </div>
       {/* Compact Quick Actions Toolbar */}

@@ -396,7 +396,7 @@ class LMSMarketplaceServiceImpl {
           sellerId,
         },
         include: { resource: true },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
       });
 
       return listings;
