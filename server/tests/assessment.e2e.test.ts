@@ -126,8 +126,13 @@ describe('Assessment module end-to-end', () => {
       await prisma.learner.deleteMany({ where: { id: learnerId } });
     }
     if (parentId) {
+      // Notifications raised for the parent during the test reference users(id)
+      // with ON DELETE RESTRICT, so they must go before the user row.
+      await prisma.userNotification.deleteMany({ where: { userId: parentId } });
       await prisma.user.deleteMany({ where: { id: parentId } });
     } else {
+      const parent = await prisma.user.findFirst({ where: { email: guardianEmail }, select: { id: true } });
+      if (parent) await prisma.userNotification.deleteMany({ where: { userId: parent.id } });
       await prisma.user.deleteMany({ where: { email: guardianEmail } });
     }
     await prisma.$disconnect();

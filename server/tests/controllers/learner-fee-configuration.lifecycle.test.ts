@@ -106,7 +106,7 @@ import { calculateLearnerInvoice } from '../../src/services/learnerFeeConfigurat
 import { accountingService } from '../../src/services/accounting.service';
 
 const response = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() });
-const request = (body: any = {}, userId = 'approver-1', role = 'HEAD_TEACHER') => ({
+const request = (body: any = {}, userId = 'approver-1', role = 'ADMIN') => ({
   params: { id: 'config-1', learnerId: 'learner-1' },
   body,
   user: { userId, role },
@@ -151,7 +151,7 @@ describe('Learner fee configuration lifecycle controls', () => {
     expect(tx.learnerFeeConfiguration.updateMany).not.toHaveBeenCalled();
   });
 
-  it('notifies every role that can actually approve, including SUPER_ADMIN', async () => {
+  it('notifies only the school administrator, who is the sole fee configuration approver', async () => {
     const res = response();
     await controller.create(request({
       learnerId: 'learner-1',
@@ -162,11 +162,12 @@ describe('Learner fee configuration lifecycle controls', () => {
       adjustments: [],
     }, 'requester-1', 'ACCOUNTANT'), res as any);
 
-    // Regression: the audience was hard-coded to ['ADMIN','HEAD_TEACHER'], which
-    // omits SUPER_ADMIN even though SUPER_ADMIN holds APPROVE_FEE_ADJUSTMENT.
-    // A SUPER_ADMIN granting a scholarship then received no notification at all.
+    // School policy: fee configuration (scholarship / fee setup) is approved by
+    // the SCHOOL ADMIN (role ADMIN) and nobody else — not SUPER_ADMIN (often the
+    // submitter) and not HEAD_TEACHER. Single source of truth:
+    // PERMISSIONS.FEE_CONFIGURATION_APPROVERS.
     expect(NotificationService.notifyRoles).toHaveBeenCalledWith(
-      expect.arrayContaining(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']),
+      ['ADMIN'],
       expect.objectContaining({
         title: 'Fee configuration approval needed',
         metadata: expect.objectContaining({
@@ -175,7 +176,17 @@ describe('Learner fee configuration lifecycle controls', () => {
           submittedById: 'requester-1',
         }),
       }),
+      // Maker-checker: the submitter cannot approve, so they are not notified.
+      expect.objectContaining({ excludeUserIds: ['requester-1'] }),
     );
+  });
+
+  it('refuses approval from anyone other than the school administrator', async () => {
+    await expect(controller.approve(request({}, 'approver-1', 'HEAD_TEACHER'), response() as any))
+      .rejects.toThrow(/only the school administrator/i);
+    await expect(controller.approve(request({}, 'approver-1', 'SUPER_ADMIN'), response() as any))
+      .rejects.toThrow(/only the school administrator/i);
+    expect(tx.learnerFeeConfiguration.updateMany).not.toHaveBeenCalled();
   });
 
   it('lets a draft be submitted for approval by saving it', async () => {

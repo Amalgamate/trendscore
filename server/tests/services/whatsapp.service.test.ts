@@ -53,6 +53,9 @@ jest.mock('fs', () => ({
 jest.mock('pino', () => {
   const pinoLogger = jest.fn().mockReturnValue({ level: 'silent', child: jest.fn() });
   (pinoLogger as any).default = pinoLogger;
+  // logger.ts reads pino.stdTimeFunctions.isoTime at module load; the queue
+  // module imported by whatsapp.service now pulls the logger in.
+  (pinoLogger as any).stdTimeFunctions = { isoTime: jest.fn(() => '') };
   return pinoLogger;
 });
 
@@ -107,6 +110,14 @@ async function bootService() {
       Browsers: { macOS: jest.fn().mockReturnValue(['Mac OS', 'Chrome', '1.0.0']) },
     };
   });
+
+  // The queue module imports prisma + logger; this test mocks fs and pino, so
+  // keep the queue itself out of the way — the socket is what is under test.
+  jest.mock('../../src/services/message-outbox.service', () => ({
+    whatsappOwner: true,
+    enqueueWhatsApp: jest.fn(async () => true),
+    startOutboxDispatcher: jest.fn(),
+  }));
 
   const { whatsappService } = await import('../../src/services/whatsapp.service');
   return whatsappService;

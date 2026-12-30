@@ -32,7 +32,13 @@ jest.mock('../../src/services/learnerFeeConfiguration.service', () => ({
   calculateLearnerInvoice: (...args: any[]) => mockCalculateLearnerInvoice(...args),
 }));
 jest.mock('../../src/services/parent-access.service', () => ({ parentAccessService: {} }));
-jest.mock('../../src/services/school-notification-trigger.service', () => ({ SchoolNotificationTriggerService: {} }));
+jest.mock('../../src/services/school-notification-trigger.service', () => ({
+  SchoolNotificationTriggerService: {
+    onInvoiceGenerated: jest.fn(async () => undefined),
+    onFeePaymentRecorded: jest.fn(async () => undefined),
+    dispatch: jest.fn(async () => undefined),
+  },
+}));
 jest.mock('../../src/services/finance-access.service', () => ({ assertCanViewFeeRecord: jest.fn() }));
 jest.mock('../../src/utils/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 
