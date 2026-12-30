@@ -85,6 +85,18 @@ const normalizeSchoolUpdatePayload = (raw: Record<string, any> = {}) => {
     }
   }
 
+  // Registration fee: the label is free text, the amount is money. Keep both
+  // normalised here so the settings UI can send a blank label and a string
+  // amount without Prisma rejecting the write.
+  if (Object.prototype.hasOwnProperty.call(data, 'registrationFeeAmount')) {
+    const amount = Number(data.registrationFeeAmount);
+    data.registrationFeeAmount = Number.isFinite(amount) ? Math.max(0, Math.round(amount * 100) / 100) : 0;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, 'registrationFeeLabel')) {
+    const label = String(data.registrationFeeLabel || '').trim();
+    data.registrationFeeLabel = label || 'Registration Fee';
+  }
+
   return data;
 };
 // ============================================

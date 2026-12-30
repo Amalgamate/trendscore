@@ -996,6 +996,9 @@ await assertCanViewFeeRecord(req, invoice);
                   academicYear: normalizedYear,
                   includeTransport: shouldIncludeTransport,
                   carryForwardAmount: placeholderCarry,
+                  // Placeholder conversion re-prices an invoice that already
+                  // exists — never re-apply the one-off registration fee.
+                  includeRegistrationFee: false,
                 });
             const updated = await tx.feeInvoice.update({
               where: { id: placeholder.id },
@@ -1195,6 +1198,9 @@ await assertCanViewFeeRecord(req, invoice);
         includeTransport: Number(invoice.transportBilled) > 0 || invoice.learner.isTransportStudent,
         carryForwardAmount: Number(invoice.carryForwardAmount || 0),
         client: tx,
+        // Revising an existing invoice must not re-apply the one-off
+        // registration fee (it belongs to the learner's first invoice only).
+        includeRegistrationFee: false,
       });
       const revisionNumber = invoice.revisionNumber + 1;
       const previousSnapshot = {

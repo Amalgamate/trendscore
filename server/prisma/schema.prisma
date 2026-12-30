@@ -201,6 +201,11 @@ model School {
   admissionStartNumber                   Int                        @default(1000)
   admissionResetRule                     AdmissionSequenceResetRule @default(NEVER)
   admissionNumberingLocked               Boolean                    @default(true)
+  /// One-off registration fee charged when a learner is enrolled.
+  /// Configured in school settings — it is deliberately NOT a fee-structure
+  /// item: it is billed once, on the learner's first invoice only.
+  registrationFeeAmount                  Decimal                    @default(0) @db.Decimal(10, 2)
+  registrationFeeLabel                   String                     @default("Registration Fee")
   active                                 Boolean                    @default(true)
   status                                 String                     @default("ACTIVE")
   institutionType                        InstitutionType            @default(PRIMARY_CBC)

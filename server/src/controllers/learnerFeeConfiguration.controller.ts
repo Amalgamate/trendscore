@@ -87,6 +87,9 @@ export class LearnerFeeConfigurationController {
         carryForwardAmount: Number(invoice.carryForwardAmount || 0),
         client,
         configuration: options.useCurrentApprovedConfiguration ? null : configuration,
+        // A revision re-prices an invoice that already exists — the one-off
+        // registration fee belongs to the learner's first invoice only.
+        includeRegistrationFee: false,
       });
       const revisionNumber = invoice.revisionNumber + 1;
       const previousSnapshot = {
@@ -497,6 +500,8 @@ export class LearnerFeeConfigurationController {
       }),
     ]);
     if (!learner || !feeStructure) throw new ApiError(404, 'Learner or fee structure not found');
+    // Preview is a read-only what-if for a new invoice: the registration fee
+    // is shown only when this would genuinely be the learner's first invoice.
     const data = await calculateLearnerInvoice({
       learner,
       feeStructure,
