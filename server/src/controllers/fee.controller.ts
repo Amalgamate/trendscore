@@ -33,7 +33,7 @@ import { EmailService } from '../services/email.service';
 import { calculateLearnerInvoice } from '../services/learnerFeeConfiguration.service';
 import { parentAccessService } from '../services/parent-access.service';
 import { getInstitutionType } from '../utils/institutionNormalizer';
-import { SchoolNotificationTriggerService } from '../services/school-notification-trigger.service';
+import { SchoolNotificationTriggerService, resolveParentUserId } from '../services/school-notification-trigger.service';
 import { assertCanViewFeeRecord } from '../services/finance-access.service';
 import { invalidateParentDashboardCache } from '../services/payment-resolver.service';
 import { listInactiveBalances } from '../services/inactiveBalance.service';
@@ -185,6 +185,18 @@ async function acquireInvoiceGenerationLock(client: any, academicYear: number): 
 }
 
 export class FeeController {
+  /** Bell and push alert to a learner's parent. Never throws. */
+  private tellParent = async (learnerId: string, title: string, message: string): Promise<void> => {
+    try {
+      const userId = await resolveParentUserId(learnerId);
+      if (userId) {
+        await SchoolNotificationTriggerService.dispatch({ userId }, { title, message, link: '/app/parent-portal-fees', metadata: { module: 'FEES' } });
+      }
+    } catch (error: any) {
+      logger.warn('[FeeController] Parent alert failed:', error?.message);
+    }
+  };
+
   async getAssignedLearnerFeeSummaries(req: AuthRequest, res: Response) {
     const teacherId = req.user?.userId;
     if (!teacherId || req.user?.role !== 'TEACHER') throw new ApiError(403, 'This view is only available to teachers.');
@@ -516,6 +528,13 @@ export class FeeController {
     if (status && status !== 'undefined' && status !== 'all' && status !== 'ALL') {
       where.status = status;
     }
+    // Match the overdue balance definition used by the accounting summary.
+    if (req.query.overdue === 'true') {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      where.balance = { gt: 0 };
+      where.dueDate = { lt: today };
+    }
     if (term) where.term = normalizeEnumValue(term as string) || term;
     if (academicYear) where.academicYear = parseInt(academicYear as string);
     if (learnerId) where.learnerId = learnerId;
@@ -825,7 +844,10 @@ await assertCanViewFeeRecord(req, invoice);
       include: {
         feeStructure: true,
         learner: { select: { id: true, firstName: true, lastName: true, admissionNumber: true, grade: true, stream: true } },
-        payments: { orderBy: { paymentDate: 'desc' } },
+        // Reversed payments are archived, not deleted. They must never come
+        // back to the UI: getInvoiceCashPaid() sums these rows, so an archived
+        // reversal would keep rendering as money paid.
+        payments: { where: { archived: false }, orderBy: { paymentDate: 'desc' } },
         waivers: {
           where: { status: 'APPROVED', archived: false },
           select: { amountWaived: true }
@@ -1061,6 +1083,11 @@ await assertCanViewFeeRecord(req, invoice);
       } catch (err) {
         logger.error('Post-creation notification error:', err);
       }
+
+      void SchoolNotificationTriggerService.onInvoiceGenerated({
+        learnerId, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, totalAmount: Number(invoice.totalAmount),
+        dueDate: invoice.dueDate, term: invoice.term, academicYear: String(invoice.academicYear), inAppOnly: true,
+      });
 
       try {
         await complianceService.syncInvoiceToETIMS(invoice.id);
@@ -1361,7 +1388,7 @@ await assertCanViewFeeRecord(req, invoice);
             },
             include: {
               learner: true,
-              payments: { orderBy: { paymentDate: 'desc' } },
+              payments: { where: { archived: false }, orderBy: { paymentDate: 'desc' } },
               feeStructure: { include: { feeItems: { include: { feeType: true } } } } as any
             }
           });
@@ -1380,6 +1407,12 @@ await assertCanViewFeeRecord(req, invoice);
 
     // Invalidate parent dashboard cache so balances reflect the manual payment.
     await invalidateParentDashboardCache();
+
+    void SchoolNotificationTriggerService.onFeePaymentRecorded({
+      learnerId: result.invoice.learnerId, invoiceId: result.invoice.id, invoiceNumber: result.invoice.invoiceNumber,
+      amount: Number(result.payment.amount), receiptNumber: result.payment.receiptNumber, balance: Number(result.invoice.balance),
+      invoiceStatus: result.invoice.status, paymentMethod, inAppOnly: true,
+    });
 
     res.status(201).json({
       success: true,
@@ -1552,6 +1585,11 @@ await assertCanViewFeeRecord(req, invoice);
 
     // Invalidate parent dashboard cache so balances reflect the bulk manual payments.
     await invalidateParentDashboardCache();
+
+    for (const { payment, invoice } of result.paid) {
+      void this.tellParent(invoice.learnerId, 'Payment Recorded',
+        `KES ${Number(payment.amount).toLocaleString()} recorded on invoice ${invoice.invoiceNumber}. Receipt: ${payment.receiptNumber}.`);
+    }
 
     res.status(201).json({
       success: true,
@@ -1746,7 +1784,7 @@ await assertCanViewFeeRecord(req, invoice);
             data: { status: newStatus },
             include: {
               learner: true,
-              payments: { orderBy: { paymentDate: 'desc' } },
+              payments: { where: { archived: false }, orderBy: { paymentDate: 'desc' } },
               feeStructure: { include: { feeItems: { include: { feeType: true } } } } as any
             }
           });
@@ -1821,6 +1859,8 @@ await assertCanViewFeeRecord(req, invoice);
           invoiceStatus: newStatus,
           paymentMethod,
           schoolName: schoolName,
+          // SMS and WhatsApp were already sent above when this number exists.
+          inAppOnly: Boolean(contactPhone),
         }).catch((err) =>
           logger.warn('[FeeController] In-app notification trigger failed:', err?.message),
         );
@@ -1924,6 +1964,8 @@ await assertCanViewFeeRecord(req, invoice);
       `[FeeController] Invoice ${cancelled?.invoiceNumber || id} cancelled by user ${req.user!.userId}. Reason: ${reason}`
     );
 
+    if (cancelled) void this.tellParent(cancelled.learnerId, 'Invoice Cancelled', `Fee invoice ${cancelled.invoiceNumber} has been cancelled.`);
+
     res.json({
       success: true,
       data: cancelled,
@@ -1961,10 +2003,11 @@ await assertCanViewFeeRecord(req, invoice);
     const amount = Number(payment.amount);
     const invoiceId = payment.invoiceId;
 
+    await accountingService.ensureDefaultAccountingSetup();
     const [updatedPayment, updatedInvoice] = await prisma.$transaction(async (tx) => {
-      // 1. Archive the payment
-      const archived = await tx.feePayment.update({
-        where: { id },
+      // 1. Archive the payment. Claiming it first stops two people reversing it at once.
+      const claimed = await tx.feePayment.updateMany({
+        where: { id, archived: false },
         data: {
           archived: true,
           archivedAt: new Date(),
@@ -1972,45 +2015,81 @@ await assertCanViewFeeRecord(req, invoice);
           notes: payment.notes ? `${payment.notes} | Reversed: ${reason || 'Error correction'}` : `Reversed: ${reason || 'Error correction'}`
         }
       });
+      if (claimed.count !== 1) throw new ApiError(409, 'Payment has already been reversed');
+      const archived = await tx.feePayment.findUnique({ where: { id } });
 
-      // 2. Adjust invoice balance
+      // 2. Mirror exactly what recording the payment changed.
+      //
+      //    Recording did: paidAmount += amount, balance -= amount (and the
+      //    transport counters += transportChunk). So the reversal is the exact
+      //    inverse for paidAmount and balance. balance is NOT recomputed as
+      //    totalAmount - paidAmount, because approved waivers lower balance
+      //    without touching paidAmount — that would silently undo them.
+      //
+      //    The transport counters are NOT a simple inverse: they must equal the
+      //    SUM of what the remaining live payments allocated to transport. A
+      //    blind `decrement payment.transportAmount` can leave transportPaid
+      //    above paidAmount (or negative) whenever the invoice's counter has
+      //    drifted, so we re-derive it from the payments that are still live.
+      //    (Reversed payments stay in the table with archived=true.)
+      const livePayments = await tx.feePayment.findMany({
+        where: { invoiceId, archived: false, id: { not: id } },
+        select: { amount: true, transportAmount: true, payerType: true },
+      });
+      const livePaid = livePayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const liveTransportPaid = livePayments
+        .filter((p) => p.payerType !== 'SPONSOR')
+        .reduce((sum, p) => sum + Number(p.transportAmount || 0), 0);
+      const liveSponsorPaid = livePayments
+        .filter((p) => p.payerType === 'SPONSOR')
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      const invoice = payment.invoice;
+      const transportBilled = Math.max(0, Number(invoice.transportBilled || 0));
+      // Transport can never be "paid" beyond what the learner actually paid.
+      const transportPaid = Math.min(liveTransportPaid, livePaid);
+      const transportBalance = Math.max(0, transportBilled - transportPaid);
+      // Undo the payment on the balance the invoice had before it was applied.
+      const restoredBalance = Math.max(0, Number(invoice.balance || 0) + amount);
+
       const freshInv = await tx.feeInvoice.update({
         where: { id: invoiceId },
         data: {
-          paidAmount: { decrement: amount },
-          balance: { increment: amount }
+          paidAmount: Number(livePaid.toFixed(2)),
+          balance: Number(restoredBalance.toFixed(2)),
+          transportPaid: Number(transportPaid.toFixed(2)),
+          transportBalance: Number(transportBalance.toFixed(2)),
+          sponsorPaidAmount: Number(liveSponsorPaid.toFixed(2)),
+          sponsorBalance: Math.max(0, Number(invoice.sponsorAmount || 0) - liveSponsorPaid),
         }
       });
 
       // 3. Re-calculate status
-      const balance = Number(freshInv.balance);
       const paid = Number(freshInv.paidAmount);
       let newStatus: PaymentStatus = 'PARTIAL';
-      if (paid <= 0) newStatus = 'PENDING';
-      if (balance <= 0) newStatus = paid < 0 ? 'OVERPAID' : 'PAID';
+      if (paid <= 0 && Number(freshInv.sponsorPaidAmount || 0) <= 0) newStatus = 'PENDING';
+      if (Number(freshInv.balance) <= 0 && Number(freshInv.sponsorBalance || 0) <= 0) newStatus = 'PAID';
+      if (paid > Number(freshInv.totalAmount)) newStatus = 'OVERPAID';
 
       const finalInv = await tx.feeInvoice.update({
         where: { id: invoiceId },
         data: { status: newStatus }
       });
 
-      return [archived, finalInv];
-    });
-
-    logger.info(`[FeeController] Payment ${payment.receiptNumber} reversed by ${userId}. Reason: ${reason}`);
-
-    // Post a ledger reversal so the books stay balanced.
-    // The original payment debited Bank/Cash and credited AR — this entry
-    // reverses it: Dr AR, Cr Bank/Cash. Without this, the ledger would show
-    // money that no longer exists.
-    try {
+      // 4. Ledger entry in the same transaction: if it fails, nothing is reversed.
       await accountingService.postPaymentReversalToLedger(
         { id: payment.id, amount, receiptNumber: payment.receiptNumber },
-        payment.paymentMethod
+        payment.paymentMethod,
+        tx
       );
-    } catch (ledgerErr: any) {
-      logger.error('[FeeController] Ledger reversal error:', ledgerErr?.message ?? ledgerErr);
-    }
+
+      return [archived, finalInv];
+    }, { isolationLevel: 'Serializable' });
+
+    logger.info(`[FeeController] Payment ${payment.receiptNumber} reversed by ${userId}. Reason: ${reason}`);
+    await invalidateParentDashboardCache();
+    void this.tellParent(updatedInvoice.learnerId, 'Payment Reversed',
+      `Payment ${payment.receiptNumber} of KES ${amount.toLocaleString()} was reversed. Check your fee balance or contact the school.`);
 
     res.json({
       success: true,
@@ -3262,6 +3341,11 @@ await assertCanViewFeeRecord(req, invoice);
     setImmediate(async () => {
       logger.info(`[BulkCompliance] Starting background tasks for ${results.length} invoices...`);
       for (const inv of results) {
+        // Bell and push only: bulk runs must not spend SMS credits by surprise.
+        await SchoolNotificationTriggerService.onInvoiceGenerated({
+          learnerId: inv.learnerId, invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, totalAmount: Number(inv.totalAmount),
+          dueDate: inv.dueDate, term: inv.term, academicYear: String(inv.academicYear), inAppOnly: true,
+        });
         try {
           await complianceService.syncInvoiceToETIMS(inv.id);
         } catch (err) {
@@ -3356,6 +3440,7 @@ await assertCanViewFeeRecord(req, invoice);
       return res.status(400).json({ success: false, message: `Reminder failed: ${errorDetail}`, data: results });
     }
 
+    void this.tellParent(learner.id, 'Fee Reminder', message);
     res.json({ success: true, data: results });
   }
 
@@ -3373,6 +3458,7 @@ await assertCanViewFeeRecord(req, invoice);
 
       for (const invoice of invoices) {
         const learner = invoice.learner;
+        void this.tellParent(learner.id, 'Fee Reminder', `Invoice ${invoice.invoiceNumber} has a balance of KES ${Number(invoice.balance).toLocaleString()}.`);
         const contactPhone = learner.primaryContactPhone || learner.guardianPhone;
 
         if (!contactPhone) {

@@ -46,6 +46,8 @@ export type RetireInactiveInvoicesResult = {
   archived: number;
   /** Invoices whose posted ledger entry was reversed. */
   reversed: number;
+  /** Invoices that had no ledger entry and were posted now (Dr AR / Cr Revenue). */
+  posted: number;
   /** Total amount left as inactive-student balance (the carry-forward). */
   retainedBalance: number;
   /** Invoices left untouched because they already carry payments. */
@@ -86,7 +88,7 @@ export async function retireInactiveLearnerInvoices(
   db: DbClient = prisma,
 ): Promise<RetireInactiveInvoicesResult> {
   const empty: RetireInactiveInvoicesResult = {
-    processed: 0, archived: 0, reversed: 0, retainedBalance: 0, skippedPaid: 0,
+    processed: 0, archived: 0, reversed: 0, posted: 0, retainedBalance: 0, skippedPaid: 0,
   };
   if (!learnerIds.length) return empty;
 
@@ -114,6 +116,7 @@ export async function retireInactiveLearnerInvoices(
 
   let archived = 0;
   let reversed = 0;
+  let posted = 0;
   let retainedBalance = 0;
   let skippedPaid = 0;
   const now = new Date();
@@ -141,8 +144,29 @@ export async function retireInactiveLearnerInvoices(
     // Reverse whatever the ledger still claims as receivable / revenue.
     // A ledger failure must not silently leave the books out of balance, so
     // it propagates and the caller's transaction rolls back.
+    //
+    // Opening-balance placeholders (invoiceNumber OB-*) were never posted by
+    // the importer, so there is nothing to reverse — but the carry-forward is
+    // still money the school is owed. Post it now (Dr 1100 AR / Cr 4000
+    // Tuition) so the balance is allocated in the ledger instead of floating
+    // as an unrecorded receivable. The invoice stays out of active reporting
+    // because it is archived and its learner is no longer ACTIVE.
     const reversal = await accountingService.reverseFeeInvoiceLedger(invoice.invoiceNumber, db);
     if (reversal) reversed += 1;
+
+    if (!reversal && carryForward > 0) {
+      await accountingService.postFeeInvoiceToLedger(
+        {
+          invoiceNumber: invoice.invoiceNumber,
+          totalAmount: carryForward,
+          sponsorAmount: 0,
+          transportBilled: 0,
+          invoiceDate: invoice.createdAt,
+        },
+        db,
+      );
+      posted += 1;
+    }
 
     // Collapse the invoice to the carry-forward only. The term charge is NOT
     // collectable from a learner who has left the active roll.
@@ -191,7 +215,7 @@ export async function retireInactiveLearnerInvoices(
     );
   }
 
-  return { processed: invoices.length, archived, reversed, retainedBalance, skippedPaid };
+  return { processed: invoices.length, archived, reversed, posted, retainedBalance, skippedPaid };
 }
 
 /**
