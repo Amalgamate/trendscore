@@ -6,26 +6,49 @@
 --
 -- Safety:
 --  * Only rows shaped like an old prefixed number are touched.
---  * The stripped value is only written when no other learner already holds
---    it, so the UNIQUE constraint can never be violated. A row that would
---    collide is left as-is for an admin to resolve.
+--  * When the stripped value is already taken by another learner (production
+--    has a plain "1000" alongside "ADM-2026-1000"), the colliding row is moved
+--    to the next free number above the highest issued instead of aborting —
+--    the UNIQUE constraint can never be violated.
 
-WITH candidates AS (
-  SELECT
-    "id",
-    "admissionNumber" AS old_value,
-    substring("admissionNumber" FROM '([0-9]+)$') AS new_value
-  FROM "learners"
-  WHERE "admissionNumber" ~ '^[A-Za-z]+-[0-9]{4}-[0-9]+$'
-    AND substring("admissionNumber" FROM '([0-9]+)$') IS NOT NULL
-)
-UPDATE "learners" AS l
-SET "admissionNumber" = c.new_value
-FROM candidates c
-WHERE l."id" = c."id"
-  AND c.new_value <> c.old_value
-  AND NOT EXISTS (
-    SELECT 1 FROM "learners" AS other
-    WHERE other."admissionNumber" = c.new_value
-      AND other."id" <> l."id"
-  );
+DO $$
+DECLARE
+  r        RECORD;
+  candidate TEXT;
+  probe    INTEGER;
+BEGIN
+  FOR r IN
+    SELECT "id",
+           "admissionNumber" AS old_value,
+           substring("admissionNumber" FROM '([0-9]+)$') AS new_value
+    FROM "learners"
+    WHERE "admissionNumber" ~ '^[A-Za-z]+-[0-9]{4}-[0-9]+$'
+      AND substring("admissionNumber" FROM '([0-9]+)$') IS NOT NULL
+    ORDER BY "id"
+  LOOP
+    candidate := r.new_value;
+
+    IF EXISTS (
+      SELECT 1 FROM "learners"
+      WHERE "admissionNumber" = candidate AND "id" <> r."id"
+    ) THEN
+      -- Collision: take the next free number after the highest numeric
+      -- admission number already in use.
+      SELECT COALESCE(MAX(CASE WHEN "admissionNumber" ~ '^[0-9]+$'
+                               THEN "admissionNumber"::bigint END), 0) + 1
+        INTO probe
+        FROM "learners";
+
+      LOOP
+        candidate := probe::text;
+        EXIT WHEN NOT EXISTS (
+          SELECT 1 FROM "learners"
+          WHERE "admissionNumber" = candidate AND "id" <> r."id"
+        );
+        probe := probe + 1;
+      END LOOP;
+    END IF;
+
+    UPDATE "learners" SET "admissionNumber" = candidate WHERE "id" = r."id";
+  END LOOP;
+END $$;
