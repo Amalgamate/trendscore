@@ -263,6 +263,8 @@ export class SchoolNotificationTriggerService {
     invoiceStatus: string;
     paymentMethod: string;
     schoolName?: string;
+    /** Set when the caller already sends its own SMS/WhatsApp. */
+    inAppOnly?: boolean;
   }): Promise<void> {
     try {
       const {
@@ -277,7 +279,7 @@ export class SchoolNotificationTriggerService {
       } = params;
 
       const parentUserId = await resolveParentUserId(learnerId);
-      const parentPhone = await resolveParentPhone(learnerId);
+      const parentPhone = params.inAppOnly ? null : await resolveParentPhone(learnerId);
       const learnerName = await resolveLearnerName(learnerId);
 
       const statusLabel = invoiceStatus === 'PAID'
@@ -349,12 +351,13 @@ export class SchoolNotificationTriggerService {
     dueDate?: Date | null;
     term?: string;
     academicYear?: string;
+    inAppOnly?: boolean;
   }): Promise<void> {
     try {
       const { learnerId, invoiceId, invoiceNumber, totalAmount, dueDate, term, academicYear } = params;
 
       const parentUserId = await resolveParentUserId(learnerId);
-      const parentPhone = await resolveParentPhone(learnerId);
+      const parentPhone = params.inAppOnly ? null : await resolveParentPhone(learnerId);
       const learnerName = await resolveLearnerName(learnerId);
 
       const dueStr = dueDate

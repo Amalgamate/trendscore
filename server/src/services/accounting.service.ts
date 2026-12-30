@@ -1202,7 +1202,7 @@ export class AccountingService {
      * This ensures the ledger stays balanced even when a payment is reversed
      * directly rather than through the refund approval flow.
      */
-    async postPaymentReversalToLedger(payment: any, method: string): Promise<void> {
+    async postPaymentReversalToLedger(payment: any, method: string, client: any = prisma): Promise<void> {
         const { amount, receiptNumber } = payment;
 
         const bankMethods = new Set(['BANK_TRANSFER', 'MPESA', 'CARD', 'CHEQUE']);
@@ -1210,9 +1210,14 @@ export class AccountingService {
         const assetCode = isBank ? '1210' : '1200';
         const journalCode = isBank ? 'BNK1' : 'CSH1';
 
-        let assetAccount = await this.getAccountByCode(assetCode);
-        let arAccount = await this.getAccountByCode('1100');
-        let journal = await this.getJournalByCode(journalCode);
+        let assetAccount = await this.getAccountByCode(assetCode, client);
+        let arAccount = await this.getAccountByCode('1100', client);
+        let journal = await this.getJournalByCode(journalCode, client);
+
+        // Inside a caller's transaction, fail so the whole reversal rolls back.
+        if (client !== prisma && (!assetAccount || !arAccount || !journal)) {
+            throw new Error('Accounting setup is missing; the payment was not reversed.');
+        }
 
         if (!assetAccount || !arAccount || !journal) {
             await this.ensureDefaultAccountingSetup();
@@ -1236,9 +1241,9 @@ export class AccountingService {
                 { accountId: arAccount.id, debit: Number(amount), label: `Payment reversal: ${receiptNumber}` },
                 { accountId: assetAccount.id, credit: Number(amount), label: `Reversal: ${receiptNumber}` },
             ],
-        });
+        }, client);
 
-        await this.postJournalEntry(entry.id);
+        await this.postJournalEntry(entry.id, client);
     }
 
     async postRefundToLedger(refund: any, originalMethod: string, client: any = prisma): Promise<void> {

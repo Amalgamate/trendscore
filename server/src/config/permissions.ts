@@ -196,13 +196,18 @@ export const PERMISSIONS = {
   APPROVE_REFUND: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
   APPROVE_FEE_ADJUSTMENT: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
 
-  // Who receives the "fee configuration approval needed" bell notification.
-  // Kept in step with APPROVE_FEE_ADJUSTMENT so the audience can never drift
-  // away from the people who are actually allowed to action the request — it
-  // did: the notification listed only ADMIN + HEAD_TEACHER while SUPER_ADMIN
-  // held the permission, so a SUPER_ADMIN submitted a scholarship and never
-  // saw their own approval prompt.
-  FEE_CONFIGURATION_APPROVERS: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
+  // Who receives the "fee configuration approval needed" notification AND who
+  // may approve it. By school policy the fee configuration (scholarship / fee
+  // setup) approver is the SCHOOL ADMIN (role ADMIN) and nobody else: not
+  // SUPER_ADMIN (which is often the submitter / system administrator) and not
+  // HEAD_TEACHER. Every consumer — the notification audience, the controller
+  // guard, the finance approval queue, the bell/reminder UI and the
+  // LearnerFeeConfigurator button — reads this one list so they cannot drift.
+  FEE_CONFIGURATION_APPROVERS: ['ADMIN'],
+
+  // Fee WAIVER approvals remain with school leadership; they are a separate
+  // permission so narrowing FEE_CONFIGURATION_APPROVERS never touches them.
+  APPROVE_FEE_WAIVER: ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'],
 
   // Mark-paid maker-checker: ACCOUNTANT can submit, only ADMIN/SUPER_ADMIN
   // can approve. This prevents creating receipts without money or oversight.

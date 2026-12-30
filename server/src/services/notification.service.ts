@@ -176,9 +176,18 @@ export class NotificationService {
   }
 
   /**
-   * Notify multiple users (e.g., all admins)
+   * Notify multiple users (e.g., all admins).
+   *
+   * `excludeUserIds` removes specific users from the audience regardless of
+   * their role — used by maker-checker flows so the person who submitted a
+   * request is never prompted to approve it themselves.
    */
-  static async notifyRoles(roles: string[], params: Omit<CreateNotificationParams, 'userId'>) {
+  static async notifyRoles(
+    roles: string[],
+    params: Omit<CreateNotificationParams, 'userId'>,
+    options: { excludeUserIds?: string[] } = {}
+  ) {
+    const excluded = new Set((options.excludeUserIds || []).filter(Boolean));
     const users = await prisma.user.findMany({
       where: {
         OR: [
@@ -186,7 +195,8 @@ export class NotificationService {
           { roles: { hasSome: roles as any } },
         ],
         status: 'ACTIVE',
-        archived: false
+        archived: false,
+        ...(excluded.size > 0 ? { id: { notIn: [...excluded] } } : {}),
       },
       select: { id: true }
     });
@@ -264,6 +274,29 @@ export class NotificationService {
    * user's browser/socket was offline. Fetching the bell becomes the safety net.
    */
   static async syncApprovalNotificationsForUser(userId: string) {
+    // Close tasks that are no longer waiting on this user (decided, expired or
+    // moved to another step), so they stop showing as pending.
+    const [open, unread] = await Promise.all([
+      prisma.approvalRequest.findMany({
+        where: { status: 'PENDING', resolvedApproverIds: { has: userId } },
+        select: { id: true },
+      }),
+      prisma.userNotification.findMany({
+        where: { userId, type: NotificationType.APPROVAL, isRead: false },
+        select: { id: true, metadata: true },
+      }),
+    ]);
+    const openIds = new Set(open.map((r) => r.id));
+    const stale = unread
+      .filter((n) => {
+        const meta = n.metadata as Record<string, any> | null;
+        return meta?.kind === 'APPROVAL_ENGINE' && meta.event === 'PENDING_APPROVAL' && !openIds.has(meta.requestId);
+      })
+      .map((n) => n.id);
+    if (stale.length) {
+      await prisma.userNotification.updateMany({ where: { id: { in: stale }, userId }, data: { isRead: true, readAt: new Date() } });
+    }
+
     const requests = await prisma.approvalRequest.findMany({
       where: {
         status: 'PENDING',
@@ -346,11 +379,26 @@ export class NotificationService {
   }
 
   /**
-   * Mark all unread notifications as read for a user.
+   * Mark all unread notifications as read for a user — EXCEPT live fee
+   * configuration approval tasks. Those are actionable work items: they must
+   * stay unread (bell + reminder + Approvals list) until the approver actually
+   * approves/rejects or marks them handled, so a "Mark all read" sweep can
+   * never silently dismiss a pending scholarship.
    */
   static async markAllAsRead(userId: string) {
-    return prisma.userNotification.updateMany({
+    const unread = await prisma.userNotification.findMany({
       where: { userId, isRead: false },
+      select: { id: true, metadata: true, type: true },
+    });
+    const keep = new Set<string>();
+    for (const n of unread) {
+      const meta = (n.metadata || {}) as Record<string, any>;
+      if (meta.kind === 'FEE_CONFIGURATION_APPROVAL') keep.add(n.id);
+    }
+    const ids = unread.filter((n) => !keep.has(n.id)).map((n) => n.id);
+    if (ids.length === 0) return { count: 0 };
+    return prisma.userNotification.updateMany({
+      where: { id: { in: ids }, userId, isRead: false },
       data: { isRead: true, readAt: new Date() }
     });
   }

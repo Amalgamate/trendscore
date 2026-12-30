@@ -271,6 +271,14 @@ router.delete(
 // ============================================
 
 router.post(
+  '/tests/:id/release-results',
+  authenticate,
+  requireRole(['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER']),
+  auditLog('RELEASE_SUMMATIVE_RESULTS'),
+  assessmentController.releaseSummativeResults
+);
+
+router.post(
   '/summative/results',
   authenticate,
   ResourceAccessControl.canAccessAssessment(),

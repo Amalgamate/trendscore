@@ -22,6 +22,8 @@ import { runExeatOverdueWorker } from './domains/boarding/exeat-overdue.worker';
 import { earlyWarningService } from './domains/presence/early-warning.service';
 import { resolveStudentUserIdsForLearners } from './services/student-account-link.service';
 import { feeReminderService } from './services/fee-reminder.service';
+import { runBirthdayNotifications } from './services/birthday-notification.service';
+import { sendDailyStaffAttendanceSummary } from './services/staff-attendance-summary.service';
 
 /**
  * Query all PUBLISHED assignments whose dueDate falls on tomorrow (in UTC),
@@ -200,6 +202,20 @@ async function startCronWorker() {
             logger.info('[CRON] Sending weekly duty summary reminders');
             DutyRosterService.sendWeeklySummaries().catch(err => {
                 logger.error('[CRON] Duty weekly summary error:', err);
+            });
+        });
+
+        // Staff attendance summary at 17:00 EAT (14:00 UTC).
+        cron.schedule('0 14 * * *', () => {
+            sendDailyStaffAttendanceSummary().catch(err => {
+                logger.error('[CRON] Staff attendance summary error:', err);
+            });
+        }, { timezone: 'UTC' });
+
+        // ── Birthdays: daily at 07:00 EAT (04:00 UTC) ──
+        cron.schedule('0 4 * * *', () => {
+            runBirthdayNotifications().catch(err => {
+                logger.error('[CRON] Birthday notification error:', err);
             });
         });
 

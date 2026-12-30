@@ -92,10 +92,11 @@ export async function generateReport(
       where: { id: templateId },
       select: { id: true, key: true, version: true },
     });
-  } catch (error: any) {
+    } catch (error: any) {
     const code = error?.code;
-    const message = String(error?.message || '');
-    if (code === 'P2021' || code === 'P2022' || message.includes('report_templates') || message.includes('template')) {
+    // Only a missing table or column counts as "not set up yet". Matching on
+    // message text would hide real database errors.
+    if (code === 'P2021' || code === 'P2022') {
       return { engine, data, templateId: null, templateKey: null, templateVersion: null };
     }
     throw error;

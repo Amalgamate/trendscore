@@ -163,7 +163,7 @@ export class ParentWhatsAppAssistantService {
           learnerId: { in: learnerIds },
           archived: false,
           learner: { is: { archived: false } },
-          test: { published: true, status: 'PUBLISHED', active: true, archived: false },
+          test: { resultsReleasedAt: { not: null }, active: true, archived: false },
         },
         select: {
           marksObtained: true,

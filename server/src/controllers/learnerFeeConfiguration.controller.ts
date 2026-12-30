@@ -6,8 +6,27 @@ import { calculateLearnerInvoice } from '../services/learnerFeeConfiguration.ser
 import { accountingService } from '../services/accounting.service';
 import { NotificationService, NotificationType } from '../services/notification.service';
 import { PERMISSIONS } from '../config/permissions';
+import { getCanonicalRoles } from '../utils/roleNormalizer';
 
 export class LearnerFeeConfigurationController {
+  /**
+   * School policy: the fee configuration (scholarship / fee setup) approver is
+   * the SCHOOL ADMIN (role ADMIN) only. SUPER_ADMIN is often the submitter and
+   * HEAD_TEACHER is not part of the money chain. The guard runs in the
+   * controller as well as the route so the finance-approval façade — which
+   * calls approve() directly — and any future caller cannot bypass it.
+   */
+  private isApprover(user: { role?: unknown; roles?: unknown[] } | undefined | null): boolean {
+    const allowed = new Set<string>(PERMISSIONS.FEE_CONFIGURATION_APPROVERS);
+    return getCanonicalRoles(user).some((role) => allowed.has(role));
+  }
+
+  private assertApprover(user: { role?: unknown; roles?: unknown[] } | undefined | null) {
+    if (!this.isApprover(user)) {
+      throw new ApiError(403, 'Only the school administrator can approve or reject fee configurations.');
+    }
+  }
+
   private periodRank(term: any, academicYear: number) {
     const termIndex: Record<string, number> = { TERM_1: 1, TERM_2: 2, TERM_3: 3 };
     return Number(academicYear) * 3 + (termIndex[String(term)] || 0);
@@ -157,34 +176,105 @@ export class LearnerFeeConfigurationController {
     // click handler and the NotificationCenter router.
     const deepLink = `/app/learner-profile?learnerId=${configuration.learnerId}&tab=financials`;
 
-    // Audience == the roles that hold APPROVE_FEE_ADJUSTMENT. This used to be a
-    // hard-coded ['ADMIN','HEAD_TEACHER'] which omitted SUPER_ADMIN, so the most
-    // senior account in the school — and the one most likely to be the person
-    // granting a scholarship — received nothing and saw no approval prompt.
+    // Audience == the roles allowed to approve fee configurations. By policy
+    // that is the SCHOOL ADMIN (role ADMIN) only — no SUPER_ADMIN, no
+    // HEAD_TEACHER. Single source of truth: PERMISSIONS.FEE_CONFIGURATION_APPROVERS.
     const approverRoles = [...PERMISSIONS.FEE_CONFIGURATION_APPROVERS];
 
+    // Never prompt the person who submitted the request: maker-checker means
+    // they cannot approve it, so a banner/popup for them is pure noise (and
+    // was the exact complaint when the system administrator submitted the
+    // scholarship and got told it was "waiting on another approver").
+    const excludeUserIds = configuration.createdById ? [configuration.createdById] : [];
+
+    // One live approval task per configuration per recipient: if the
+    // notification record already exists (same kind + configurationId), do not
+    // stack a duplicate — it would multiply the bell, the banner and the chime.
+    let alreadyNotified = false;
     try {
-      await NotificationService.notifyRoles(approverRoles, {
-        title: 'Fee configuration approval needed',
-        message: `${learnerName} has a fee configuration waiting for approval.`,
-        type: NotificationType.WARNING,
-        link: deepLink,
-        showAsPopup: true,
-        metadata: {
-          kind: 'FEE_CONFIGURATION_APPROVAL',
-          configurationId: configuration.id,
-          learnerId: configuration.learnerId,
-          learnerName,
-          admissionNumber: learner.admissionNumber || null,
-          grade: learner.grade || null,
-          submittedAt: configuration.createdAt,
-          // Maker-checker is enforced in approve(), so tell the reader up front
-          // that they will be refused rather than letting them click and fail.
-          submittedById: configuration.createdById || null,
+      const candidates = await prisma.userNotification.findMany({
+        where: {
+          isRead: false,
+          type: NotificationType.APPROVAL,
         },
+        select: { id: true, metadata: true, userId: true },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
       });
+      const recipients = candidates.filter((n) => {
+        const meta = (n.metadata || {}) as Record<string, any>;
+        return meta.kind === 'FEE_CONFIGURATION_APPROVAL' && meta.configurationId === configuration.id;
+      });
+      if (recipients.length > 0) alreadyNotified = true;
+    } catch {
+      alreadyNotified = false;
+    }
+    if (alreadyNotified) return;
+
+    try {
+      await NotificationService.notifyRoles(
+        approverRoles,
+        {
+          title: 'Fee configuration approval needed',
+          message: `${learnerName} has a fee configuration waiting for approval.`,
+          // APPROVAL (not WARNING) so it lands in the bell's "Approvals & Alerts"
+          // block AND in the Notification Center's "Approvals" filter tab.
+          type: NotificationType.APPROVAL,
+          link: deepLink,
+          showAsPopup: true,
+          metadata: {
+            kind: 'FEE_CONFIGURATION_APPROVAL',
+            configurationId: configuration.id,
+            learnerId: configuration.learnerId,
+            learnerName,
+            admissionNumber: learner.admissionNumber || null,
+            grade: learner.grade || null,
+            submittedAt: configuration.createdAt,
+            // Maker-checker is enforced in approve(), so tell the reader up front
+            // that they will be refused rather than letting them click and fail.
+            submittedById: configuration.createdById || null,
+            // Amount shows up on the notification so the approver can gauge the ask.
+            scholarshipType: String((configuration as any).scholarshipType || 'NONE').toUpperCase(),
+            scholarshipAmount: (configuration as any).scholarshipAmount ?? null,
+            period: `${(configuration as any).startTerm || ''} ${(configuration as any).startAcademicYear || ''}`.trim() || null,
+          },
+        },
+        { excludeUserIds },
+      );
     } catch (error) {
       console.error('[LearnerFeeConfiguration] Failed to send approval notification:', error);
+    }
+  }
+
+  /**
+   * Close the live approval task for a configuration once it has been actioned
+   * (approved, rejected or revoked). Normally the approver's row is already
+   * read when they act, but rows for other recipients (e.g. a second ADMIN
+   * account, or a notification that was never opened) must not linger as
+   * "waiting" banners after the decision is final.
+   */
+  private async resolveApprovalNotifications(configurationId: string) {
+    try {
+      const candidates = await prisma.userNotification.findMany({
+        where: { isRead: false, type: NotificationType.APPROVAL },
+        select: { id: true, metadata: true },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      });
+      const stale = candidates
+        .filter((n) => {
+          const meta = (n.metadata || {}) as Record<string, any>;
+          return meta.kind === 'FEE_CONFIGURATION_APPROVAL' && meta.configurationId === configurationId;
+        })
+        .map((n) => n.id);
+      if (stale.length > 0) {
+        await prisma.userNotification.updateMany({
+          where: { id: { in: stale }, isRead: false },
+          data: { isRead: true, readAt: new Date() },
+        });
+      }
+    } catch (error) {
+      console.warn('[FeeConfiguration] Could not resolve approval notifications:', error);
     }
   }
 
@@ -285,6 +375,7 @@ export class LearnerFeeConfigurationController {
   }
 
   async approve(req: AuthRequest, res: Response) {
+    this.assertApprover(req.user);
     const userId = req.user!.userId;
     const { data, revisedInvoices } = await prisma.$transaction(async (tx) => {
       const configuration = await tx.learnerFeeConfiguration.findUnique({ where: { id: req.params.id } });
@@ -336,6 +427,7 @@ export class LearnerFeeConfigurationController {
       );
       return { data, revisedInvoices };
     }, { isolationLevel: 'Serializable' });
+    await this.resolveApprovalNotifications(data.id);
     await this.notifyConfigurationSubmitter(data, 'approved');
     res.json({ success: true, data, revisedInvoices, message: 'Fee configuration approved' });
   }
@@ -374,6 +466,7 @@ export class LearnerFeeConfigurationController {
       );
       return { data, revisedInvoices };
     }, { isolationLevel: 'Serializable' });
+    await this.resolveApprovalNotifications(data.id);
     await this.notifyConfigurationSubmitter(data, 'revoked');
     res.json({ success: true, data, revisedInvoices, message: `Fee configuration revoked. ${revisedInvoices} future unpaid invoice(s) were recalculated; current and past invoice snapshots were preserved.` });
   }
@@ -390,6 +483,7 @@ export class LearnerFeeConfigurationController {
       );
     }
     await prisma.learnerFeeConfiguration.delete({ where: { id: req.params.id } });
+    await this.resolveApprovalNotifications(configuration.id);
     res.json({ success: true, message: 'Fee configuration deleted' });
   }
 

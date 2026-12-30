@@ -19,6 +19,7 @@ import {
 } from '../utils/cbe-grading.util';
 
 import logger from '../utils/logger';
+import { SchoolNotificationTriggerService } from '../services/school-notification-trigger.service';
 import { PathwayService } from '../services/pathway.service';
 import { assertLearnerRecordAccess, getTeacherLearnerScope } from '../services/learner-record-access.service';
 
@@ -2024,13 +2025,13 @@ export const getSummativeByLearner = async (req: AuthRequest, res: Response) => 
       learnerId,
       ...(isFamilyPortalUser ? {
         archived: false,
-        test: { published: true, active: true, archived: false },
+        test: { resultsReleasedAt: { not: null }, active: true, archived: false },
       } : {}),
     };
 
     if (term || academicYear) {
       whereClause.test = {
-        ...(isFamilyPortalUser ? { published: true, active: true, archived: false } : {}),
+        ...(isFamilyPortalUser ? { resultsReleasedAt: { not: null }, active: true, archived: false } : {}),
         ...(term ? { term } : {}),
         ...(academicYear ? { academicYear: parseInt(academicYear as string) } : {}),
       };
@@ -3029,4 +3030,30 @@ export const uploadResultSnapshot = async (req: AuthRequest, res: Response) => {
     logger.error('Error saving paper snapshot:', error);
     throw new ApiError(500, 'Failed to save snapshot: ' + error.message);
   }
+};
+
+/** Explicitly release a completed assessment to families. */
+export const releaseSummativeResults = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.status(401).json({ success: false, message: 'Sign in required' });
+  const testId = req.params.id;
+  const test = await prisma.summativeTest.findUnique({
+    where: { id: testId },
+    include: { results: { where: { archived: false }, select: { learnerId: true } } },
+  });
+  if (!test || test.archived || !test.active) return res.status(404).json({ success: false, message: 'Assessment not found' });
+  if (!test.results.length) return res.status(400).json({ success: false, message: 'Save marks before releasing results' });
+  const changed = await prisma.summativeTest.updateMany({
+    where: { id: testId, resultsReleasedAt: null },
+    data: { resultsReleasedAt: new Date(), resultsReleasedBy: userId, locked: true, lockedAt: new Date(), lockedBy: userId },
+  });
+  if (changed.count) {
+    await redisCacheService.deleteByPrefix('tests:');
+    await SchoolNotificationTriggerService.onExamResultsPublished({
+      learnerIds: [...new Set(test.results.map(result => result.learnerId))],
+      examName: test.title,
+      term: test.term,
+    });
+  }
+  return res.json({ success: true, alreadyReleased: !changed.count });
 };

@@ -27,6 +27,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { PRODUCT_STORAGE_PREFIX } from '../config/productIdentity';
 
 import logger from '../utils/logger';
+import { SchoolNotificationTriggerService } from '../services/school-notification-trigger.service';
 const SKIP_PARENT_PORTAL_NOTIFICATIONS = process.env.SKIP_PARENT_PORTAL_NOTIFICATIONS === 'true' || process.env.NODE_ENV === 'test';
 const SECONDARY_GRADE_CODES = ['GRADE10', 'GRADE11', 'GRADE12', 'GRADE_10', 'GRADE_11', 'GRADE_12', 'FORM_1', 'FORM_2', 'FORM_3'] as const;
 const SCHOLARSHIP_AUTHORITY_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER', 'ACCOUNTANT'] as const;
@@ -115,6 +116,7 @@ export class LearnerController {
       grade,
       stream,
       status,
+      gender,
       search,
       page = 1,
       limit = 50,
@@ -130,6 +132,9 @@ export class LearnerController {
 
     let whereClause: any = { archived: false, institutionType };
     whereClause = applyInstitutionGradeScope(institutionType, whereClause);
+    if (gender && Object.values(Gender).includes(String(gender).toUpperCase() as Gender)) {
+      whereClause.gender = String(gender).toUpperCase() as Gender;
+    }
     if (currentUserRole === 'PARENT') {
       whereClause.id = { in: await parentAccessService.getAccessibleLearnerIds(currentUserId) };
     }
@@ -202,7 +207,9 @@ export class LearnerController {
     // `status: ACTIVE` filter must NOT reject learners who have since been
     // promoted out of the grade (they are still ACTIVE, just in the next grade).
     if (status && !hasHistoricalResults) {
-      whereClause.status = String(status).toUpperCase() as LearnerStatus;
+      whereClause.status = String(status).toUpperCase() === 'INACTIVE'
+        ? { not: LearnerStatus.ACTIVE }
+        : String(status).toUpperCase() as LearnerStatus;
     }
     if (search) {
       whereClause.OR = [
@@ -951,6 +958,16 @@ export class LearnerController {
       } else {
         invoiceMessage = ' (Automatic invoice disabled).';
       }
+
+      // Admission is now saved. Send a bell alert without duplicating the
+      // separate account-credential SMS delivery.
+      void SchoolNotificationTriggerService.onLearnerAdmitted({
+        learnerId: learner.id,
+        learnerName: [learner.firstName, learner.lastName].filter(Boolean).join(' '),
+        grade: String(learner.grade),
+        parentUserId: learner.parentId,
+        admissionNumber,
+      });
 
       res.status(201).json({
         success: true,

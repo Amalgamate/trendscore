@@ -298,9 +298,12 @@ router.patch(
   asyncHandler(learnerFeeConfigurationController.update.bind(learnerFeeConfigurationController))
 );
 
+// Fee CONFIGURATION (scholarship / fee setup) approvals are reserved for the
+// school administrator (role ADMIN) only — see PERMISSIONS.FEE_CONFIGURATION_APPROVERS.
+// The controller re-checks, so the finance-approval façade cannot bypass it.
 router.patch(
   '/configurations/:id/approve',
-  requirePermission('APPROVE_FEE_ADJUSTMENT'),
+  requirePermission('FEE_CONFIGURATION_APPROVERS'),
   auditLog('APPROVE_LEARNER_FEE_CONFIGURATION'),
   asyncHandler(learnerFeeConfigurationController.approve.bind(learnerFeeConfigurationController))
 );
@@ -715,7 +718,7 @@ router.get(
 
 router.patch(
   '/waivers/:id/approve',
-  requirePermission('APPROVE_FEE_ADJUSTMENT'),
+  requirePermission('APPROVE_FEE_WAIVER'),
   rateLimit({ windowMs: 60_000, maxRequests: 20 }),
   auditLog('APPROVE_FEE_WAIVER'),
   asyncHandler(feeWaiverController.approveWaiver.bind(feeWaiverController))
@@ -723,7 +726,7 @@ router.patch(
 
 router.patch(
   '/waivers/:id/reject',
-  requirePermission('APPROVE_FEE_ADJUSTMENT'),
+  requirePermission('APPROVE_FEE_WAIVER'),
   rateLimit({ windowMs: 60_000, maxRequests: 20 }),
   validate(rejectWaiverSchema),
   auditLog('REJECT_FEE_WAIVER'),
