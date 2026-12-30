@@ -14,13 +14,17 @@ const DocumentCenter = ({ initialCategory = 'all' }) => {
         documents,
         loading,
         uploadProgress,
+        categories,
+        pagination,
+        fetchCategories,
         fetchDocuments,
         uploadDocument,
         deleteDocument
     } = useDocuments();
 
     const { showSuccess, showError } = useNotifications();
-    const [activeCategory, setActiveCategory] = useState('all');
+    const [activeCategory, setActiveCategory] = useState(initialCategory);
+    const [page, setPage] = useState(1);
     const [searchQuery, setSearchQuery] = useState('');
     const [viewMode, setViewMode] = useState('grid');
     const [showConfirmDialog, setShowConfirmDialog] = useState(false);
@@ -28,25 +32,25 @@ const DocumentCenter = ({ initialCategory = 'all' }) => {
     const fileInputRef = useRef(null);
 
     const listQueryParams = useMemo(() => {
-        const p = {};
+        const p = { page, limit: 20 };
         if (activeCategory !== 'all') p.category = activeCategory;
         if (searchQuery) p.search = searchQuery;
         return p;
-    }, [activeCategory, searchQuery]);
+    }, [activeCategory, searchQuery, page]);
 
     useEffect(() => {
         fetchDocuments(listQueryParams);
     }, [fetchDocuments, listQueryParams]);
 
-    useEffect(() => {
-        if (initialCategory) setActiveCategory(initialCategory);
-    }, [initialCategory]);
+    useEffect(() => { fetchCategories(); }, [fetchCategories]);
+    useEffect(() => { setActiveCategory(initialCategory || 'all'); setPage(1); }, [initialCategory]);
 
     const [isDragging, setIsDragging] = useState(false);
+    const [audience, setAudience] = useState('general');
 
     const handleFileUpload = async (file) => {
         if (!file) return;
-        const category = activeCategory === 'all' ? 'general' : activeCategory;
+        const category = audience !== 'general' ? audience : activeCategory === 'all' ? 'general' : activeCategory;
         const formData = new FormData();
         formData.append('file', file);
         formData.append('category', category);
@@ -149,10 +153,27 @@ const DocumentCenter = ({ initialCategory = 'all' }) => {
                                 type="text"
                                 placeholder="Search by name or type..."
                                 value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
+                                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                                 className="w-full pl-10 pr-4 py-2 bg-gray-50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-brand-teal/20 transition text-sm font-medium"
                             />
                         </div>
+
+                        <label className="flex items-center gap-2 text-sm text-gray-600">
+                            Category
+                            <select value={activeCategory} onChange={e => { setActiveCategory(e.target.value); setPage(1); }} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5">
+                                <option value="all">All categories</option>
+                                {Array.from(new Set([...(categories || []).map(c => c.category || c), ...(initialCategory && initialCategory !== 'all' ? [initialCategory] : [])])).filter(Boolean).map(category => <option key={category} value={category}>{String(category).replace(/[-_]/g, ' ')}</option>)}
+                            </select>
+                        </label>
+
+                        <label className="flex items-center gap-2 text-sm text-gray-600">
+                            New uploads visible to
+                            <select value={audience} onChange={(e) => setAudience(e.target.value)} className="border border-gray-200 rounded-lg px-2 py-1.5">
+                                <option value="general">Leadership and me</option>
+                                <option value="staff-notice">All staff</option>
+                                <option value="circular">Everyone, including parents</option>
+                            </select>
+                        </label>
 
                         <div className="flex bg-gray-100 p-1 rounded-lg shrink-0">
                             <button
@@ -188,6 +209,12 @@ const DocumentCenter = ({ initialCategory = 'all' }) => {
                             </div>
                         </div>
                     )}
+
+                    {pagination.pages > 1 && <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2 text-sm text-gray-600">
+                        <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)}>Previous</button>
+                        <span>Page {page} of {pagination.pages} · {pagination.total} documents</span>
+                        <button type="button" disabled={page >= pagination.pages || loading} onClick={() => setPage(p => p + 1)}>Next</button>
+                    </div>}
 
                     {/* Files Display */}
                     <div className="flex-1 overflow-y-auto p-6 scroll-smooth">

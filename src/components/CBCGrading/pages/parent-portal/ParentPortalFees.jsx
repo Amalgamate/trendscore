@@ -5,12 +5,13 @@
  * shared family credit for later application.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CheckCircle2, Receipt, ChevronDown, ChevronRight,
   Users, Wallet,
 } from 'lucide-react';
 import { dashboardAPI, feeAPI } from '../../../../services/api';
+import { invoicePeriod, invoicesForPeriod } from '../../../../utils/parentFeePeriods';
 import { financeAPI } from '../../../../services/api/finance.api';
 import { Skeleton } from '../../../ui';
 import MpesaPaymentModal from '../../shared/MpesaPaymentModal';
@@ -272,7 +273,7 @@ function ChildInvoiceList({ child, invoices, loading, error, creditBalance, fami
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-const ParentPortalFees = ({ user }) => {
+const ParentPortalFees = ({ user, initialChildId, initialYear, initialTerm }) => {
   const [children, setChildren] = useState([]);
   const [creditBalances, setCreditBalances] = useState({ familyBalance: 0, learnerBalances: [] });
   const [loading, setLoading]   = useState(true);
@@ -281,6 +282,8 @@ const ParentPortalFees = ({ user }) => {
   const [creditError, setCreditError] = useState('');
   const [applyingCredit, setApplyingCredit] = useState('');
   const [selectedChildId, setSelectedChildId] = useState('');
+  const initialChildApplied = useRef(false);
+  const [period, setPeriod] = useState(() => initialYear && initialTerm ? [initialYear, initialTerm].join(' · ') : 'all');
   const [invoices, setInvoices] = useState([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [invoicesError, setInvoicesError] = useState('');
@@ -335,10 +338,24 @@ const ParentPortalFees = ({ user }) => {
     }
   }, []);
 
+  useEffect(() => {
+    if (!initialChildApplied.current && initialChildId && children.some(child => String(child.id) === String(initialChildId))) {
+      initialChildApplied.current = true;
+      setSelectedChildId(String(initialChildId));
+    }
+  }, [initialChildId, children]);
+
+  useEffect(() => {
+    if (selectedChildId) loadInvoices(selectedChildId);
+  }, [selectedChildId, loadInvoices]);
+
+  const periods = Array.from(new Set([...invoices.map(invoicePeriod), ...(initialYear && initialTerm ? [[initialYear, initialTerm].join(' · ')] : [])].filter(Boolean)));
+  const visibleInvoices = invoicesForPeriod(invoices, period);
+
   const chooseChild = (childId) => {
     setSelectedChildId(childId);
     setHistoryOpen(false);
-    loadInvoices(childId);
+    setPeriod('all');
   };
 
   const startPayment = (invoice) => {
@@ -422,9 +439,16 @@ const ParentPortalFees = ({ user }) => {
           </div>
         </section>}
 
+        {!loading && selectedChild && periods.length > 0 && <label className="flex items-center gap-2 text-sm text-slate-700">
+          Invoice period
+          <select value={period} onChange={e => setPeriod(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2">
+            <option value="all">All periods</option>
+            {periods.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>}
         {!loading && selectedChild && <ChildInvoiceList
           child={selectedChild}
-          invoices={invoices}
+          invoices={visibleInvoices}
           loading={invoicesLoading}
           error={invoicesError}
           creditBalance={Number(creditBalances.learnerBalances?.find((row) => row.learnerId === selectedChild.id)?.balance || 0)}

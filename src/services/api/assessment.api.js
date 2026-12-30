@@ -20,6 +20,7 @@ const buildQuery = (params = {}) => {
 };
 
 export const assessmentAPI = {
+  releaseResults: async (testId) => fetchWithAuth(`/assessments/tests/${testId}/release-results`, { method: 'POST' }),
   createFormative: async (assessmentData) =>
     fetchWithAuth('/assessments/formative', { method: 'POST', body: JSON.stringify(assessmentData) }),
   recordFormativeBulk: async (bulkData) =>

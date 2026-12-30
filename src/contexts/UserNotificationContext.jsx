@@ -45,6 +45,8 @@ import { io } from 'socket.io-client';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import { getAuthItem } from '../utils/authStorage';
+import { withSafeLink } from '../utils/notificationTargets';
+import ActionAlerts from '../components/CBCGrading/layout/ActionAlerts';
 
 const UserNotificationContext = createContext(null);
 
@@ -172,12 +174,19 @@ export const UserNotificationProvider = ({ children }) => {
       const resp = await api.userNotifications.getAll();
       if (resp.success && Array.isArray(resp.data)) {
         notificationIdsRef.current = new Set(resp.data.map((n) => n.id).filter(Boolean));
-        setNotifications(resp.data);
+        setNotifications(resp.data.map((n) => withSafeLink(n, user?.role)));
       }
     } catch (err) {
       console.error('[Notifications] fetch failed:', err);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.role]);
+
+  // Refresh every minute so approvals decided elsewhere leave the screen.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const timer = setInterval(fetchNotifications, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, fetchNotifications]);
 
   // ── Socket + initial fetch ────────────────────────────────────────────────
   useEffect(() => {
@@ -198,7 +207,7 @@ export const UserNotificationProvider = ({ children }) => {
       if (!notification?.id || notificationIdsRef.current.has(notification.id)) return;
       notificationIdsRef.current.add(notification.id);
       setNotifications((prev) => {
-        return [{ ...notification, isRead: false }, ...prev];
+        return [{ ...withSafeLink(notification, user?.role), isRead: false }, ...prev];
       });
       setLastBuzzAt(Date.now());
       setLastBuzzType(notification.type || '');
@@ -299,14 +308,24 @@ export const UserNotificationProvider = ({ children }) => {
   );
 
   // ── Mark all as read ──────────────────────────────────────────────────────
+  // Mirrors the server: live fee-configuration approval tasks are actionable
+  // work items and are NOT swept by "Mark all read" — otherwise a mis-click
+  // would dismiss a pending scholarship from the bell and the reminder.
   const markAllAsRead = useCallback(async () => {
     const now = new Date().toISOString();
     let snapshot = [];
     setNotifications((prev) => {
       snapshot = prev;
-      return prev.map((n) =>
-        n.isRead ? n : { ...n, isRead: true, readAt: now }
-      );
+      return prev.map((n) => {
+        if (n.isRead) return n;
+        let meta = n.metadata;
+        if (typeof meta === 'string') {
+          try { meta = JSON.parse(meta); } catch { meta = {}; }
+        }
+        const isLiveFeeApproval = meta && meta.kind === 'FEE_CONFIGURATION_APPROVAL';
+        if (isLiveFeeApproval) return n;
+        return { ...n, isRead: true, readAt: now };
+      });
     });
     try {
       await api.userNotifications.markAllAsRead();
@@ -343,6 +362,7 @@ export const UserNotificationProvider = ({ children }) => {
   return (
     <UserNotificationContext.Provider value={value}>
       {children}
+      <ActionAlerts notifications={notifications} role={user?.role} />
       <audio
         ref={audioRef}
         src="https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3"

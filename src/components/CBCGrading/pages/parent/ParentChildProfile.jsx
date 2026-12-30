@@ -68,8 +68,8 @@ function AttendanceDonut({ rate = 0, size = 80 }) {
 
 // ─── Results Tab — uses shared hook + components from results/ResultsShared ────
 
-function ResultsTab({ child }) {
-  return <ParentReportCards learner={child} />;
+function ResultsTab({ child, initialYear }) {
+  return <ParentReportCards learner={child} initialYear={initialYear} />;
 }
 
 // ─── Attendance Tab ───────────────────────────────────────────────────────────
@@ -446,8 +446,7 @@ const TABS = [
   { id: 'diary',       label: 'Diary',       icon: BookOpen,       color: 'bg-blue-700' },
   { id: 'fees',        label: 'Fees',        icon: Wallet,         color: 'bg-emerald-700' },
   { id: 'attendance',  label: 'Attendance',  icon: CalendarDays,   color: 'bg-violet-700' },
-  // I will come back to that later.
-  // { id: 'results',     label: 'Results',    icon: GraduationCap,  color: 'bg-amber-600' }
+  { id: 'results', label: 'Results', icon: GraduationCap, color: 'bg-amber-600' },
   { id: 'more',        label: 'More',        icon: ClipboardList,  color: 'bg-slate-700' },
 ];
 
@@ -481,7 +480,7 @@ function MoreTab({ onNavigate, activeSlugs }) {
   );
 }
 
-export default function ParentChildProfile({ child, siblings = [], onSelectChild, onNavigate, onBack, initialTab = 'diary' }) {
+export default function ParentChildProfile({ child, siblings = [], onSelectChild, onNavigate, onBack, initialTab = 'diary', initialYear }) {
   const { activeSlugs } = useModuleAccess();
   const showFees = hasPageAccess({ enabledApps: activeSlugs }, 'parent-portal-fees');
   const visibleTabs = showFees ? TABS : TABS.filter((item) => item.id !== 'fees');
@@ -566,9 +565,7 @@ export default function ParentChildProfile({ child, siblings = [], onSelectChild
             <ParentChildDiaryWork child={child} />
           </section>
         </div>}
-        {/* I will come back to that later.
-        {tab === 'results'    && <ResultsTab    child={child} />}
-        */}
+        {tab === 'results' && <ResultsTab child={child} initialYear={initialYear} />}
         {tab === 'attendance' && <AttendanceTab learnerId={child.id} />}
         {showFees && tab === 'fees' && <FeesTab learnerId={child.id} />}
         {tab === 'more' && <MoreTab onNavigate={onNavigate} activeSlugs={activeSlugs} />}

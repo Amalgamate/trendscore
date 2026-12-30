@@ -21,7 +21,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileText, Loader2, Printer, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { reportAPI } from '../../../../services/api';
-import { captureSingleReport, printWindow } from '../../../../utils/simplePdfGenerator';
+import { captureBulkReports, printWindow } from '../../../../utils/simplePdfGenerator';
 import { resolveReportTemplateComponent } from '../../templates/reportTemplates/registry';
 import { buildReportTemplateProps } from '../../templates/reportTemplates/buildReportTemplateProps';
 import {
@@ -521,8 +521,8 @@ function ReportCardDownload({ learner, year }) {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-export default function ParentReportCards({ learner }) {
-  const [year, setYear] = useState(String(new Date().getFullYear()));
+export default function ParentReportCards({ learner, initialYear }) {
+  const [year, setYear] = useState(String(initialYear || new Date().getFullYear()));
   const { loading, error, data, summary } = useLearnerResults(learner.id, year);
   const { insights, hasInsights } = useAcademicInsights(data, summary);
 
@@ -550,7 +550,7 @@ export default function ParentReportCards({ learner }) {
     const firstName = (learner.firstName || learner.name || 'Learner').split(' ')[0];
     const filename  = `ReportCard_${firstName}_${termLabel(term)}_${year}.pdf`;
     await waitForElement(`parent-termly-report-${year}-${term}`);
-    await captureSingleReport(`parent-termly-report-${year}-${term}`, filename);
+    await captureBulkReports(`parent-termly-report-${year}-${term}`, filename);
   }, [learner, year]);
 
   const handleDownload = useCallback(async () => {
@@ -718,7 +718,7 @@ export default function ParentReportCards({ learner }) {
               the same official letterhead as a staff-downloaded one, instead
               of rendering with no branding at all. */}
           {(() => {
-            const TermlyReportTemplateComponent = resolveReportTemplateComponent(termReport.data?.templateKey);
+            const TermlyReportTemplateComponent = resolveReportTemplateComponent(termReport.data?.templateKey, termReport.data?.templateVersion);
             const props = buildReportTemplateProps(termReport.data, { user: getCurrentUser() });
             return (
               <TermlyReportTemplateComponent

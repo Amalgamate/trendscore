@@ -109,9 +109,9 @@ const CurriculumHeadDashboard = ({ learners = [], teachers = [], user, onNavigat
           description="Curriculum delivery and assessment readiness at a glance."
           items={[
             { label: 'Learners', value: stats.totalLearners, subvalue: 'active learners', icon: <GraduationCap size={26} />, tone: 'indigo', onClick: () => onNavigate('learners-list') },
-            { label: 'Teachers', value: stats.totalTeachers, subvalue: 'curriculum delivery staff', icon: <Users size={26} />, tone: 'purple', onClick: () => onNavigate('teachers-list') },
-            { label: 'Assessment Rate', value: `${assessmentRate}%`, subvalue: stats.currentTestSeries, icon: <CheckCircle size={26} />, tone: 'emerald', onClick: () => onNavigate('assess-summary-report') },
-            { label: 'Pending Learners', value: stats.totalMissedExams, subvalue: 'unassessed', icon: <AlertTriangle size={26} />, tone: stats.totalMissedExams > 0 ? 'orange' : 'teal', onClick: () => onNavigate('assess-summary-report') },
+            { label: 'Teachers', value: stats.totalTeachers, subvalue: 'curriculum delivery staff', icon: <Users size={26} />, tone: 'purple', onClick: () => onNavigate('teachers-list', { dashboardPreview: 'teachers' }) },
+            { label: 'Assessment Rate', value: `${assessmentRate}%`, subvalue: stats.currentTestSeries, icon: <CheckCircle size={26} />, tone: 'emerald', onClick: () => onNavigate('assess-summary-report', { dashboardPreview: 'coverage' }) },
+            { label: 'Pending Learners', value: stats.totalMissedExams, subvalue: 'unassessed', icon: <AlertTriangle size={26} />, tone: stats.totalMissedExams > 0 ? 'orange' : 'teal', onClick: () => onNavigate('assess-summary-report', { dashboardPreview: 'unassessed' }) },
           ]}
         />
       </DashboardSection>

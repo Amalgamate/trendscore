@@ -30,6 +30,11 @@ import {
   Clock,
 } from 'lucide-react';
 import { approvalAPI } from '../../../../services/api/approval.api';
+import { PERMISSIONS } from '../../../../config/permissions';
+
+// Mirrors server PERMISSIONS.FEE_CONFIGURATION_APPROVERS: only the school
+// admin (role ADMIN) may act on scholarship / fee configuration rows.
+const scholarshipApproverRoles = PERMISSIONS.FEE_CONFIGURATION_APPROVERS || ['ADMIN'];
 
 // ── Kind metadata ─────────────────────────────────────────────────────────────
 
@@ -86,7 +91,7 @@ const EMPTY_TOTALS = {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function FinanceApprovalQueue() {
+export function FinanceApprovalQueue({ canApproveScholarship = true }) {
   const [rows, setRows] = useState([]);
   const [totals, setTotals] = useState(EMPTY_TOTALS);
   const [loading, setLoading] = useState(true);
@@ -334,7 +339,11 @@ export function FinanceApprovalQueue() {
 
                   {/* Actions */}
                   <div className="flex shrink-0 items-center gap-2">
-                    {row.isOwnRequest ? (
+                    {row.kind === 'SCHOLARSHIP' && !canApproveScholarship ? (
+                      <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-400" title="Fee configuration approvals are reserved for the school administrator">
+                        School admin only
+                      </span>
+                    ) : row.isOwnRequest ? (
                       <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-400" title="Another approver must action this">
                         Awaiting another approver
                       </span>

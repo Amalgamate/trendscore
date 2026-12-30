@@ -2,6 +2,8 @@ import { fetchWithAuth } from './core';
 import axiosInstance from './axiosConfig';
 
 export const reportAPI = {
+  issueTermlyReport: async (learnerId, params) =>
+    fetchWithAuth(`/reports/termly/${learnerId}/issue`, { method: 'POST', body: JSON.stringify(params) }),
   /**
    * Full per-learner analytics dossier — assessment, attendance, fees,
    * formative, competencies, values, co-curricular and teacher comments

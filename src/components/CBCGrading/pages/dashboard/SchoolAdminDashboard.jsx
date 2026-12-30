@@ -414,28 +414,28 @@ export default function SchoolAdminDashboard({ user, onNavigate }) {
             value={`${attendanceRate}%`}
             note={`${formatNumber(stats.presentToday)} present · ${formatNumber(stats.absentToday)} absent`}
             icon={ClipboardCheck}
-            onClick={canOpen('presence-dashboard') ? () => onNavigate('presence-dashboard') : undefined}
+            onClick={canOpen('presence-dashboard') ? () => onNavigate('presence-dashboard', { dashboardPreview: 'attendance' }) : undefined}
           />
           <MetricTile
             label="Fees due"
             value={`KES ${formatMoneyShort(stats.feePending)}`}
             note={`KES ${formatMoneyShort(stats.feeCollected)} collected`}
             icon={CircleDollarSign}
-            onClick={canOpen('fees-overview') ? () => onNavigate('fees-overview') : undefined}
+            onClick={canOpen('fees-balances') ? () => onNavigate('fees-balances', { academicYear: data?.context?.academicYear }) : undefined}
           />
           <MetricTile
-            label="Schemes approved"
-            value={`${schemes.approved ?? 0} / ${schemes.total ?? 0}`}
-            note={`${schemes.submitted ?? 0} awaiting review`}
+            label="Schemes awaiting review"
+            value={formatNumber(schemes.submitted)}
+            note={`${schemes.approved ?? 0} of ${schemes.total ?? 0} approved`}
             icon={GraduationCap}
-            onClick={canOpen('planner-schemes') ? () => onNavigate('planner-schemes') : undefined}
+            onClick={canOpen('planner-schemes') ? () => onNavigate('planner-schemes', { dashboardPreview: 'schemes' }) : undefined}
           />
           <MetricTile
             label="Unassessed"
             value={formatNumber(stats.totalMissedExams)}
             note={stats.currentTestSeries ? String(stats.currentTestSeries).toLowerCase() : 'Current series'}
             icon={CalendarDays}
-            onClick={canOpen('assess-mobile-dashboard') ? () => onNavigate('assess-mobile-dashboard') : undefined}
+            onClick={canOpen('assess-summary-report') ? () => onNavigate('assess-summary-report', { dashboardPreview: 'unassessed' }) : undefined}
           />
           <MetricTile
             label="Clashes"
@@ -443,7 +443,7 @@ export default function SchoolAdminDashboard({ user, onNavigate }) {
             note={clashes.count > 0 ? 'Overlapping events' : 'No overlapping events'}
             icon={AlertCircle}
             tone={clashes.count > 0 ? 'alert' : 'default'}
-            onClick={canOpen('planner-calendar') ? () => onNavigate('planner-calendar') : undefined}
+            onClick={canOpen('planner-calendar') ? () => onNavigate('planner-calendar', { dashboardPreview: 'clashes' }) : undefined}
           />
         </section>
 

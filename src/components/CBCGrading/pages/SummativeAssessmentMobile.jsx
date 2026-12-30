@@ -702,6 +702,21 @@ const SummativeAssessmentMobile = ({
     setReviewed(false);
   };
 
+  const releaseResults = async () => {
+    if (!selectedTest || !window.confirm('Release the saved results to families now?')) return;
+    setSaving(true);
+    try {
+      await assessmentAPI.releaseResults(selectedTest.id);
+      setTests(current => current.map(test => test.id === selectedTest.id
+        ? { ...test, resultsReleasedAt: new Date().toISOString(), locked: true } : test));
+      showSuccess('Results released to families');
+    } catch (error) {
+      showError(error.message || 'Could not release results');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveMarks = async ({ final = false } = {}) => {
     if (!selectedTest) return false;
     if (isTestLocked) {
@@ -1227,6 +1242,13 @@ const SummativeAssessmentMobile = ({
               <Send size={18} />
               Publish
             </button>
+            {['SUPER_ADMIN', 'ADMIN', 'HEAD_TEACHER'].includes(user?.role) && (
+              <button type="button" onClick={releaseResults}
+                disabled={saving || !!selectedTest.resultsReleasedAt || !reviewed || markStats.missing > 0}
+                className="h-14 rounded-2xl bg-emerald-700 font-black text-white disabled:opacity-50">
+                {selectedTest.resultsReleasedAt ? 'Results released' : 'Release saved results to families'}
+              </button>
+            )}
             {markStats.missing > 0 && (
               <p className="text-center text-xs font-bold text-amber-700">
                 Publishing is blocked until all required marks are entered.

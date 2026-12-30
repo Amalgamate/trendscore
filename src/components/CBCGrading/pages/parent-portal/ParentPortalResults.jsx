@@ -417,7 +417,7 @@ const ParentPortalResults = ({ onNavigate }) => {
   // ── Child detail view ──
   if (selectedChild) {
     return (
-      <ParentChildProfile child={selectedChild} onBack={() => setSelectedChild(null)} initialTab="results" />
+      <ParentChildProfile child={selectedChild} onBack={() => setSelectedChild(null)} initialTab="results" initialYear={year} />
     );
   }
 

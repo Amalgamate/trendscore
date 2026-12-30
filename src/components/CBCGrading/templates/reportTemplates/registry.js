@@ -18,10 +18,12 @@
 
 import TermlyReportTemplate from '../TermlyReportTemplate';
 import ModernReportTemplate from './ModernReportTemplate';
+import { STUDIO_TEMPLATES } from './StudioReportTemplate.v1';
 
 export const REPORT_TEMPLATE_REGISTRY = {
   classic: TermlyReportTemplate,
   modern: ModernReportTemplate,
+  ...STUDIO_TEMPLATES,
 };
 
 export const DEFAULT_REPORT_TEMPLATE_KEY = 'classic';
@@ -50,7 +52,15 @@ export const DEFAULT_REPORT_TEMPLATE_KEY = 'classic';
  * @param {string | null | undefined} key
  * @returns {React.ComponentType<import('./types').ReportTemplateProps>}
  */
-export function resolveReportTemplateComponent(key) {
+// Keep released versions available here when introducing a new design version.
+export const REPORT_TEMPLATE_VERSIONS = Object.fromEntries(
+  Object.entries(REPORT_TEMPLATE_REGISTRY).map(([key, component]) => [key, { 1: component }])
+);
+
+export function resolveReportTemplateComponent(key, version) {
+  if (version && REPORT_TEMPLATE_VERSIONS[key || 'classic']?.[version]) {
+    return REPORT_TEMPLATE_VERSIONS[key || 'classic'][version];
+  }
   if (key && REPORT_TEMPLATE_REGISTRY[key]) {
     return REPORT_TEMPLATE_REGISTRY[key];
   }

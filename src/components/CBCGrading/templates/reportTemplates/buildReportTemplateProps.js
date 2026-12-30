@@ -24,15 +24,20 @@
  * @returns {Object} the merged object to pass as `reportData` to a template component
  */
 export function buildReportTemplateProps(reportData, { user, brandingSettings } = {}) {
+  if (reportData?.issuedAt && reportData?.reportBranding) {
+    return { ...reportData, ...reportData.reportBranding };
+  }
   return {
     ...reportData,
     hideReportDates: user?.schoolId === 'kambigarba-cs' || user?.school?.id === 'kambigarba-cs',
     schoolName: user?.school?.name || brandingSettings?.schoolName,
-    schoolAddress: user?.school?.location || brandingSettings?.address,
+    schoolAddress: user?.school?.location || brandingSettings?.address || user?.school?.address,
     schoolPhone: user?.school?.phone || brandingSettings?.phone,
     schoolEmail: user?.school?.email || brandingSettings?.email,
-    logoUrl: user?.school?.logo || brandingSettings?.logoUrl,
+    logoUrl: user?.school?.logo || brandingSettings?.logoUrl || user?.school?.logoUrl,
     schoolStamp: user?.school?.stampUrl || brandingSettings?.stampUrl,
     brandColor: brandingSettings?.brandColor || reportData?.brandColor,
+    // Used by the Studio "School Colours" designs; matches the settings preview.
+    schoolColor: brandingSettings?.primaryColor || user?.school?.primaryColor,
   };
 }

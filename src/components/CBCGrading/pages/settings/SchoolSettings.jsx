@@ -10,7 +10,7 @@ import axiosInstance from '../../../../services/api/axiosConfig';
 import { PRODUCT_DISPLAY_NAME } from '../../../../config/productIdentity';
 import SettingsPageShell from '../../shared/SettingsPageShell';
 // TRENDSCORE_EREPORT_ENGINE_CHECKLIST.md — Phase 7 (School-Level Engine Selection)
-import { resolveReportTemplateComponent } from '../../templates/reportTemplates/registry';
+import ReportTemplateGallery from '../../templates/reportTemplates/ReportTemplateGallery';
 import { buildSampleReportData } from '../../templates/reportTemplates/sampleReportData';
 
 const cleanSchoolName = (value) => String(value || '').trim();
@@ -157,7 +157,6 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
   const [reportTemplates, setReportTemplates] = useState([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState(null);
-  const [previewTemplateKey, setPreviewTemplateKey] = useState(null);
 
   // Track initial state for dirty checking
   const [savedState, setSavedState] = useState({
@@ -1170,47 +1169,25 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
                 ) : reportTemplates.length === 0 ? (
                   <p className="text-sm text-gray-500 italic">No report templates have been seeded yet.</p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {reportTemplates.map((template) => {
-                      const isSelected = settings.reportTemplateId === template.id;
-                      return (
-                        <div
-                          key={template.id}
-                          className={`border-2 rounded-lg p-4 transition ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200'
-                            }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-gray-800">{template.name}</p>
-                              <p className="text-[10px] font-mono uppercase text-gray-400 mt-0.5">key: {template.key} · v{template.version}</p>
-                            </div>
-                            {isSelected && <CheckCircle2 className="text-blue-600 shrink-0" size={18} />}
-                          </div>
-                          <div className="flex items-center gap-2 mt-4">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewTemplateKey(template.key)}
-                              className="flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700"
-                            >
-                              <Eye size={15} />
-                              Preview
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleChange('reportTemplateId', template.id)}
-                              disabled={isSelected}
-                              className={`ml-auto text-sm font-medium px-3 py-1.5 rounded-md transition ${isSelected
-                                ? 'bg-blue-100 text-blue-500 cursor-default'
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                }`}
-                            >
-                              {isSelected ? 'Selected' : 'Select'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <ReportTemplateGallery
+                    templates={reportTemplates}
+                    selectedId={settings.reportTemplateId}
+                    onSelect={(templateId) => {
+                      handleChange('reportEngine', 'NEW');
+                      handleChange('reportTemplateId', templateId);
+                      toast.success('Design chosen. Click "Save Changes" to apply it.');
+                    }}
+                    data={{
+                      ...buildSampleReportData(),
+                      schoolName: settings.schoolName,
+                      schoolAddress: settings.address,
+                      schoolPhone: settings.phone,
+                      schoolEmail: settings.email,
+                      logoUrl: previews.logo,
+                      schoolStamp: previews.stamp,
+                      brandColor: settings.primaryColor,
+                    }}
+                  />
                 )}
                 <p className="text-[10px] text-gray-400 mt-4">
                   Preview renders the actual template component against sample data — your school's own logo, colours
@@ -1254,60 +1231,6 @@ const SchoolSettings = ({ brandingSettings, setBrandingSettings }) => {
       </div>
     </SettingsPageShell>
 
-    {/* Live template preview modal — TRENDSCORE_EREPORT_ENGINE_CHECKLIST.md, Phase 7 */}
-    {previewTemplateKey && (() => {
-      const PreviewComponent = resolveReportTemplateComponent(previewTemplateKey);
-      const previewData = {
-        ...buildSampleReportData(),
-        schoolName: settings.schoolName,
-        schoolAddress: settings.address,
-        schoolPhone: settings.phone,
-        schoolEmail: settings.email,
-        logoUrl: previews.logo,
-        schoolStamp: previews.stamp,
-        brandColor: settings.primaryColor,
-      };
-      const activeTemplate = reportTemplates.find((t) => t.key === previewTemplateKey);
-      return (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setPreviewTemplateKey(null)}>
-          <div className="bg-white rounded-xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 bg-gray-50">
-              <p className="font-semibold text-gray-800">
-                Preview — {activeTemplate?.name || previewTemplateKey}
-                <span className="ml-2 text-[10px] font-normal text-gray-400">(sample data, your branding)</span>
-              </p>
-              <button onClick={() => setPreviewTemplateKey(null)} className="text-gray-400 hover:text-gray-600">
-                <X size={20} />
-              </button>
-            </div>
-            {/* Template tab strip — TRENDSCORE_EREPORT_ENGINE_CHECKLIST.md, Phase 13 (multi-template preview) */}
-            {reportTemplates.length > 1 && (
-              <div className="flex items-center gap-1 px-5 py-2 border-b border-gray-100 bg-white overflow-x-auto">
-                {reportTemplates.map((template) => (
-                  <button
-                    key={template.id}
-                    type="button"
-                    onClick={() => setPreviewTemplateKey(template.key)}
-                    className={`px-3 py-1.5 rounded-md text-sm font-semibold whitespace-nowrap transition ${
-                      template.key === previewTemplateKey
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                    }`}
-                  >
-                    {template.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="overflow-auto p-6 bg-gray-200 flex-1">
-              <div className="mx-auto" style={{ width: '794px', transform: 'scale(0.85)', transformOrigin: 'top center' }}>
-                <PreviewComponent reportData={previewData} id="report-template-preview" />
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    })()}
     </>
   );
 };
