@@ -82,7 +82,7 @@ export class TimetableChangeRequestService {
         ...(options.status ? { status: options.status } : {})
       },
       include: requestInclude,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       take: take + 1,
       ...(options.cursor ? { cursor: { id: options.cursor }, skip: 1 } : {})
     });

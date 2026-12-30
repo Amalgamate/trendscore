@@ -419,7 +419,7 @@ class ReconciliationService {
                         take: 1, // just to get count via aggregate
                     },
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 skip,
                 take: limit,
             }),

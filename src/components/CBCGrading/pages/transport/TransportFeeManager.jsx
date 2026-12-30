@@ -24,13 +24,14 @@ import {
   FileCheck2, ShieldCheck, TrendingUp, Download,
   X, Loader2, RefreshCw, CreditCard, Bus,
   Search, Filter, Phone, User, Pencil, Plus, Zap, CheckCircle2,
-  Calendar, Layers, Sparkles
+  Calendar, Layers, Sparkles, Users
 } from 'lucide-react';
 import api from '../../../../services/api';
 import { useNotifications } from '../../hooks/useNotifications';
 import usePageNavigation from '../../../../hooks/usePageNavigation';
 import useAcademicPeriod from '../../hooks/useAcademicPeriod';
 import { getDynamicAcademicYears } from '../../utils/academicYear';
+import { buildClassOptions, filterByClass } from './transportClassFilter';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -618,6 +619,7 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
   const [query, setQuery]             = useState('');
   const [filterRoute, setFilterRoute] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [filterClass, setFilterClass] = useState('all');
 
   // The transport roster must open on the school's active term (the same one
   // the app header shows), not on the browser's calendar year. Billing starts
@@ -673,8 +675,13 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
     load();
   }, [load]);
 
-  // Filtering
-  const filtered = useMemo(() => {
+  // A "class" is the learner's grade (e.g. GRADE_1) plus stream when the school
+  // splits a grade into streams — see transportClassFilter.js.
+
+  // Everything except the class filter. The class counts are derived from this
+  // set so the number beside each class always matches what picking it shows
+  // (search / route / status filters included).
+  const filteredBeforeClass = useMemo(() => {
     return roster.filter(item => {
       const name = `${item.learner?.firstName || ''} ${item.learner?.lastName || ''}`.toLowerCase();
       const adm  = (item.learner?.admissionNumber || '').toLowerCase();
@@ -689,6 +696,17 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
       return matchQ && matchRoute && matchStatus;
     });
   }, [roster, query, filterRoute, filterStatus]);
+
+  const classOptions = useMemo(
+    () => buildClassOptions(filteredBeforeClass),
+    [filteredBeforeClass],
+  );
+
+  // Filtering
+  const filtered = useMemo(
+    () => filterByClass(filteredBeforeClass, filterClass),
+    [filteredBeforeClass, filterClass],
+  );
 
   // KPIs from summary or computed
   const { totalBilled, totalCollected, totalOutstanding, collectionRate, totalStudents, unbilledCount } = useMemo(() => {
@@ -973,6 +991,19 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
           </select>
         </div>
 
+        {/* Class filter — one simple dropdown, count beside each class */}
+        <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+          <Users size={12} />
+          <select value={filterClass} onChange={e => setFilterClass(e.target.value)}
+            aria-label="Filter by class"
+            className="border border-gray-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+            <option value="all">All Classes ({filteredBeforeClass.length})</option>
+            {classOptions.map(({ key, label, count }) => (
+              <option key={key} value={key}>{label} ({count})</option>
+            ))}
+          </select>
+        </div>
+
         {/* Status filter */}
         <div className="flex gap-1.5 flex-wrap">
           {[
@@ -1003,13 +1034,13 @@ const TransportFeeManager = ({ onEditLearner, onViewLearner }) => {
           <div className="p-16 text-center">
             <Bus size={40} className="mx-auto text-gray-200 mb-3" />
             <p className="font-semibold text-gray-600 text-base">
-              {query || filterStatus !== 'all' || filterRoute !== 'all'
+              {query || filterStatus !== 'all' || filterRoute !== 'all' || filterClass !== 'all'
                 ? 'No transport students match your filters'
                 : 'No transport students found'}
             </p>
             <p className="text-gray-400 text-sm mt-1 max-w-md mx-auto">
-              {query || filterStatus !== 'all' || filterRoute !== 'all'
-                ? 'Try adjusting your search query or route/status filters.'
+              {query || filterStatus !== 'all' || filterRoute !== 'all' || filterClass !== 'all'
+                ? 'Try adjusting your search query or class/route/status filters.'
                 : 'Mark students as transport students in Scholar Profiles or Admissions, or assign them to a bus route to manage their transport billing.'}
             </p>
             {roster.length === 0 && (

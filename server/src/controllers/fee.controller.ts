@@ -259,7 +259,8 @@ export class FeeController {
     const feeStructures = await prisma.feeStructure.findMany({
       where,
       include: { feeItems: { include: { feeType: true } } } as any,
-      orderBy: [{ academicYear: 'desc' }, { term: 'asc' }, { grade: 'asc' }]
+      // Most recently created / edited fee structure first (product rule).
+      orderBy: [{ updatedAt: 'desc' }, { academicYear: 'desc' }, { term: 'asc' }, { grade: 'asc' }]
     });
 
     res.json({ success: true, data: feeStructures, count: feeStructures.length });
@@ -571,7 +572,9 @@ export class FeeController {
         orderBy[sortBy as string] = sortOrder === 'desc' ? 'desc' : 'asc';
       }
     } else {
-      orderBy.createdAt = 'desc';
+      // Most recently touched first: recording a payment or editing an invoice
+      // bumps `updatedAt`, so that invoice rises to the top of the list.
+      orderBy.updatedAt = 'desc';
     }
 
     // FIX: pages calculation was NaN when limit='all'
@@ -853,7 +856,8 @@ await assertCanViewFeeRecord(req, invoice);
           select: { amountWaived: true }
         }
       },
-      orderBy: { createdAt: 'desc' }
+      // Most recently touched invoice first (a payment bumps updatedAt).
+      orderBy: { updatedAt: 'desc' }
     });
 
     const limitedFeeView = ['TEACHER', 'RECEPTIONIST'].includes(String(req.user?.role || '').toUpperCase());
@@ -2435,6 +2439,7 @@ await assertCanViewFeeRecord(req, invoice);
 
     const rows = await prisma.feeWaiver.findMany({
       where: { status: 'PENDING', archived: false, invoice: invoiceScope },
+      // Approval queue: oldest request first (FIFO) — deliberately not recency.
       orderBy: { createdAt: 'asc' },
       include: {
         invoice: {
@@ -3518,7 +3523,7 @@ await assertCanViewFeeRecord(req, invoice);
         learner: { select: { firstName: true, lastName: true, admissionNumber: true, grade: true, stream: true } },
         feeStructure: { select: { name: true } }
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { updatedAt: 'desc' }
     });
 
     const headers = ['Invoice Number','Student Name','Admission No','Grade','Stream','Fee Structure','Total Amount','Paid Amount','Balance','Status','Due Date'];

@@ -682,7 +682,7 @@ export class LMSAssignmentService {
     const [items, total] = await Promise.all([
       prisma.learningAssignment.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         skip,
         take: limit,
         include: {

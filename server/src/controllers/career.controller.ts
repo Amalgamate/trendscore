@@ -139,7 +139,7 @@ export const careerController = {
     // Pull latest recommendation for this learner
     const latestRec = await prisma.learnerPathwayRecommendation.findFirst({
       where:   { learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       select:  { recommendedPathway: true, confidenceScore: true },
     });
 

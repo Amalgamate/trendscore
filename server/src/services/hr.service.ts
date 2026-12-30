@@ -771,7 +771,8 @@ export class HRService {
                 user: { select: { firstName: true, lastName: true, role: true } },
                 leaveType: true
             },
-            orderBy: { createdAt: 'desc' }
+            // Most recently submitted / actioned request first.
+            orderBy: { updatedAt: 'desc' }
         });
     }
 
@@ -1172,7 +1173,7 @@ export class HRService {
                     user: { select: { firstName: true, lastName: true, role: true } },
                     leaveType: true
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 take: 5
             })
         ]);

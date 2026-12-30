@@ -47,7 +47,8 @@ describe('pathway transition decision Prisma persistence', () => {
     await getTransitionDecisionHistory('learner-1');
     expect(databaseMock.learnerPathwayRecommendation.findMany).toHaveBeenCalledWith({
       where: { learnerId: 'learner-1' },
-      orderBy: { createdAt: 'desc' },
+      // Most recently touched decision first (product rule: edits float to top).
+      orderBy: { updatedAt: 'desc' },
       take: 30,
     });
   });

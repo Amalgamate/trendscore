@@ -302,7 +302,7 @@ export class LearnerFeeConfigurationController {
   async list(req: AuthRequest, res: Response) {
     const data = await prisma.learnerFeeConfiguration.findMany({
       where: { learnerId: req.params.learnerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
     res.json({ success: true, data });
   }

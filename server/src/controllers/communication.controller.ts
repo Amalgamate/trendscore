@@ -953,7 +953,7 @@ export const getContactGroups = async (req: AuthRequest, res: Response) => {
     const groups = await prisma.contactGroup.findMany({
         where: contactGroupScope(req.user),
         include: { createdBy: { select: { id: true, firstName: true, lastName: true } } },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { updatedAt: 'desc' }
     });
 
     const groupsWithCount = groups.map(g => ({

@@ -163,7 +163,8 @@ export class UserController {
           ]
         }
       },
-      orderBy: { createdAt: 'desc' }
+      // Most recently added / edited staff first.
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }]
     });
 
     res.json({
@@ -783,7 +784,7 @@ export class UserController {
             ]
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         skip,
         take: Number(limit)
       }),
@@ -1000,7 +1001,7 @@ export class UserController {
         profilePicture: true,
         createdAt: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
       take: 20,
     });
 

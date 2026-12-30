@@ -119,7 +119,7 @@ export class FeeWaiverController {
           createdBy:  { select: { id: true, firstName: true, lastName: true } },
           approvedBy: { select: { id: true, firstName: true, lastName: true } }
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         skip,
         take: limitNum
       }),
@@ -152,7 +152,7 @@ export class FeeWaiverController {
           createdBy:  { select: { id: true, firstName: true, lastName: true } },
           approvedBy: { select: { id: true, firstName: true, lastName: true } }
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         skip,
         take: limitNum
       }),

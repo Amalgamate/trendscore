@@ -750,7 +750,7 @@ class RefundService {
                     invoice: { select: { invoiceNumber: true, learner: { select: { firstName: true, lastName: true, admissionNumber: true } } } },
                     learner: { select: { firstName: true, lastName: true, admissionNumber: true } },
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 skip,
                 take: limit,
             }),

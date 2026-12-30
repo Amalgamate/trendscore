@@ -55,7 +55,7 @@ export class LMSService {
                         select: { enrollments: true, content: true }
                     }
                 },
-                orderBy: { createdAt: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 skip,
                 take: limit
             }),

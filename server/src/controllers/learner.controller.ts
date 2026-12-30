@@ -243,7 +243,9 @@ export class LearnerController {
         prisma.learner.findMany({
           where: whereClause,
           select: learnerSelect,
-          orderBy: [{ createdAt: 'desc' }, { grade: 'asc' }, { stream: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
+          // Newest / most recently edited first — an admitted or edited learner
+          // must sit at the top of the register (product rule, see recencyOrder.util).
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { grade: 'asc' }, { stream: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
           skip, take: Number(limit),
         }),
         prisma.learner.count({ where: whereClause }),
@@ -375,7 +377,8 @@ export class LearnerController {
             primaryContactName: true, primaryContactPhone: true,
           } : {}),
         },
-        orderBy: [{ archivedAt: 'desc' }, { lastName: 'asc' }],
+        // Most recently archived first, then alphabetical for ties.
+        orderBy: [{ archivedAt: 'desc' }, { updatedAt: 'desc' }, { lastName: 'asc' }],
         skip, take: Number(limit),
       }),
       prisma.learner.count({ where: whereClause }),
@@ -524,7 +527,8 @@ export class LearnerController {
             primaryContactName: true, primaryContactPhone: true,
           } : {}),
         },
-        orderBy: [{ grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
+        // Pending applications: most recently submitted / edited first.
+        orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { grade: 'asc' }, { lastName: 'asc' }, { firstName: 'asc' }],
         skip, take: Number(limit),
       }),
       prisma.learner.count({ where: whereClause }),

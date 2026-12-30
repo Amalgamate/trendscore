@@ -582,7 +582,7 @@ export const getUnmatchedPayments = async (req: Request, res: Response) => {
         const [records, total] = await Promise.all([
             prisma.unmatchedPayment.findMany({
                 where: { status: status as any },
-                orderBy: { createdAt: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 skip,
                 take: Number(limit)
             }),

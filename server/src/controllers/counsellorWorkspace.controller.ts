@@ -96,13 +96,13 @@ export const counsellorWorkspaceController = {
     const [sessions, interventions] = await Promise.all([
       prisma.counsellingSession.findMany({
         where: { learnerId: req.params.learnerId, visibility: sharedVisibility },
-        orderBy: [{ scheduledAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ scheduledAt: 'desc' }, { updatedAt: 'desc' }],
         take: 20,
         select: { id: true, scheduledAt: true, durationMinutes: true, mode: true, status: true, priority: true, reason: true, location: true, onlineLink: true, purpose: true, outcomeSummary: true, nextActions: true, followUpAt: true, counsellor: { select: { firstName: true, lastName: true } } },
       }),
       prisma.pathwayIntervention.findMany({
         where: { learnerId: req.params.learnerId },
-        orderBy: [{ resolvedAt: 'asc' }, { priority: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ resolvedAt: 'asc' }, { priority: 'desc' }, { updatedAt: 'desc' }],
         take: 20,
         select: { id: true, interventionType: true, priority: true, status: true, summary: true, dueDate: true, resolvedAt: true, assignedCounsellor: { select: { firstName: true, lastName: true } } },
       }),

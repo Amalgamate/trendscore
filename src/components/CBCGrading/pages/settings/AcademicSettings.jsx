@@ -258,8 +258,8 @@ const AcademicSettings = () => {
   const [deletingLearningAreas, setDeletingLearningAreas] = useState(false);
   const [admissionSettings, setAdmissionSettings] = useState({
     mode: 'AUTO',
-    formatType: 'ALPHANUMERIC',
-    pattern: 'ADM-{YEAR}-{SEQ}',
+    formatType: 'NUMERIC',
+    pattern: '{SEQ}',
     sequenceWidth: 4,
     startingNumber: 1000,
     resetRule: 'YEARLY',
@@ -280,7 +280,7 @@ const AcademicSettings = () => {
         const local = localStorage.getItem('admission-numbering-settings');
         if (local) {
           const parsed = JSON.parse(local);
-          setAdmissionSettings((prev) => ({ ...prev, ...parsed }));
+          setAdmissionSettings((prev) => ({ ...prev, ...parsed, formatType: 'NUMERIC', pattern: '{SEQ}' }));
         }
       } catch (e) {
         console.warn('Failed to read local admission settings', e);
@@ -292,7 +292,8 @@ const AcademicSettings = () => {
           setAdmissionSettings((prev) => ({
             ...prev,
             mode: school.data.admissionNumberMode || prev.mode,
-            pattern: school.data.admissionPattern || prev.pattern,
+            formatType: 'NUMERIC',
+            pattern: '{SEQ}',
             sequenceWidth: Number(school.data.admissionSequenceWidth || prev.sequenceWidth),
             startingNumber: Number(school.data.admissionStartNumber || prev.startingNumber),
             resetRule: school.data.admissionResetRule || prev.resetRule,
@@ -329,14 +330,17 @@ const AcademicSettings = () => {
   const handleSaveAdmissionControls = async () => {
     try {
       setAdmissionBusy(true);
-      localStorage.setItem('admission-numbering-settings', JSON.stringify(admissionSettings));
+      // Admission numbers are numeric-only — always persist the plain sequence
+      // pattern, whatever an older saved value may have been.
+      const numericSettings = { ...admissionSettings, formatType: 'NUMERIC', pattern: '{SEQ}' };
+      localStorage.setItem('admission-numbering-settings', JSON.stringify(numericSettings));
       await api.put('/schools', {
-        admissionNumberMode: admissionSettings.mode,
-        admissionPattern: admissionSettings.pattern,
-        admissionSequenceWidth: Number(admissionSettings.sequenceWidth),
-        admissionStartNumber: Number(admissionSettings.startingNumber),
-        admissionResetRule: admissionSettings.resetRule,
-        admissionNumberingLocked: !!admissionSettings.lockAfterFirstAdmission
+        admissionNumberMode: numericSettings.mode,
+        admissionPattern: '{SEQ}',
+        admissionSequenceWidth: Number(numericSettings.sequenceWidth),
+        admissionStartNumber: Number(numericSettings.startingNumber),
+        admissionResetRule: numericSettings.resetRule,
+        admissionNumberingLocked: !!numericSettings.lockAfterFirstAdmission
       });
       notifySuccess('Admissions numbering controls saved.');
     } catch (e) {
@@ -1309,24 +1313,24 @@ const AcademicSettings = () => {
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">Format Type</label>
               <select
-                value={admissionSettings.formatType}
-                onChange={(e) => setAdmissionSettings((p) => ({ ...p, formatType: e.target.value }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                value="NUMERIC"
+                disabled
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50"
               >
                 <option value="NUMERIC">Numeric only</option>
-                <option value="ALPHANUMERIC">Alphanumeric pattern</option>
               </select>
+              <p className="text-xs text-gray-500 mt-1">Admission numbers are plain numbers — no letters and no year.</p>
             </div>
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">Pattern</label>
               <input
                 type="text"
-                value={admissionSettings.pattern}
-                onChange={(e) => setAdmissionSettings((p) => ({ ...p, pattern: e.target.value }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                placeholder="ADM-{YEAR}-{SEQ}"
+                value="{SEQ}"
+                readOnly
+                disabled
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 font-mono"
               />
-              <p className="text-xs text-gray-500 mt-1">Use placeholders like <span className="font-mono">{'{YEAR}'}</span>, <span className="font-mono">{'{SEQ}'}</span>, <span className="font-mono">{'{BRANCH}'}</span>.</p>
+              <p className="text-xs text-gray-500 mt-1">Sequence only. Prefix and year are not added.</p>
             </div>
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">Sequence Width</label>

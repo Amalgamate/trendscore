@@ -204,7 +204,7 @@ export class SchemeOfWorkController {
         orderBy: [
           { academicYear: 'desc' },
           { term: 'desc' },
-          { createdAt: 'desc' }
+          { updatedAt: 'desc' }
         ]
       });
 

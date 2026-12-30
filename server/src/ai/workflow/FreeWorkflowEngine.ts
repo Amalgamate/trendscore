@@ -472,7 +472,7 @@ async function homeworkWorkflow(context: AIContext, start: number, userMessage: 
   const [assignments, total] = await Promise.all([
     prisma.learningAssignment.findMany({
       where,
-      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
       take: 8,
       select: {
         id: true,
@@ -570,7 +570,7 @@ async function transportWorkflow(context: AIContext, start: number, userMessage:
         dropoffPoint: true,
         route: { select: { name: true, vehicle: { select: { registrationNumber: true, status: true, archived: true } } } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
     if (!assignments.length) {
       return answer('No active transport assignment was found for the learners linked to your account. Contact the school office if you expected a route to be assigned.', { assignments: [] });

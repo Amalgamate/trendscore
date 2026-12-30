@@ -62,7 +62,7 @@ export const schoolMatchingService = {
       }),
       prisma.learnerPathwayRecommendation.findFirst({
         where: { learnerId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'desc' },
         select: { recommendedPathway: true, finalApprovedPathway: true, confidenceScore: true },
       }),
       prisma.learnerSchoolSearchCriteria.findUnique({ where: { learnerId } }),

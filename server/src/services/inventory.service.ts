@@ -223,7 +223,8 @@ export class InventoryService {
                 approvedBy: true,
                 items: { include: { item: true } }
             },
-            orderBy: { createdAt: 'desc' }
+            // Most recently submitted / approved requisition first.
+            orderBy: { updatedAt: 'desc' }
         });
     }
 

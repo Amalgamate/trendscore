@@ -73,18 +73,18 @@ export async function getCounsellorCaseManagement(learnerId: string) {
   const [actionPlan, sessions, interventions] = await Promise.all([
     prisma.learnerActionPlan.findUnique({
       where: { learnerId },
-      include: { items: { orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }] } },
+      include: { items: { orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }] } },
     }),
     prisma.counsellingSession.findMany({
       where: { learnerId },
-      orderBy: [{ scheduledAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ scheduledAt: 'desc' }, { updatedAt: 'desc' }],
       include: {
         counsellor: { select: { id: true, firstName: true, lastName: true } },
       },
     }),
     prisma.pathwayIntervention.findMany({
       where: { learnerId },
-      orderBy: [{ resolvedAt: 'asc' }, { priority: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ resolvedAt: 'asc' }, { priority: 'desc' }, { updatedAt: 'desc' }],
       include: {
         assignedCounsellor: { select: { id: true, firstName: true, lastName: true } },
       },
@@ -349,7 +349,7 @@ export async function getPathwayInterventionQueue(filters: {
   const [items, total, counsellors] = await Promise.all([
     prisma.pathwayIntervention.findMany({
       where,
-      orderBy: [{ resolvedAt: 'asc' }, { dueDate: 'asc' }, { priority: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ resolvedAt: 'asc' }, { dueDate: 'asc' }, { priority: 'desc' }, { updatedAt: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
       include: {
